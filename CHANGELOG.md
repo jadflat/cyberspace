@@ -5,6 +5,10 @@
 - **Page turns send only the exposed rows:** the destination framebuffer rows are
   shifted natively and the body image/frame follow, so a page step sends two rows
   instead of the whole body. Pixel-identical to a full render (test.py checks it).
+- The body shift is O(1): Pillow's row pointers are rotated in C (`cz_rotate4`)
+  instead of copying ~2 MB; direction reversals are covered by the strip test.
+- The panel caches its header, footer and counter parts (they redraw only when
+  their content changes).
 - Bundle the Cardputer Zero keyboard helper (`cz.py`) so the packaged app starts
   outside the launcher's Python path too; declare `python3-evdev`.
 - Version 0.7.4.

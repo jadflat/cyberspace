@@ -73,6 +73,25 @@ void cz_copy4(uint8_t *const *dst, size_t dx, size_t dy,
     }
 }
 
+/* Rotate the row pointers of a Pillow RGB image: content moves by dy rows with no
+ * pixel traffic.  The |dy| rows left at the end are stale and must be repainted. */
+void cz_rotate4(uint8_t **rows, size_t y, size_t h, long dy) {
+    uint8_t *tmp[512];
+    if (!rows || !h || dy == 0) return;
+    size_t n = (size_t)(dy > 0 ? dy : -dy);
+    if (n >= h || n > 512) return;
+    uint8_t **r = rows + y;
+    if (dy > 0) {
+        for (size_t i = 0; i < n; i++) tmp[i] = r[i];
+        for (size_t i = 0; i + n < h; i++) r[i] = r[i + n];
+        for (size_t i = 0; i < n; i++) r[h - n + i] = tmp[i];
+    } else {
+        for (size_t i = 0; i < n; i++) tmp[i] = r[h - n + i];
+        for (size_t i = h; i-- > n; ) r[i] = r[i - n];
+        for (size_t i = 0; i < n; i++) r[i] = tmp[i];
+    }
+}
+
 /* Shift rows of a raw output buffer (BGRX or RGB565) inside a box by dy pixels. */
 void cz_shift_buf(uint8_t *base, size_t stride, size_t x, size_t y,
                   size_t w, size_t h, long dy, size_t bpp) {

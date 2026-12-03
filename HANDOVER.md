@@ -70,8 +70,11 @@
   mask is ever built (`mask_off` is always on), the idle rain steps and the 200 ms
   rain-corrected full frame are gone too.
 - **Page turns are strip sends:** the output buffer rows shift in C
-  (`cz_shift_buf`), the body image and frame follow, and only the repainted rows
-  are sent; `test.py` proves the result equals a full render.
+  (`cz_shift_buf`), the body image shifts by rotating Pillow's row pointers
+  (`cz_rotate4`, no pixel copy), and only the repainted rows are sent; `test.py`
+  and `striptest` prove the result equals a full render, both directions.
+- The panel caches its header/footer/counter parts; the list body fill no longer
+  covers the footer separator row.
 - **The More tab is a section grid:** 18 buttons on one panel screen (Discussions,
   Interests, Notices, Saved, Forums, Following, Friends, Watching, Mail, Chat, My
   guilds, Notes, Programs, New entry, Me, Search, Display, Settings); `Display`
