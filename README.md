@@ -21,7 +21,7 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 The release ships as a Debian package (the Cardputer Zero store format):
 
 ```sh
-sudo apt install ./cyberspace_0.7.3-1_arm64.deb
+sudo apt install ./cyberspace_0.7.3_arm64.deb
 ```
 
 The app then appears as **Cyberspace** in APPLaunch. It needs `python3`,
@@ -56,7 +56,7 @@ On the device (or any aarch64 Debian host):
 
 ```sh
 cc -O3 -fPIC -shared -o native/libczfast.so native/czfast.c
-sh tools/build-deb.sh            # writes dist/cyberspace_<ver>-1_arm64.deb
+sh tools/build-deb.sh            # writes dist/cyberspace_<ver>_arm64.deb
 ```
 
 The package depends on the distribution's Pillow; the C helper is built from

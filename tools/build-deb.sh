@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Cardputer Zero .deb: cyberspace_<version>-1_arm64.deb.
+# Build the Cardputer Zero .deb: cyberspace_<version>_arm64.deb.
 # Run from a Debian/arm64 host (the device works); needs dpkg-deb and sha256sum.
 set -eu
 cd "$(dirname "$0")/.."
@@ -40,7 +40,7 @@ install -m 644 packaging/cyberspace.desktop "$STAGE/usr/share/APPLaunch/applicat
 install -m 644 packaging/cyberspace.png "$STAGE/usr/share/APPLaunch/share/images/cyberspace.png"
 install -m 644 LICENSE THIRD_PARTY_NOTICES.md README.md CHANGELOG.md "$STAGE/usr/share/doc/$PKG/"
 install -m 644 packaging/copyright "$STAGE/usr/share/doc/$PKG/copyright"
-sed "s/@VERSION@/$VER-1/" packaging/control > "$STAGE/DEBIAN/control"
+sed "s/@VERSION@/$VER/" packaging/control > "$STAGE/DEBIAN/control"
 chmod 644 "$STAGE/DEBIAN/control"
 
 # reproducible mtimes when the build asks for it
@@ -49,7 +49,7 @@ if [ -n "${SOURCE_DATE_EPOCH:-}" ] && command -v find >/dev/null 2>&1; then
 fi
 
 mkdir -p "$OUT"
-DEB="$OUT/${PKG}_${VER}-1_${ARCH}.deb"
+DEB="$OUT/${PKG}_${VER}_${ARCH}.deb"
 dpkg-deb --root-owner-group -Zxz --build "$STAGE" "$DEB"
 sha256sum "$DEB" | tee "$DEB.sha256"
 dpkg-deb --info "$DEB" | sed -n '1,14p'

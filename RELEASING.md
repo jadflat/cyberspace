@@ -12,9 +12,10 @@ One version, three places:
 
 Bump all three, then `CHANGELOG.md`.
 
-The store manifest carries the **upstream** version (`0.7.3`); the Debian
-package carries a revision (`0.7.3-1`). Keep the upstream part identical in
-`cs.py`, `app-builder.json`, and the package's `Version:` before the `-1`.
+The app version, the package `Version:` and the store manifest all carry the
+same string (`0.7.3`); a later update must be strictly higher. If a packaging-only
+fix ever needs a Debian revision, add it to the package and record it in the
+submission, but leave the manifest on the upstream version.
 
 ## 2. Test
 
@@ -37,7 +38,7 @@ cc -O3 -fPIC -shared -o native/libczfast.so native/czfast.c
 sh tools/build-deb.sh
 ```
 
-Writes `dist/cyberspace_<ver>-1_arm64.deb` and its `.sha256`. Inspect it:
+Writes `dist/cyberspace_<ver>_arm64.deb` and its `.sha256`. Inspect it:
 
 ```sh
 dpkg-deb --info dist/cyberspace_*.deb
@@ -53,12 +54,26 @@ No `/usr/local`, no services, no setuid, no maintainer scripts.
 Install test on the device:
 
 ```sh
-sudo apt install --no-install-recommends ./dist/cyberspace_<ver>-1_arm64.deb
+sudo apt install --no-install-recommends ./dist/cyberspace_<ver>_arm64.deb
 /usr/bin/cyberspace        # or the launcher entry
 sudo apt remove cyberspace
 ```
 
-## 4. Store
+## 4. Release assets
+
+After the tag is pushed:
+
+```sh
+gh release create v<ver> dist/cyberspace_<ver>_arm64.deb dist/*.sha256   --title "Cyberspace <ver>" --notes-file CHANGELOG.md
+python tools/release-json.py dist/cyberspace_<ver>_arm64.deb   https://github.com/jadflat/cyberspace/releases/download/v<ver>/cyberspace_<ver>_arm64.deb
+```
+
+The `.release.json` it writes is the small metadata file the CardputerZero
+packages repo keeps beside the catalogue entry (the `.deb` itself lives in the
+release). Screenshots and the icon are already in `screenshots/` and
+`packaging/`.
+
+## 5. Store
 
 - The manifest is `packaging/app-builder.json`; screenshots are `screenshots/*.png`
   (exactly 320×170), the icon `packaging/cyberspace.png` (256×256).
@@ -70,7 +85,7 @@ sudo apt remove cyberspace
   operations; there is no dry run.
 - Record the SHA-256 from `dist/*.sha256` in the submission.
 
-## 5. Git
+## 6. Git
 
 ```sh
 git add -A
