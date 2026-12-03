@@ -73,6 +73,23 @@ void cz_copy4(uint8_t *const *dst, size_t dx, size_t dy,
     }
 }
 
+/* Shift rows of a raw output buffer (BGRX or RGB565) inside a box by dy pixels. */
+void cz_shift_buf(uint8_t *base, size_t stride, size_t x, size_t y,
+                  size_t w, size_t h, long dy, size_t bpp) {
+    if (!base || !w || !h || dy == 0) return;
+    size_t n = (size_t)(dy > 0 ? dy : -dy);
+    if (n >= h) return;
+    if (dy > 0) {
+        for (size_t r = 0; r + n < h; r++)
+            memmove(base + (y + r) * stride + x * bpp,
+                    base + (y + r + n) * stride + x * bpp, w * bpp);
+    } else {
+        for (size_t r = h; r-- > n; )
+            memmove(base + (y + r) * stride + x * bpp,
+                    base + (y + r - n) * stride + x * bpp, w * bpp);
+    }
+}
+
 /* Replace exactly `from` pixels with `to` inside a box of a Pillow RGB image (4-byte
  * pixels).  The list's selected row is a cached BG tile; this turns its background into
  * the highlight colour without touching the antialiased glyph pixels. */

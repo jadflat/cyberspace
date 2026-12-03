@@ -24,8 +24,10 @@ if FAST is not None:                             # optional: an older .so still 
         FAST.cz_pack4_565.argtypes = [_P, _S, _S, _S, _S, _S, _P]
         FAST.cz_recolor.argtypes = [_P, _S, _S, _S, _S, _c, _c, _c, _c, _c, _c]
         FAST.cz_copy4.argtypes = [_P, _S, _S, _P, _S, _S, _S, _S]
+        FAST.cz_shift_buf.argtypes = [_P, _S, _S, _S, _S, _S, ctypes.c_long, _S]
     except AttributeError:
         FAST.cz_pack4_bgrx = FAST.cz_pack4_565 = FAST.cz_recolor = FAST.cz_copy4 = None
+        FAST.cz_shift_buf = None
 
 # Pillow's Imaging struct: getim() hands out a capsule to it, and `image` is the
 # talloc'd `char *rows[ysize]`. The layout moved in Pillow 12 (mode became an
@@ -348,6 +350,20 @@ class Screen:
         self.out, self.mirror, self.w, self.h = out, mirror, out.w, out.h
         self.old = self.rain = self.mask = self.rainbg = None
         self.solid, self.back = [], None
+
+    def scroll(self, x, y, w, h, dy):
+        """Move the output rows in place, so only the repainted rows need sending."""
+        if FAST is None or getattr(FAST, "cz_shift_buf", None) is None or not hasattr(self.out, "mm"):
+            return False
+        base = getattr(self.out, "base", None)
+        if base is None:
+            try:
+                base = self.out.base = ctypes.addressof(ctypes.c_char.from_buffer(self.out.mm))
+            except (TypeError, ValueError):
+                return False
+        bpp = 2 if isinstance(self.out, Fb) else 4
+        FAST.cz_shift_buf(base, self.out.stride, x, y, w, h, dy, bpp)
+        return True
 
     def set_rain(self, on):
         if on != bool(self.rain):

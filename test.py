@@ -474,6 +474,24 @@ for i in range(8):
     a.draw()
     assert shifted.tobytes() == a.img.tobytes(), ("scroll-copy", i)
 if HD:
+    # the strip send must equal a full render of the same state
+    class _Out:
+        def __init__(self, w, h):
+            self.w, self.h, self.stride = w, h, w * 4
+            self.mm = bytearray(w * h * 4)
+    if D.FAST is not None and getattr(D.FAST, "cz_shift_buf", None) is not None:
+        scr = D.Screen(_Out(*SIZE))
+        scr.show(a.draw(), a.solid, None, None, rain_ok=False)
+        for i in range(6):
+            feed.prefetch(); a.key("down"); a.draw()
+            sc = getattr(feed, "scrolled", None); box = a.damage()
+            x0, y0 = getattr(a, "body_off", (0, 0))
+            if sc and box and len(box) == 4:
+                assert scr.scroll(x0, y0, C.W, C.H, sc[0]), "no buffer shift"
+            scr.show(a.frame, a.solid, box, None, rain_ok=False)
+            ref = a.frame.copy(); ref.paste(a.img, (x0, y0))
+            ro = _Out(*SIZE); D.Screen(ro).show(ref, a.solid, None, None, rain_ok=False)
+            assert bytes(scr.out.mm) == bytes(ro.mm), ("strip send", i)
     # the counter part must not leak onto a page that has none
     a.stack, a.view = [feed], 0
     a.toast = ("", 0)
