@@ -12,3 +12,4 @@ reports/*.png
 *.log
 live3_*.png
 *.pdb
+dist/
