@@ -172,6 +172,8 @@ def snap(n):
     rainy.show(im, a.solid, None, a.mask)
     assert same(old, rainy.out.im), n            # and so do the rain's columns
     (rainy.out.im if n.startswith("rain") or n in ("feed", "entry", "chat", "picture", "theme") else im).save(f"{OUT}/{n}.png")
+    if n in ("feed", "entry", "chat", "picture", "theme"):
+        im.save(f"{OUT}/{n}-dry.png")          # the same page without the rain (store shots)
 
 
 P = lambda: a.page()
