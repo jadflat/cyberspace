@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.4
+
+- Bundle the Cardputer Zero keyboard helper (`cz.py`) so the packaged app starts
+  outside the launcher's Python path too; declare `python3-evdev`.
+- Version 0.7.4.
+
 ## 0.7.3
 
 - **In-place send:** the frame is packed from Pillow's own pixels through

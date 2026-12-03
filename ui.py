@@ -340,7 +340,17 @@ def get_keys():
     if fake:
         sys.modules["numpy"] = types.ModuleType("numpy")
     try:
-        import cz
+        try:
+            import cz
+        except ImportError:              # an install that keeps the helper elsewhere
+            here = os.path.dirname(os.path.abspath(__file__))
+            for d in (here, "/home/pi/czapps", "/usr/lib/cz-dj"):
+                if os.path.exists(os.path.join(d, "cz.py")):
+                    sys.path.insert(0, d)
+                    import cz
+                    break
+            else:
+                raise
     finally:
         if fake:
             del sys.modules["numpy"]

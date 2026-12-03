@@ -1,0 +1,9 @@
+{
+  "filename": "cyberspace_0.7.3_arm64.deb",
+  "url": "https://github.com/jadflat/cyberspace/releases/download/v0.7.3/cyberspace_0.7.3_arm64.deb",
+  "sha256": "7786871360d0415f46869f2f4b2950f7ebe64435f3fe5cc9f48b185d84cb6e60",
+  "size": 61400,
+  "package": "cyberspace",
+  "version": "0.7.3",
+  "architecture": "arm64"
+}

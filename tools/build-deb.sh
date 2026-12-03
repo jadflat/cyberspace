@@ -31,7 +31,7 @@ install -d "$STAGE/DEBIAN" \
            "$STAGE/usr/share/APPLaunch/share/images" \
            "$STAGE/usr/share/doc/$PKG"
 
-for f in cs.py ui.py more.py display.py rain.py intro.py cyberspace.py tiles.py; do
+for f in cs.py ui.py more.py display.py rain.py intro.py cyberspace.py tiles.py cz.py; do
     install -m 644 "$f" "$STAGE/usr/share/$PKG/$f"
 done
 install -m 644 native/libczfast.so "$STAGE/usr/share/$PKG/libczfast.so"
