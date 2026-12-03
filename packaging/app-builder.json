@@ -1,0 +1,36 @@
+{
+  "package_name": "cyberspace",
+  "version": "0.7.3",
+  "app_name": "Cyberspace",
+  "bin_name": "cyberspace",
+  "store": {
+    "summary": "Read, reply and write on cyberspace.online from the Cardputer Zero.",
+    "categories": [
+      "Lifestyle"
+    ],
+    "screenshots": [
+      "screenshots/feed.png",
+      "screenshots/entry.png",
+      "screenshots/compose.png",
+      "screenshots/more.png"
+    ],
+    "icon": "packaging/cyberspace.png",
+    "license": "MIT",
+    "author": {
+      "display_name": "jadflat",
+      "github": "jadflat"
+    },
+    "share_code": "CYBR",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": true,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": true
+    },
+    "description": "A native client for cyberspace.online on the Cardputer Zero. Read the feed, topics, notices and saved posts; open long entries with markdown, code blocks and pictures; reply, write a post, send C-Mail and join cIRC rooms. The 320x170 panel and a 1280x720 HDMI screen are driven at the same time, each with its own text size. Network use is limited to cyberspace.online and its image CDN; the HDMI output is the only external display.",
+    "source_repo": "https://github.com/jadflat/cyberspace"
+  }
+}

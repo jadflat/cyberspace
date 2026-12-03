@@ -1,0 +1,23 @@
+#!/bin/sh
+# Pause the launcher while we own the screen; always bring the HDMI mirror back on exit.
+L=$(pidof M5CardputerZero-APPLaunch)
+if [ -n "$L" ]; then
+    kill -STOP $L
+    n=0
+    while [ $n -lt 40 ]; do            # wait until it is really stopped: no stale status bar
+        case "$(ps -o stat= -p $L 2>/dev/null)" in
+            T*) break ;;
+        esac
+        sleep .05
+        n=$((n + 1))
+    done
+fi
+back() {
+    [ -n "$L" ] && kill -CONT $L
+    systemctl --user start cz-hdmi-mirror.service >/dev/null 2>&1 || true
+}
+trap back EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+/usr/bin/python3 -B /home/pi/czapps/cyberspace/cyberspace.py "$@"

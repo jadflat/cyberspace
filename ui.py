@@ -1,0 +1,513 @@
+"""The two screens of Cyberspace: the 320x170 panel always, and 1280x720 on HDMI when one is connected.
+The pages (cs.py, more.py) are the same; this file gives each screen its sizes, draws what is around
+them and runs the main loop."""
+import os, random, signal, sys, time, types
+from collections import OrderedDict
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.dirname(HERE)]
+from PIL import Image, ImageDraw, ImageFont
+import cs, more, display
+
+W, H, MX = 1280, 720, 32                         # MX, 24 px above and below: TVs cut the edges
+SIDE, HEAD, FOOT = 254, 84, 64
+SIZES = {"Small": 18, "Small+": 20, "Normal": 21, "Normal+": 23, "Large": 25, "Large+": 26, "Huge": 28}
+PANEL = (cs.SIZES, cs.mono, cs.PICW)
+K = 1.0                                          # the screen's size against 1280x720
+BIG = False
+S = lambda v: round(v * K)
+
+
+def mono(bold=False, px=11):
+    key = (bool(bold), int(px))
+    f = FONTS.get(key)
+    if f is None:
+        n = "DejaVuSansMono-Bold.ttf" if bold else "DejaVuSansMono.ttf"
+        for p in ("/usr/share/fonts/truetype/dejavu/" + n, n):
+            try:
+                f = ImageFont.truetype(p, px, layout_engine=ImageFont.Layout.BASIC)
+                break
+            except OSError:
+                pass
+        FONTS[key] = f or ImageFont.load_default()
+    return FONTS[key]
+
+
+FONTS = {}
+
+
+def setup(w=W, h=H, reload=True):
+    """Gives the pages one screen's numbers. reload=False just re-reads the size (cheap, for switching)."""
+    global K, BIG, UF, UFB, HF
+    BIG = w >= 640
+    cs.SIZE_KEY = "size_hdmi" if BIG else "size"
+    if BIG:
+        K = min(w / W, h / H)
+        cs.W, cs.H, cs.TOP, cs.BOT = w - S(SIDE + 2 * MX), h - S(HEAD + FOOT), 0, h - S(HEAD + FOOT)
+        cs.SIZES, cs.mono, cs.PICW = {k: S(v) for k, v in SIZES.items()}, mono, S(720)
+    else:
+        cs.W, cs.H, cs.TOP, cs.BOT = w, h, 17, h - 15
+        cs.SIZES, cs.mono, cs.PICW = PANEL
+    cs.EDGE = S(24) if BIG else 10
+    if reload:
+        cs.load_ui()
+    else:
+        cs.set_size(cs.PREF[cs.SIZE_KEY])
+    UF, UFB, HF = cs.F, cs.FB, cs.FB            # every label uses the chosen text size
+
+
+Draw = cs.FastDraw
+
+
+def fit(t, font, w):
+    if font.getlength(t) <= w:
+        return t
+    n = max(1, int(w / font.getlength("M")) - 1)
+    return t[:n].rstrip() + "…"
+
+
+def bar(d, first, shown, total):
+    if total > shown:
+        h = max(S(24), cs.BOT * shown // total)
+        y = (cs.BOT - h) * first // (total - shown)
+        d.rectangle((cs.W - S(6), y, cs.W - 1, y + h), fill=cs.DIM)
+
+
+def login(p, d):
+    u, w = cs.LH, min(cs.W - 1, S(760))
+    d.text((S(5), S(4)), "cyberspace.online", font=cs.FB, fill=cs.CODE)
+    d.text((S(5), S(8) + u), fit("Accounts are made on the website.", cs.F, cs.W - S(10)), font=cs.F, fill=cs.DIM)
+    for k, lab in enumerate(("Email", "Password")):
+        y = S(40) + 2 * u + k * (2 * u + S(40))
+        d.text((S(5), y), lab, font=cs.F, fill=cs.CODE if k == p.f else cs.DIM)
+        d.rectangle((S(5), y + u + S(4), w, y + 2 * u + S(16)), outline=cs.CODE if k == p.f else cs.LINE, width=S(2))
+        t = ("*" * len(p.v[k]) if k else p.v[k]) + (cs.CUR if k == p.f else "")
+        d.text((S(16), y + u + S(10)), t[-int((w - S(34)) / cs.F.getlength("M")):], font=cs.F, fill=cs.FG)
+
+
+def body(p, d):
+    """The page itself, drawn by its own code, and what the big screen adds."""
+    if isinstance(p, cs.Login):
+        return login(p, d)
+    p.draw(d)
+    if isinstance(p, cs.List) and p.items and not getattr(p, "info", False):
+        rh = 3 * cs.LH + 4
+        y = (p.sel - p.top) * rh
+        d.rectangle((0, y, S(3) - 1, y + rh - 2), fill=cs.CODE)
+    elif isinstance(p, more.Menu) and not isinstance(p, more.Themes):
+        n = cs.BOT // (cs.LH + 2)
+        bar(d, max(0, min(p.sel - n // 2, len(p.items) - n)), n, len(p.items))
+    elif isinstance(p, more.Form):
+        n = cs.BOT // (cs.LH + 3)
+        bar(d, max(0, min(p.sel - n // 2, len(p.f) - n)), n, len(p.f))
+    elif isinstance(p, more.Text) and p.rows:
+        bar(d, getattr(p, "view_y", p.y), cs.BOT // cs.LH, len(p.rows))
+    elif isinstance(p, more.Chat) and p.rows:
+        n = (cs.BOT - cs.LH - 3) // cs.LH
+        up = getattr(p, "view_up", p.up)
+        bar(d, max(0, len(p.rows) - up - n), n, len(p.rows))
+
+
+class App(cs.App):
+    def __init__(self, w=W, h=H):
+        super().__init__()
+        self.buf = {}
+        self.resize(w, h)
+
+    def push(self, p):
+        if isinstance(p, cs.Entry):                   # only the open entry keeps its pictures
+            for x in self.stack:
+                if isinstance(x, cs.Entry) and x.imgs:
+                    x.imgs.clear()
+                    x.layouts.clear()
+        super().push(p)
+
+    def center(self, d, t, c):
+        if not BIG:
+            return super().center(d, t, c)
+        ls = cs.wrap(t)[:6]
+        y = (cs.BOT - len(ls) * cs.LH) // 2
+        for k, x in enumerate(ls):
+            d.text(((cs.W - d.textlength(x, font=cs.F)) / 2, y + k * cs.LH), x, font=cs.F, fill=c)
+
+    def part(self, name, sig, box, fn):
+        """Draws one part of the frame, if what it shows changed."""
+        sig = (sig, cs.PREF["theme"])
+        if self.sigs.get(name) != sig:
+            self.sigs[name] = sig
+            d = Draw(self.frame, mask=None if getattr(self, "mask_off", False) else self.st["mask"])
+            d.clip = box
+            d.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=cs.BG)
+            fn(d)
+            self.st["parts"][name] = set(d.ops)
+
+    def draw(self):
+        if not BIG:
+            im = super().draw()
+            self.ops_all = self.ops
+            return im
+        p, w, h = self.page(), self.w, self.h
+        self.mask_off = time.time() - self.last < cs.RAIN_GAP or cs.PREF["rain"] != "on"
+        self.serials[cs.look()] = self.serials.get(cs.look(), 0) + 1
+        self.solid = []
+        x0, y0, y1 = S(MX + SIDE), S(HEAD), h - S(FOOT)
+        self.part("gap", 0, (0, 0, w, h), lambda d: None)     # a new theme: everything again
+        d = Draw(self.img, mask=None if self.mask_off else self.st["mask"])
+        d.clip = (x0, y0, x0 + cs.W, y0 + cs.H)
+        d.off = (x0, y0)
+        self.body_off = (x0, y0)
+        if not getattr(p, "covers_body", False):
+            d.rectangle((0, 0, cs.W, cs.H), fill=cs.BG)
+        body(p, d)
+        ops = set(d.ops)
+        old = self.st["parts"].get("body")
+        self.st["parts"]["body"] = ops
+        if old is None:
+            if not display.block(self.frame, self.img, (x0, y0, x0 + cs.W, y0 + cs.H)):
+                self.frame.paste(self.img, (x0, y0))
+        else:
+            diff = ops ^ old
+            if diff:
+                ux0 = uy0 = 1 << 30
+                ux1 = uy1 = -1
+                for _, q in diff:
+                    ux0, uy0, ux1, uy1 = min(ux0, q[0]), min(uy0, q[1]), max(ux1, q[2]), max(uy1, q[3])
+                q = (max(x0, ux0), max(y0, uy0), min(x0 + cs.W, ux1), min(y0 + cs.H, uy1))
+                if q[2] > q[0] and q[3] > q[1]:
+                    if not display.block(self.frame, self.img, q, (x0, y0)):
+                        self.frame.paste(self.img.crop((q[0] - x0, q[1] - y0, q[2] - x0, q[3] - y0)), q[:2])
+        self.solid = [(a + x0, b + y0, c + x0, e + y0) for a, b, c, e in self.solid]
+        title = cs.clean(p.title) if self.stack else cs.VIEWS[self.view]
+        self.part("head", title, (0, 0, w, y0), lambda d: self.head(d, title, x0, y0))
+        n = "99+" if self.unread > 99 else str(self.unread or "")
+        me = cs.clean(self.me.get("username")) if self.me.get("username") else ""
+        side = (bool(self.views), self.view, n, me, time.strftime("%H:%M"))
+        self.part("side", side, (0, y0, x0 - S(14), y1), lambda d: self.side(d, side, y0, y1))
+        t = self.toast[0] if self.toast[1] > time.time() else ""
+        tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
+        foot = (t or tip, bool(t), bool(getattr(p, "err", "")))
+        self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
+        # The list's "4/20" would keep the damage box full-screen while scrolling, so it is
+        # a part of its own and holds still during a key burst (it updates when the burst ends).
+        cnt = p.count() if hasattr(p, "count") else ""
+        if (self.mask_off and getattr(self, "_cnt_page", None) is p
+                and getattr(self, "_cnt", None) is not None):
+            cnt = self._cnt
+        self._cnt, self._cnt_page = cnt, p
+        if cnt and not t:
+            self.part("count", cnt, (w - S(MX) - S(240), y1, w, h),
+                      lambda d: d.text((w - S(MX) - d.textlength(cnt, font=UF), y1 + S(12)),
+                                       cnt, font=UF, fill=cs.DIM))
+        else:
+            self.st["parts"].pop("count", None)
+            self.sigs.pop("count", None)
+        self.ops_all = set().union(*self.st["parts"].values())
+        self.ops = self.ops_all
+        return self.frame
+
+    def damage(self):
+        """The screen box whose drawing changed since this screen was last drawn (None: unknown, (): none)."""
+        old, cur = self.st.get("ops"), self.ops_all
+        self.st["ops"] = cur
+        if old is None:
+            return None
+        diff = cur ^ old
+        if not diff:
+            return ()
+        x0 = y0 = 1 << 30
+        x1 = y1 = -1
+        for _, b in diff:
+            x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
+        return (x0, y0, x1, y1)
+
+    def head(self, d, title, x0, y0):
+        d.text((S(MX), S(26)), "cyberspace", font=HF, fill=cs.FG)
+        ver, vw = "v" + cs.VERSION, UF.getlength("v" + cs.VERSION)
+        d.text((self.w - S(MX) - vw, S(33)), ver, font=UF, fill=cs.DIM)
+        d.text((x0 + S(5), S(26)), fit(title, HF, self.w - x0 - S(MX + 5) - vw - S(12)), font=HF, fill=cs.CODE)
+        d.line((S(MX), y0 - S(8), self.w - S(MX), y0 - S(8)), fill=cs.LINE, width=S(2))
+
+    def side(self, d, side, y0, y1):
+        views, view, n, me, clock = side
+        x, w = S(MX), S(SIDE - 24)
+        for k, v in enumerate(cs.VIEWS) if views else ():
+            y = y0 + S(6) + k * S(58)
+            if k == view:
+                d.rectangle((x, y, x + w, y + S(46)), fill=cs.FG)
+            c = cs.BG if k == view else cs.FG
+            d.text((x + S(14), y + S(8)), v, font=UFB, fill=c)
+            if k == 2 and n:
+                d.text((x + w - S(12) - UFB.getlength(n), y + S(8)), n, font=UFB, fill=c if k == view else cs.CODE)
+        if me:
+            d.text((x, y1 - S(70)), fit("@" + me, UF, w), font=UF, fill=cs.DIM)
+        d.text((x, y1 - S(38)), clock, font=UF, fill=cs.DIM)
+
+    def foot(self, d, foot, y1):
+        t, toast, bad = foot
+        y = y1 + S(8)
+        if toast:
+            d.rectangle((S(MX) - S(8), y, self.w - S(MX) + S(8), y + S(34)), fill=cs.FG)
+        else:
+            d.line((S(MX), y1 + S(4), self.w - S(MX), y1 + S(4)), fill=cs.LINE, width=S(2))
+        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF, self.w - 2 * S(MX) - S(240)), font=UF,
+               fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
+
+    def key(self, k, shift=False):
+        if k != "esc":
+            self.ask = 0
+        p = self.page()
+        # Fn+1/2 change the panel size, Fn+3/4 the HDMI size (the kernel sends f1..f4).
+        if k in ("f1", "f2", "f3", "f4"):
+            key = "size" if k in ("f1", "f2") else "size_hdmi"
+            z = list(cs.SIZES)
+            cur = cs.PREF[key]
+            if cur not in z:
+                cur = "Normal"
+            n = max(0, min(len(z) - 1, z.index(cur) + (-1 if k in ("f1", "f3") else 1)))
+            cs.set_size(z[n], key)
+            cs.save_ui()
+            self.restyle()
+            self.say(("Text size (panel): " if key == "size" else "Text size (HDMI): ") + z[n])
+            self.last = time.time()
+            return True
+        # The Cardputer Zero has no -/= keys: its printed - and + are on the Sym layer and
+        # arrive as kp7 and kp8 (the official keymap turns 71/72 into - and +).
+        if k in ("equal", "minus", "kpplus", "kpminus", "kp7", "kp8") and not getattr(p, "typing", False):
+            z = list(cs.SIZES)
+            cur = cs.PREF[cs.SIZE_KEY]
+            if cur not in z:
+                cur = "Normal"
+            n = max(0, min(len(z) - 1, z.index(cur) + (1 if k in ("equal", "kpplus", "kp8") else -1)))
+            cs.set_size(z[n])
+            cs.save_ui()
+            self.restyle()
+            self.say(("Text size (HDMI): " if cs.SIZE_KEY == "size_hdmi" else "Text size (panel): ") + z[n])
+            self.last = time.time()
+            return True
+        if k == "i" and isinstance(p, cs.Entry) and len(p.imgs) > 2:
+            p.imgs.clear()                            # little memory: a big screen's pictures are big
+        return super().key(k, shift)
+
+    def restyle(self):
+        """A size or theme change: rebuild wrapped text and the cached frame parts on both screens."""
+        super().restyle()
+        for st in self.buf.values():
+            st["sigs"].clear()
+            st["parts"].clear()      # the gap part wipes the frame: force a full body paste
+
+    def resize(self, w, h):
+        """Switches to this screen's picture buffers (setup() must have run for its size)."""
+        self.w, self.h = w, h
+        st = self.buf.get((w, h))
+        if st is None:
+            st = self.buf[(w, h)] = {"frame": Image.new("RGB", (w, h)) if BIG else None,
+                                     "img": Image.new("RGB", (cs.W, cs.H)), "sigs": {}, "parts": {},
+                                     "mask": Image.new("L", (w, h))}
+        self.frame, self.img, self.sigs, self.st = st["frame"], st["img"], st["sigs"], st
+        self.mask = st["mask"]
+        self.ops_all = set()
+
+
+def opening(scr, keys, w, h, span=2.4):
+    """HDMI: the name settles over the rain; only its band and the rain are drawn. Any key skips it."""
+    import intro as small
+    name, r = small.NAME, random.Random()
+    f = mono(True, S(96))
+    adv = f.getlength("M") + S(8)
+    x0, y0, bh = (w - adv * len(name)) / 2, h // 2 - S(80), S(140)
+    im = Image.new("RGB", (w, h), cs.BG)
+    d, t0 = ImageDraw.Draw(im), time.monotonic()
+    lock = [.5 + .12 * k for k in range(len(name))]
+    r.shuffle(lock)
+    while True:
+        t = time.monotonic() - t0
+        if t > span:
+            return
+        d.rectangle((0, y0, w, y0 + bh), fill=cs.BG)
+        for k, c in enumerate(name):
+            on = t >= lock[k]
+            d.text((x0 + k * adv, y0), c if on else r.choice(small.GLYPHS), font=f, fill=cs.FG if on else cs.DIM)
+        v, vf = "v" + cs.VERSION, mono(False, S(36))
+        d.text(((w - vf.getlength(v)) / 2, y0 + bh + S(24)), v, font=vf, fill=cs.DIM)
+        scr.show(im)
+        scr.step()
+        if any(True for _ in keys.poll(max(.01, .1 - (time.monotonic() - t0 - t)))):
+            return
+
+
+def get_keys():
+    """cz.py's keyboard, without loading numpy for its screen code, which is not used here."""
+    fake = "numpy" not in sys.modules
+    if fake:
+        sys.modules["numpy"] = types.ModuleType("numpy")
+    try:
+        import cz
+    finally:
+        if fake:
+            del sys.modules["numpy"]
+    import evdev
+    sh = {evdev.ecodes.KEY_LEFTSHIFT, evdev.ecodes.KEY_RIGHTSHIFT}
+    keys = cz.Keys()
+    return keys, lambda: bool(sh & set(keys.dev.active_keys()))
+
+
+class Screens:
+    """The panel always, and HDMI too when it is connected and wanted. Both show the same app."""
+    def __init__(self, panel):
+        self.panel = display.Screen(panel)
+        self.big, self.next, self.why, self.said = None, 0, "", ""
+
+    def sync(self, now):
+        """Opens or drops HDMI. True when the set of screens changed."""
+        if not (now >= self.next or now < self.next - 120):
+            return False
+        self.next = now + 3
+        want = cs.PREF["hdmi"] == "on" and display.plugged()
+        if want and not self.big:
+            try:
+                self.big = display.Screen(*display.hdmi())
+                self.why = ""
+                return True
+            except display.NoScreen as e:
+                self.why, self.next = str(e), now + 15
+            except OSError as e:
+                self.why, self.next = str(e), now + 15
+        elif not want and self.big:
+            self.why = ""
+            self.drop()
+            return True
+        return False
+
+    def all(self):
+        return ([self.big] if self.big else []) + [self.panel]
+
+    def primary(self):
+        return self.big or self.panel
+
+    def drop(self):
+        s, self.big = self.big, None
+        if s:
+            try:
+                s.close()
+            except (OSError, ValueError):
+                pass
+
+    def close(self):
+        self.drop()
+        self.panel.close()
+
+
+def show(app, screens, scr):
+    """Draws the app at this screen's size and sends the parts that changed there."""
+    setup(scr.w, scr.h, reload=False)
+    app.resize(scr.w, scr.h)
+    im = app.draw()
+    scr.show(im, app.solid, app.damage(), app.mask, rain_ok=not getattr(app, "mask_off", False))
+
+
+def run(screens, keys, shift):
+    import rain
+    app, active = None, None
+    step = minute = 0
+    try:
+        while True:
+            t0 = time.monotonic()
+            now = time.time()
+            changed = screens.sync(now)
+            s = screens.primary()
+            if active != (s.w, s.h):
+                active = (s.w, s.h)
+                setup(*active, reload=False)
+                if app is None:
+                    app = App(*active)
+                    app.draw()                   # starts loading behind the intro
+                    if screens.big:
+                        show(app, screens, screens.panel)
+                        opening(screens.big, keys, screens.big.w, screens.big.h)
+                    else:
+                        screens.panel.set_rain(False)
+                        import intro as small
+                        small.play(screens.panel, keys)
+                    for scr in screens.all():
+                        scr.old = None           # one full frame over any launcher leftovers
+                    app.dirty = True
+                else:
+                    app.resize(*active)
+                    app.say("HDMI screen" if screens.big else "HDMI gone: on the small screen")
+            elif changed:
+                app.dirty = True
+            if screens.why != screens.said:
+                screens.said = screens.why
+                if screens.why:
+                    app.say(screens.why)
+            app.pump()
+            app.tick(now)
+            if app.toast[1] and now > app.toast[1]:
+                app.toast, app.dirty = ("", 0), True
+            if screens.big and int(now) // 60 != minute:
+                minute, app.dirty = int(now) // 60, True
+            on = cs.PREF["rain"] == "on"
+            for scr in screens.all():
+                if on != bool(scr.rain):
+                    scr.set_rain(on)
+                    app.dirty = True
+                    app.restyle()
+            paused = now - app.last < cs.RAIN_GAP
+            if on and not paused and getattr(app, "mask_off", False):
+                app.restyle()                    # the burst is over: rebuild masks with rain
+                app.dirty = True
+                for scr in screens.all():
+                    scr.old = None
+            falls = on and cs.RAIN_GAP < now - app.last < rain.REST
+            setup(*active, reload=False)         # the keys use the screen being read
+            if not app.dirty and not falls and now - app.last > .05:
+                p = app.page()
+                pref = getattr(p, "prefetch", None)
+                if pref is not None:                     # next row of the page, both screens
+                    for scr in screens.all():
+                        setup(scr.w, scr.h, reload=False)
+                        app.resize(scr.w, scr.h)
+                        pref()
+                    setup(*active, reload=False)
+                    app.resize(*active)
+            for k in list(keys.poll(0 if app.dirty else max(.005, min(.02, step - now)) if falls else .02)):
+                if not app.key(k, shift()):
+                    return
+            if app.dirty:
+                app.dirty = False
+                for scr in screens.all():
+                    try:
+                        show(app, screens, scr)
+                    except OSError:
+                        if scr is screens.panel:
+                            raise
+                        screens.next = time.time() + 3
+                        screens.drop()
+            elif falls and time.time() >= step:
+                for scr in screens.all():
+                    scr.step()
+                step = time.time() + 1 / rain.FPS
+            setup(*active, reload=False)
+            app.resize(*active)
+            rest = .02 - (time.monotonic() - t0)     # never spin on non-key input events
+            if rest > 0:
+                time.sleep(rest)
+    finally:
+        if app:
+            app.clear()
+            time.sleep(.3)                       # lets "left the room" go out
+
+
+def main():
+    def stop(*_):
+        raise SystemExit(0)
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(s, stop)
+    keys, shift = get_keys()
+    screens = None
+    try:
+        screens = Screens(display.Fb(False))
+        run(screens, keys, shift)
+    finally:
+        keys.close()
+        if screens:
+            screens.close()

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+native/*.dll
+native/*.lib
+native/*.pdb
+perf/*/app/
+perf/*/app-*/
+perf/*/__pycache__/
+perf/*/*.png
+perf/*/debug*/
+reports/*.png
+*.log
+live3_*.png
+*.pdb

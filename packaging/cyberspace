@@ -1,0 +1,7 @@
+#!/bin/sh
+# Cyberspace for the Cardputer Zero: the app draws the panel and HDMI itself.
+if ! /usr/bin/python3 -c 'import PIL' 2>/dev/null; then
+    echo "Cyberspace needs Pillow: sudo apt install python3-pil" >&2
+    exit 1
+fi
+exec /usr/bin/python3 -B /usr/share/cyberspace/cyberspace.py "$@"

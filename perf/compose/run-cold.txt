@@ -1,0 +1,108 @@
+cyberspace compose: both screens vs the sum of the screens - PC, local only
+  python 3.12.10, PIL 13.0.0, font ('DejaVu Sans Mono', 'Book') 12px, key 'x', mode grow, caches cold, rain_ok key-burst False, send damage box, pack native czfast
+  cs.py        sha256 6de8d270e380
+  ui.py        sha256 85c5b6d98eaf
+  more.py      sha256 02643f8729dc
+  display.py   sha256 2b7e60a361f0
+  tiles.py     sha256 aecfb0c06ce2
+  panel 320x170 RGB565 body 320x170 COLS 42 lines 11; HDMI 1280x720 BGRX body 962x572 COLS 72 lines 7
+  compose text 384 chars; re-wrapped on every draw of every screen
+
+--- panel ---  wall/iter   1.962 ms  (mean of 30 after 5 warm-ups)
+  setup                     0.041    2.0
+  resize                    0.002    2.0
+  key                       0.003    1.0
+  draw                      1.862    1.0
+  damage                    0.007    1.0
+  show                      0.037    1.0
+  set_size                  0.037    2.0
+  wrap                      0.006    1.0
+  Compose.draw              1.350    1.0
+  FastDraw.text             1.734   11.0
+  _hit/ops                  0.025   16.0
+  fast_pack                 0.020    1.0
+  cache.clear               0.004    1.0
+  cache.miss                0.000    9.0
+
+--- hdmi ---  wall/iter   5.688 ms  (mean of 30 after 5 warm-ups)
+  setup                     0.025    2.0
+  resize                    0.002    2.0
+  key                       0.006    1.0
+  draw                      5.533    1.0
+  damage                    0.014    1.0
+  show                      0.088    1.0
+  set_size                  0.012    2.0
+  wrap                      0.008    1.0
+  Compose.draw              3.308    1.0
+  FastDraw.text             4.444   19.0
+  _hit/ops                  0.046   27.0
+  App.part                  1.772    4.0
+  fast_pack                 0.055    1.0
+  cache.clear               0.011    1.0
+  cache.miss                0.000   19.0
+
+--- both ---  wall/iter   8.198 ms  (mean of 30 after 5 warm-ups)
+  setup                     0.101    4.0
+  resize                    0.004    3.0
+  key                       0.006    1.0
+  draw                      7.890    2.0
+  damage                    0.024    2.0
+  show                      0.143    2.0
+  set_size                  0.078    4.0
+  wrap                      0.015    2.0
+  Compose.draw              4.932    2.0
+  FastDraw.text             6.531   30.0
+  _hit/ops                  0.076   43.0
+  App.part                  1.857    4.0
+  fast_pack                 0.086    2.0
+  cache.clear               0.016    1.0
+  cache.miss                0.000   28.0
+
+--- both-rev ---  wall/iter   8.208 ms  (mean of 30 after 5 warm-ups)
+  setup                     0.109    4.0
+  resize                    0.004    3.0
+  key                       0.006    1.0
+  draw                      7.879    2.0
+  damage                    0.026    2.0
+  show                      0.148    2.0
+  set_size                  0.084    4.0
+  wrap                      0.015    2.0
+  Compose.draw              4.941    2.0
+  FastDraw.text             6.551   30.0
+  _hit/ops                  0.078   43.0
+  App.part                  1.879    4.0
+  fast_pack                 0.091    2.0
+  cache.clear               0.020    1.0
+  cache.miss                0.000   28.0
+
+--- the gap ---
+  panel+hdmi core (key/draw/damage/show)    7.550
+  both core (one key, two screens)    8.063
+  EXTRA both - (panel+hdmi)    0.512
+  both wall - sum of scenario walls    0.548
+  both-rev wall - sum       0.558
+  (core excludes setup/resize; the wall numbers include them)
+
+--- where the extra sits (per iteration, deltas both - panel - hdmi) ---
+  setup                     0.035
+  resize                   -0.001
+  key                      -0.003
+  Compose.draw              0.273
+  wrap                      0.001    0.0
+  FastDraw.text             0.352    0.0
+  _hit/ops                  0.005    0.0
+  draw                      0.495
+  damage                    0.003
+  show                      0.018
+  fast_pack                 0.011
+  put/PIL                   0.000
+
+--- pixels sent per iteration ---
+  panel      fast_pack       2698 px ( 1.0 calls), PIL put  0.0 calls, setup  2.0, resize  2.0
+  hdmi       fast_pack      14674 px ( 1.0 calls), PIL put  0.0 calls, setup  2.0, resize  2.0
+  both       fast_pack      17372 px ( 2.0 calls), PIL put  0.0 calls, setup  4.0, resize  3.0
+
+--- per-call cost (PC ms/call; device Python work is roughly 6-10x slower) ---
+  panel      setup 0.0204(2.0/iter)  resize 0.0012(2.0/iter)  wrap 0.0061(1.0/iter)  FastDraw.text 0.1577(11.0/iter)  Compose.draw 1.3504(1.0/iter)
+  hdmi       setup 0.0127(2.0/iter)  resize 0.0010(2.0/iter)  wrap 0.0084(1.0/iter)  FastDraw.text 0.2339(19.0/iter)  Compose.draw 3.3077(1.0/iter)
+  both       setup 0.0252(4.0/iter)  resize 0.0013(3.0/iter)  wrap 0.0076(2.0/iter)  FastDraw.text 0.2177(30.0/iter)  Compose.draw 2.4658(2.0/iter)
