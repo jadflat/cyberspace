@@ -25,9 +25,10 @@ if FAST is not None:                             # optional: an older .so still 
         FAST.cz_recolor.argtypes = [_P, _S, _S, _S, _S, _c, _c, _c, _c, _c, _c]
         FAST.cz_copy4.argtypes = [_P, _S, _S, _P, _S, _S, _S, _S]
         FAST.cz_shift_buf.argtypes = [_P, _S, _S, _S, _S, _S, ctypes.c_long, _S]
+        FAST.cz_rotate4.argtypes = [_P, _S, _S, ctypes.c_long]
     except AttributeError:
         FAST.cz_pack4_bgrx = FAST.cz_pack4_565 = FAST.cz_recolor = FAST.cz_copy4 = None
-        FAST.cz_shift_buf = None
+        FAST.cz_shift_buf = FAST.cz_rotate4 = None
 
 # Pillow's Imaging struct: getim() hands out a capsule to it, and `image` is the
 # talloc'd `char *rows[ysize]`. The layout moved in Pillow 12 (mode became an
@@ -61,6 +62,17 @@ def block(dst, src, box, off=(0, 0)):
             or sx + (x1 - x0) > src.width or sy + (y1 - y0) > src.height):
         return False
     FAST.cz_copy4(ctypes.c_void_p(d), x0, y0, ctypes.c_void_p(s), sx, sy, x1 - x0, y1 - y0)
+    return True
+
+
+def rotate_rows(im, y, h, dy):
+    """Move an image's rows by dy by rotating Pillow's row pointers (no pixel copy)."""
+    if FAST is None or getattr(FAST, "cz_rotate4", None) is None:
+        return False
+    rows = rows_of(im)
+    if rows is None:
+        return False
+    FAST.cz_rotate4(ctypes.c_void_p(rows), max(0, y), max(0, h), dy)
     return True
 
 

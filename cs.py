@@ -1420,31 +1420,60 @@ class App:
         d = FastDraw(self.img, mask=None if self.mask_off else getattr(self, "mask", None))
         self.body_off = (0, 0)
         p, self.solid = self.page(), []
+        sig = getattr(self, "_psig", None)
+        if sig is None:
+            sig = self._psig = {}
         if not getattr(p, "covers_body", False):      # a list clears/paints the body itself
             d.rectangle((0, 0, W, H), fill=BG)
+            sig.clear()                               # the fill wiped the bars
         p.draw(d)
-        d.rectangle((0, 0, W, TOP - 1), fill=BG)
-        ver = "v" + VERSION
-        vw = d.textlength(ver, font=UF)
-        d.text((W - 5 - vw, 2), ver, font=UF, fill=DIM)
-        if self.stack:
-            n = max(1, int((W - 15 - vw) / UFB.getlength("M")))
-            d.text((5, 1), clean(p.title)[:n], font=UFB, fill=FG)
+        k = look()
+        head = (k, bool(self.stack), p.title if self.stack else None, self.view, self.unread)
+        if sig.get("head") != head:
+            n0 = len(d.ops)
+            d.rectangle((0, 0, W, TOP - 1), fill=BG)
+            ver = "v" + VERSION
+            vw = d.textlength(ver, font=UF)
+            d.text((W - 5 - vw, 2), ver, font=UF, fill=DIM)
+            if self.stack:
+                n = max(1, int((W - 15 - vw) / UFB.getlength("M")))
+                d.text((5, 1), clean(p.title)[:n], font=UFB, fill=FG)
+            else:
+                x = 5
+                for j, v in enumerate(VIEWS):
+                    if j == 2 and self.unread:
+                        v += " " + ("99+" if self.unread > 99 else str(self.unread))
+                    w = d.textlength(v, font=UFB)
+                    if j == self.view:
+                        d.rectangle((x - 3, 0, x + w + 2, TOP - 3), fill=FG)
+                    d.text((x, 1), v, font=UFB, fill=BG if j == self.view else DIM)
+                    x += w + 10
+            d.line((0, TOP - 2, W, TOP - 2), fill=LINE)
+            sig["head"], sig["head_ops"] = head, d.ops[n0:]
         else:
-            x = 5
-            for k, v in enumerate(VIEWS):
-                if k == 2 and self.unread:
-                    v += " " + ("99+" if self.unread > 99 else str(self.unread))
-                w = d.textlength(v, font=UFB)
-                if k == self.view:
-                    d.rectangle((x - 3, 0, x + w + 2, TOP - 3), fill=FG)
-                d.text((x, 1), v, font=UFB, fill=BG if k == self.view else DIM)
-                x += w + 10
-        d.line((0, TOP - 2, W, TOP - 2), fill=LINE)
-        d.rectangle((0, BOT, W, H), fill=BG)
-        d.line((0, BOT, W, BOT), fill=LINE)
+            d.ops.extend(sig["head_ops"])             # still drawn, just not again
         t = self.toast[0] if self.toast[1] > time.time() else ""
-        d.text((5, BOT + 1), (t or p.hint())[:UCOLS + 2], font=UF, fill=FG if t else BAD if getattr(p, "err", "") else DIM)
+        tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
+        cnt = p.count() if hasattr(p, "count") else ""
+        foot = (k, t, bool(t), bool(getattr(p, "err", "")), tip)
+        if sig.get("foot") != foot:
+            n0 = len(d.ops)
+            d.rectangle((0, BOT, W, H), fill=BG)
+            d.line((0, BOT, W, BOT), fill=LINE)
+            d.text((5, BOT + 1), (t or tip)[:UCOLS + 2], font=UF,
+                   fill=FG if t else BAD if getattr(p, "err", "") else DIM)
+            sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
+            sig["count"] = None                       # the foot fill covered the counter
+        else:
+            d.ops.extend(sig["foot_ops"])
+        if sig.get("count") != cnt:
+            n0 = len(d.ops)
+            d.rectangle((W - 60, BOT, W, H), fill=BG)
+            if cnt:
+                d.text((W - 5 - d.textlength(cnt, font=UF), BOT + 1), cnt, font=UF, fill=DIM)
+            sig["count"], sig["count_ops"] = cnt, d.ops[n0:]
+        else:
+            d.ops.extend(sig.get("count_ops") or ())
         self.ops = set(d.ops)
         return self.img
 

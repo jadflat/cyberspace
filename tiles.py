@@ -155,18 +155,20 @@ def _scroll_shift(self, d, top, sel, n, rh):
         return None
     whole = cs.TOP == 0 and cs.BOT == img.height
     if dy > 0:                                   # down: the content moves up one row
-        if whole:
-            img.paste(img, (0, -rh))             # in place, 5x faster than crop/paste
-        else:
-            img.paste(img.crop((0, cs.TOP + rh, w, cs.BOT)), (0, cs.TOP))
+        if not display.rotate_rows(img, cs.TOP, cs.BOT - cs.TOP, rh):
+            if whole:
+                img.paste(img, (0, -rh))         # in place, 5x faster than crop/paste
+            else:
+                img.paste(img.crop((0, cs.TOP + rh, w, cs.BOT)), (0, cs.TOP))
         img.paste(cs.BG, (0, cs.BOT - rh, w, cs.BOT))
         ks = (n - 1, n - 2)                      # the new row, and the old highlight
         strip = (0, cs.TOP + (n - 2) * rh, w, cs.BOT)
     else:
-        if whole:
-            img.paste(img, (0, rh))
-        else:
-            img.paste(img.crop((0, cs.TOP, w, cs.BOT - rh)), (0, cs.TOP + rh))
+        if not display.rotate_rows(img, cs.TOP, cs.BOT - cs.TOP, -rh):
+            if whole:
+                img.paste(img, (0, rh))
+            else:
+                img.paste(img.crop((0, cs.TOP, w, cs.BOT - rh)), (0, cs.TOP + rh))
         img.paste(cs.BG, (0, cs.TOP, w, cs.TOP + rh))
         ks = (0, 1)
         strip = (0, cs.TOP, w, cs.TOP + 2 * rh)
@@ -181,12 +183,12 @@ def list_draw(self, d):
     if not self.items and self.cursor and not self.err:
         self.load(True)
     if not self.items:
-        d.rectangle((0, cs.TOP, cs.W, cs.BOT), fill=cs.BG)
+        d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)   # not the footer line
         self.app.center(d, "loading..." if self.busy else self.err or "nothing here",
                         cs.BAD if self.err else cs.DIM)
         return
     if self.fill:                       # a per-row side-effecting callback: keep the plain draw
-        d.rectangle((0, cs.TOP, cs.W, cs.BOT), fill=cs.BG)
+        d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)   # not the footer line
         return _plain_list(self, d)
     rh = 3 * cs.LH + 4
     n = max(1, (cs.BOT - cs.TOP) // rh)
@@ -197,7 +199,7 @@ def list_draw(self, d):
     self.scrolled = None
     fresh = _scroll_shift(self, d, top, self.sel, n, rh)
     if fresh is None:
-        d.rectangle((0, cs.TOP, cs.W, cs.BOT), fill=cs.BG)
+        d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)   # not the footer line
         for k, it in enumerate(self.items[top:top + n]):
             _paint_row(self, d, it, cs.TOP + k * rh, top + k == self.sel, rh)
     else:

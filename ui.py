@@ -157,36 +157,11 @@ class App(cs.App):
         self.body_off = (x0, y0)
         if not getattr(p, "covers_body", False):
             d.rectangle((0, 0, cs.W, cs.H), fill=cs.BG)
-        scrolled = getattr(p, "scrolled", None)
         body(p, d)
+        scrolled = getattr(p, "scrolled", None)
         ops = set(d.ops)
         old = self.st["parts"].get("body")
         self.st["parts"]["body"] = ops
-        diff = (ops ^ old) if old is not None else None
-        strip_ok = False
-        if scrolled and diff is not None:
-            dy, strip = scrolled
-            # the screen rows move in the output; send only the repainted rows, and only
-            # when nothing outside the body changed (the frozen bars)
-            strip_ok = not any(b[1] < y0 - 4 or b[3] > y0 + cs.H + 4 for _, b in diff)
-        if strip_ok:
-            q = (x0, y0 + strip[1], x0 + cs.W, y0 + strip[3])
-            if not display.block(self.frame, self.img, q):
-                self.frame.paste(self.img.crop((0, strip[1], cs.W, strip[3])), (x0, y0 + strip[1]))
-            self.st["force"] = q
-        elif old is None:
-            if not display.block(self.frame, self.img, (x0, y0, x0 + cs.W, y0 + cs.H)):
-                self.frame.paste(self.img, (x0, y0))
-        else:
-            if diff:
-                ux0 = uy0 = 1 << 30
-                ux1 = uy1 = -1
-                for _, q in diff:
-                    ux0, uy0, ux1, uy1 = min(ux0, q[0]), min(uy0, q[1]), max(ux1, q[2]), max(uy1, q[3])
-                q = (max(x0, ux0), max(y0, uy0), min(x0 + cs.W, ux1), min(y0 + cs.H, uy1))
-                if q[2] > q[0] and q[3] > q[1]:
-                    if not display.block(self.frame, self.img, q, (x0, y0)):
-                        self.frame.paste(self.img.crop((q[0] - x0, q[1] - y0, q[2] - x0, q[3] - y0)), q[:2])
         self.solid = [(a + x0, b + y0, c + x0, e + y0) for a, b, c, e in self.solid]
         title = cs.clean(p.title) if self.stack else cs.VIEWS[self.view]
         self.part("head", title, (0, 0, w, y0), lambda d: self.head(d, title, x0, y0))
@@ -213,6 +188,33 @@ class App(cs.App):
             self.st["parts"].pop("count", None)
             self.sigs.pop("count", None)
         self.ops_all = set().union(*self.st["parts"].values())
+        prev = self.st.get("ops") or set()
+        changed = self.ops_all ^ prev
+        strip_ok = False
+        if scrolled and old is not None and changed:
+            dy, strip = scrolled
+            # nothing outside the body may change (the bars are not shifted)
+            strip_ok = not any(b[1] < y0 - 4 or b[3] > y0 + cs.H + 4 for _, b in changed)
+        if strip_ok:
+            q = (x0, y0 + strip[1], x0 + cs.W, y0 + strip[3])
+            if not display.block(self.frame, self.img, q):
+                self.frame.paste(self.img.crop((0, strip[1], cs.W, strip[3])), (x0, y0 + strip[1]))
+            self.st["force"] = q
+        elif old is None:
+            if not display.block(self.frame, self.img, (x0, y0, x0 + cs.W, y0 + cs.H)):
+                self.frame.paste(self.img, (x0, y0))
+        else:
+            diff = ops ^ old
+            if diff:
+                ux0 = uy0 = 1 << 30
+                ux1 = uy1 = -1
+                for _, q in diff:
+                    ux0, uy0, ux1, uy1 = min(ux0, q[0]), min(uy0, q[1]), max(ux1, q[2]), max(uy1, q[3])
+                q = (max(x0, ux0), max(y0, uy0), min(x0 + cs.W, ux1), min(y0 + cs.H, uy1))
+                if q[2] > q[0] and q[3] > q[1]:
+                    if not display.block(self.frame, self.img, q, (x0, y0)):
+                        self.frame.paste(self.img.crop((q[0] - x0, q[1] - y0, q[2] - x0, q[3] - y0)), q[:2])
+
         self.ops = self.ops_all
         return self.frame
 
