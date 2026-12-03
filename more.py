@@ -940,7 +940,6 @@ def more_menu(app):
     return Menu(app, "More", [
         ("Theme", lambda: app.push(Themes(app))),
         ("Text size (panel)", lambda: sizes(app, "size")), ("Text size (HDMI)", lambda: sizes(app, "size_hdmi")),
-        ("Matrix background", lambda: choice(app, "Matrix background", "rain", [("On", "on"), ("Off", "off")])),
         ("HDMI screen", lambda: choice(app, "HDMI screen", "hdmi", [("Used when connected", "on"), ("Always the small screen", "off")])),
         ("Chat rooms (cIRC)", lambda: rooms(app)), ("C-Mail", lambda: cmail(app)), ("Guilds", lambda: guilds(app)),
         ("My guilds", lambda: user_guilds(app, "me")), ("Search", lambda: search(app)), ("New entry", lambda: app.push(new_entry(app))),

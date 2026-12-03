@@ -78,8 +78,8 @@ THEMES = {
     "VT320 Green": ("00140a", "4dff88", "35c066", "0f5a2c", "a8ffc4"),
     "VT220 Green": ("000a00", "33ff33", "22b822", "0c4d0c", "8cff66"),
     "VT220 Amber": ("0c0600", "ffb000", "c48700", "573b00", "ffd35c")}
-SIZES = {"Small": 10, "Small+": 11, "Normal": 12, "Normal+": 13, "Large": 14, "Large+": 15, "Huge": 16}
-PREF = {"theme": "VT320", "size": "Normal", "size_hdmi": "Normal", "hdmi": "on", "rain": "on"}
+SIZES = {"Small": 11, "Small+": 12, "Normal": 13, "Normal+": 14, "Large": 15, "Large+": 16, "Huge": 17}
+PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on"}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 MAXLEN = 32768
@@ -128,6 +128,8 @@ def set_size(name, key=None):
         return
     p = SIZES[name]
     F, FB, LH = mono(False, p), mono(True, p), p + max(3, p * 27 // 100)
+    if H < 300:                          # the small panel: the heavier face reads better
+        F = mono(True, p)
     COLS = int((W - EDGE) / F.getlength("M"))
     if H < 300:                          # the panel's own bars grow with the chosen size
         TOP = max(17, LH + 3)
@@ -1413,7 +1415,7 @@ class App:
             d.text(((W - d.textlength(x, font=F)) / 2, 78 - len(ls) * 7 + k * LH), x, font=F, fill=c)
 
     def draw(self):
-        self.mask_off = time.time() - self.last < RAIN_GAP or PREF["rain"] != "on"
+        self.mask_off = True            # no rain: never build a rain mask
         self.serials[look()] = self.serials.get(look(), 0) + 1
         d = FastDraw(self.img, mask=None if self.mask_off else getattr(self, "mask", None))
         self.body_off = (0, 0)

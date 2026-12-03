@@ -146,7 +146,7 @@ class App(cs.App):
             self.ops_all = self.ops
             return im
         p, w, h = self.page(), self.w, self.h
-        self.mask_off = time.time() - self.last < cs.RAIN_GAP or cs.PREF["rain"] != "on"
+        self.mask_off = True            # no rain: never build a rain mask
         self.serials[cs.look()] = self.serials.get(cs.look(), 0) + 1
         self.solid = []
         x0, y0, y1 = S(MX + SIDE), S(HEAD), h - S(FOOT)
@@ -401,7 +401,8 @@ def show(app, screens, scr):
     setup(scr.w, scr.h, reload=False)
     app.resize(scr.w, scr.h)
     im = app.draw()
-    scr.show(im, app.solid, app.damage(), app.mask, rain_ok=not getattr(app, "mask_off", False))
+    off = getattr(app, "mask_off", False)
+    scr.show(im, app.solid, app.damage(), None if off else app.mask, rain_ok=not off)
 
 
 def run(screens, keys, shift):
@@ -445,10 +446,10 @@ def run(screens, keys, shift):
                 app.toast, app.dirty = ("", 0), True
             if screens.big and int(now) // 60 != minute:
                 minute, app.dirty = int(now) // 60, True
-            on = cs.PREF["rain"] == "on"
+            on = False                   # the rain is gone: it fought the text for legibility
             for scr in screens.all():
-                if on != bool(scr.rain):
-                    scr.set_rain(on)
+                if scr.rain is not None:
+                    scr.set_rain(False)
                     app.dirty = True
                     app.restyle()
             paused = now - app.last < cs.RAIN_GAP

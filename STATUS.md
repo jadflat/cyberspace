@@ -101,8 +101,13 @@
   is unwritable). The test/perf harnesses isolate the legacy paths.
 - Review round 1 fixed: profile page fill (`cs.User.covers_body=False`), page-scoped counter
   freeze, box-drawing strings fall back to Pillow (no join gaps).
-- Next (the 3.05 window): measure the panel shift, then the HDMI strip send / framebuffer
-  shift if page steps are still over; then the release loop.
+- **Readability pass (user request):** the background rain is removed (no mask work at all,
+  no rain steps, no post-burst full frame); panel sizes moved up one step (11..17) with
+  Normal+ as the default and a bold body face; the HDMI scale is unchanged.
+- **Launcher status bar over the app:** caused by a stray `fb_mirror` and by perf scripts
+  resuming `APPLaunch` with `-CONT` while an app was running. A device test must restore the
+  launcher's *original* state, not blindly resume it; the app's wrapper pauses it at start.
+- Next: rebuild the `.deb`, push the git release, submit to the store.
 - Live report: `reports/Cyberspace 60 fps rendering.md` (synthesis of the four notes).
 - Audit fixes in the same build: HDMI body repainted after every `restyle()` (it used to
   go blank), `Text`/`Chat` scroll again, row strings cached per width, text never punches

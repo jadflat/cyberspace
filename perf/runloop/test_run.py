@@ -205,18 +205,17 @@ assert (1280, 720) in {sz for sz, _ in sizes}, "no HDMI-size show()"
 assert "panel" in {name for _, name in sizes} and "big" in {name for _, name in sizes}
 
 flags = {sh["rain_ok"] for sh in shows if sh["rain_ok"] is not None}
-assert True in flags and False in flags, "rain_ok was not both True and False: %r" % flags
+assert flags == {False}, "rain is removed: rain_ok must always be False: %r" % flags
 
 boxes = [sh["box"] for sh in shows if isinstance(sh["box"], tuple) and len(sh["box"]) == 4]
 assert boxes, "no 4-tuple damage box reached show()"
 masks = [sh["mask"] for sh in shows if sh["mask"] is not None]
-assert masks and all(hasattr(m, "size") for m in masks), "a real mask was not passed"
+assert not masks, "no rain: a mask reached show()"
 
 assert cs.PREF["size"] != "Normal", "f2 did not change PREF['size']"
 assert cs.PREF["size_hdmi"] != "Normal", "f4 did not change PREF['size_hdmi']"
-assert log.steps > 0, "no rain step"
-assert (False, True) in [(n, on) for n, on in log.rain_sets if n == "panel"] or \
-       any(on for n, on in log.rain_sets), "set_rain was not exercised"
+assert log.steps == 0, "rain is removed: no rain step"
+assert not any(on for _, on in log.rain_sets), "rain is removed: set_rain(on) was called"
 assert len(apps) == 1, "expected exactly one App, got %d" % len(apps)
 assert len(clears) == 1, "App.clear() called %d times, expected 1" % len(clears)
 assert apps[0].stack == [], "App.clear() left pages on the stack"
