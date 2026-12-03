@@ -13,6 +13,9 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 - Reply, write a post, C-Mail and cIRC chat.
 - Both screens live at once: the panel keeps the text UI, HDMI gets the wide
   layout with a side bar. Each screen has its own text size (seven steps).
+- The **More** tab is a section grid (Discussions, Interests, Notices, Saved,
+  Forums, Following, Friends, Watching, Mail, Chat, My guilds, Notes, Programs,
+  New entry, Me, Search, Display, Settings) so the whole site is one key away.
 - Remembers the account, the theme (15) and the text sizes.
 
 ## Install
@@ -35,6 +38,7 @@ Manual install without the package manager: copy the folder to
 | Key | What |
 |---|---|
 | `Tab` / `Shift+Tab` | next / previous view (Feed, Topics, Notices, Saved, More) |
+| arrows + `Enter` | move around the More section grid and open a section |
 | `Up` `Down` `Left` `Right` | move, page, scroll |
 | `Enter` | open / choose |
 | `N` | write a post (in the Feed) |
