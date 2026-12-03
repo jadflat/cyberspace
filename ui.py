@@ -157,15 +157,27 @@ class App(cs.App):
         self.body_off = (x0, y0)
         if not getattr(p, "covers_body", False):
             d.rectangle((0, 0, cs.W, cs.H), fill=cs.BG)
+        scrolled = getattr(p, "scrolled", None)
         body(p, d)
         ops = set(d.ops)
         old = self.st["parts"].get("body")
         self.st["parts"]["body"] = ops
-        if old is None:
+        diff = (ops ^ old) if old is not None else None
+        strip_ok = False
+        if scrolled and diff is not None:
+            dy, strip = scrolled
+            # the screen rows move in the output; send only the repainted rows, and only
+            # when nothing outside the body changed (the frozen bars)
+            strip_ok = not any(b[1] < y0 - 4 or b[3] > y0 + cs.H + 4 for _, b in diff)
+        if strip_ok:
+            q = (x0, y0 + strip[1], x0 + cs.W, y0 + strip[3])
+            if not display.block(self.frame, self.img, q):
+                self.frame.paste(self.img.crop((0, strip[1], cs.W, strip[3])), (x0, y0 + strip[1]))
+            self.st["force"] = q
+        elif old is None:
             if not display.block(self.frame, self.img, (x0, y0, x0 + cs.W, y0 + cs.H)):
                 self.frame.paste(self.img, (x0, y0))
         else:
-            diff = ops ^ old
             if diff:
                 ux0 = uy0 = 1 << 30
                 ux1 = uy1 = -1
@@ -206,8 +218,11 @@ class App(cs.App):
 
     def damage(self):
         """The screen box whose drawing changed since this screen was last drawn (None: unknown, (): none)."""
+        forced = self.st.pop("force", None)
         old, cur = self.st.get("ops"), self.ops_all
         self.st["ops"] = cur
+        if forced is not None:
+            return forced
         if old is None:
             return None
         diff = cur ^ old
@@ -411,8 +426,18 @@ def show(app, screens, scr):
     setup(scr.w, scr.h, reload=False)
     app.resize(scr.w, scr.h)
     im = app.draw()
+    p = app.page()
+    sc = getattr(p, "scrolled", None)
+    box = app.damage()
+    if sc and scr is screens.big and box and len(box) == 4:
+        x0, y0 = getattr(app, "body_off", (0, 0))
+        if scr.scroll(x0, y0, cs.W, cs.H, sc[0]):
+            pass
+        else:                              # no native shift: send the whole body
+            im.paste(app.img, (x0, y0))
+            box = (x0, y0, x0 + cs.W, y0 + cs.H)
     off = getattr(app, "mask_off", False)
-    scr.show(im, app.solid, app.damage(), None if off else app.mask, rain_ok=not off)
+    scr.show(im, app.solid, box, None if off else app.mask, rain_ok=not off)
 
 
 def run(screens, keys, shift):

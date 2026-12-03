@@ -2,6 +2,9 @@
 
 ## 0.7.4
 
+- **Page turns send only the exposed rows:** the destination framebuffer rows are
+  shifted natively and the body image/frame follow, so a page step sends two rows
+  instead of the whole body. Pixel-identical to a full render (test.py checks it).
 - Bundle the Cardputer Zero keyboard helper (`cz.py`) so the packaged app starts
   outside the launcher's Python path too; declare `python3-evdev`.
 - Version 0.7.4.

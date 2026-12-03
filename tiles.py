@@ -161,6 +161,7 @@ def _scroll_shift(self, d, top, sel, n, rh):
             img.paste(img.crop((0, cs.TOP + rh, w, cs.BOT)), (0, cs.TOP))
         img.paste(cs.BG, (0, cs.BOT - rh, w, cs.BOT))
         ks = (n - 1, n - 2)                      # the new row, and the old highlight
+        strip = (0, cs.TOP + (n - 2) * rh, w, cs.BOT)
     else:
         if whole:
             img.paste(img, (0, rh))
@@ -168,9 +169,10 @@ def _scroll_shift(self, d, top, sel, n, rh):
             img.paste(img.crop((0, cs.TOP, w, cs.BOT - rh)), (0, cs.TOP + rh))
         img.paste(cs.BG, (0, cs.TOP, w, cs.TOP + rh))
         ks = (0, 1)
+        strip = (0, cs.TOP, w, cs.TOP + 2 * rh)
     y_old = cs.TOP + (prev[2] - prev[1] - dy) * rh
     img.paste(cs.BG, (0, y_old, 3, y_old + rh - 1))   # the old selection bar
-    return ks
+    return dy * rh, ks, strip        # dy is in pixels for the output shift
 
 def list_draw(self, d):
     big = hasattr(self.app, "buf")
@@ -192,16 +194,19 @@ def list_draw(self, d):
     top = max(min(self.tops.get(key, self.top), self.sel), self.sel - n + 1)
     self.tops[key] = top
     self.top = top
+    self.scrolled = None
     fresh = _scroll_shift(self, d, top, self.sel, n, rh)
     if fresh is None:
         d.rectangle((0, cs.TOP, cs.W, cs.BOT), fill=cs.BG)
         for k, it in enumerate(self.items[top:top + n]):
             _paint_row(self, d, it, cs.TOP + k * rh, top + k == self.sel, rh)
     else:
+        dy, ks, strip = fresh
+        self.scrolled = (dy, strip)
         for k in range(n):
             it = self.items[top + k]
             y, sel = cs.TOP + k * rh, top + k == self.sel
-            if k in fresh:
+            if k in ks:
                 _paint_row(self, d, it, y, sel, rh)
             else:                       # already on the image after the shift
                 d._hit(("rc", y, sel, self.rowof(it)), (0, y, cs.W + 1, y + rh))
