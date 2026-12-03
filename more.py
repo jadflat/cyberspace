@@ -935,17 +935,91 @@ def programs(app):
                   tip="Enter reads the source  U author", keys={"u": lambda p: p and app.user(p.get("ownerUsername"))}))
 
 
-def more_menu(app):
-    mine = lambda fn: lambda: fn(app.me["username"]) if app.me.get("username") else app.say("Profile not loaded yet")
-    return Menu(app, "More", [
+class Grid:
+    """A page of section buttons (3 columns): arrows move, Enter opens.  Keeps the main
+    sections on one screen instead of a long menu."""
+    def __init__(self, app, title, items, tip=""):
+        self.app, self.title, self.items, self.tip, self.sel = app, title, items, tip, 0
+
+    def _cells(self):
+        n = len(self.items)
+        cols = 3
+        rows = max(1, (n + cols - 1) // cols)
+        return cols, rows, cs.W // cols, max(1, (cs.BOT - cs.TOP) // rows)
+
+    def draw(self, d):
+        cols, rows, w, h = self._cells()
+        for i, (label, _) in enumerate(self.items):
+            r, c = divmod(i, cols)
+            x, y = c * w, cs.TOP + r * h
+            if i == self.sel:
+                d.rectangle((x, y, x + w - 1, y + h - 1), fill=cs.SEL)
+            t = label
+            while t and cs.F.getlength(t + "…") > w - 10:
+                t = t[:-1]
+            if t != label:
+                t += "…"
+            d.text((x + max(3, (w - d.textlength(t, font=cs.F)) // 2), y + (h - cs.LH) // 2),
+                   t, font=cs.F, fill=cs.CODE if i == self.sel else cs.FG)
+
+    def hint(self):
+        return self.tip or "Enter opens  Arrows move  Tab view  Esc quit"
+
+    def key(self, k):
+        cols, rows, _, _ = self._cells()
+        n = len(self.items)
+        step = {"left": -1, "right": 1, "up": -cols, "down": cols}.get(k)
+        if step is not None:
+            self.sel = max(0, min(n - 1, self.sel + step))
+        elif k == "enter":
+            fn = self.items[self.sel][1]
+            if fn:
+                fn()
+        else:
+            return False
+        return True
+
+
+def display_menu(app):
+    """App options (not site sections): theme, text size, HDMI, profile edit, log out."""
+    return Menu(app, "Display", [
         ("Theme", lambda: app.push(Themes(app))),
-        ("Text size (panel)", lambda: sizes(app, "size")), ("Text size (HDMI)", lambda: sizes(app, "size_hdmi")),
-        ("HDMI screen", lambda: choice(app, "HDMI screen", "hdmi", [("Used when connected", "on"), ("Always the small screen", "off")])),
-        ("Chat rooms (cIRC)", lambda: rooms(app)), ("C-Mail", lambda: cmail(app)), ("Guilds", lambda: guilds(app)),
-        ("My guilds", lambda: user_guilds(app, "me")), ("Search", lambda: search(app)), ("New entry", lambda: app.push(new_entry(app))),
-        ("Notes (private)", lambda: notes(app)), ("Watched threads", lambda: watched(app)),
-        ("My entries", mine(app.user)), ("My replies", mine(lambda n: replies_of(app, n))),
-        ("Followers", lambda: follows(app, "followers")), ("Following", lambda: follows(app, "following")),
-        ("Edit my profile", lambda: profile(app)), ("Settings", lambda: settings(app)), ("Programs", lambda: programs(app)),
+        ("Text size (panel)", lambda: sizes(app, "size")),
+        ("Text size (HDMI)", lambda: sizes(app, "size_hdmi")),
+        ("HDMI screen", lambda: choice(app, "HDMI screen", "hdmi",
+                                      [("Used when connected", "on"), ("Always the small screen", "off")])),
+        ("Edit my profile", lambda: profile(app)),
         ("Log out on this device", lambda: sure(app, "Log out on this device?", app.logout)),
-        (f"Cyberspace {cs.VERSION}", None)], keep=True, tip="Enter picks  Tab view  Esc quit")
+        (f"Cyberspace {cs.VERSION}", None)], keep=True, tip="Enter picks  Esc back")
+
+
+def me_menu(app):
+    def mine(fn):
+        def go():
+            n = app.me.get("username")
+            if n:
+                fn(n)
+            else:
+                app.say("Profile not loaded yet")
+        return go
+    return Menu(app, "Me", [
+        ("Profile", mine(app.user)), ("My entries", mine(app.user)),
+        ("My replies", mine(lambda n: replies_of(app, n))),
+        ("Followers", lambda: follows(app, "followers")),
+        ("Following", lambda: follows(app, "following")),
+        ("Edit my profile", lambda: profile(app))], tip="Enter picks  Esc back")
+
+
+def more_menu(app):
+    def go(i):
+        return lambda: setattr(app, "view", i)
+
+    return Grid(app, "Sections", [
+        ("Discussions", go(0)), ("Interests", go(1)), ("Notices", go(2)),
+        ("Saved", go(3)), ("Forums", lambda: guilds(app)), ("Following", lambda: follows(app, "following")),
+        ("Friends", lambda: follows(app, "followers")), ("Watching", lambda: watched(app)),
+        ("Mail", lambda: cmail(app)), ("Chat", lambda: rooms(app)), ("My guilds", lambda: user_guilds(app, "me")),
+        ("Notes", lambda: notes(app)), ("Programs", lambda: programs(app)), ("New entry", lambda: app.push(new_entry(app))),
+        ("Me", lambda: app.push(me_menu(app))), ("Search", lambda: search(app)),
+        ("Display", lambda: app.push(display_menu(app))),
+        ("Settings", lambda: settings(app))], tip="Enter opens  Arrows move  Tab view")

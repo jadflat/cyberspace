@@ -224,7 +224,25 @@ def more(label):
         a.pop()
     a.view = 4
     p = P()
-    p.sel = [x[0] for x in p.items].index(label)
+    GROUPS = {"Me": {"My entries", "My replies", "Followers", "Following", "Profile", "Edit my profile"},
+              "Display": {"Theme", "Text size (panel)", "Text size (HDMI)", "HDMI screen",
+                          "Edit my profile", "Log out on this device"}}
+    if isinstance(p, M.Grid):
+        names = [x[0] for x in p.items]
+        if label in names:
+            p.sel = names.index(label)
+            go("enter")
+            return
+        for group in ("Me", "Display"):
+            if label in GROUPS[group]:
+                p.sel = names.index(group)
+                go("enter")
+                p = P()
+                break
+    try:
+        p.sel = [x[0] for x in p.items].index(label)
+    except AttributeError:
+        raise SystemExit("more(%r) landed on %s" % (label, type(p).__name__))
     go("enter")
 
 
@@ -278,7 +296,7 @@ assert list(C.THEMES)[-1] in open(C.UI).read()
 C.load_ui(); assert C.PREF["theme"] == list(C.THEMES)[-1]
 C.set_theme("Dark")
 # chat
-more("Chat rooms (cIRC)"); snap("rooms"); go("enter")
+more("Chat"); snap("rooms"); go("enter")
 ch = P()
 assert len(ch.msgs) == 8 and streams[-1].path == "chat_messages/lobby", (ch.msgs, streams)
 streams[-1].ev("put", {"path": "/m99", "data": {"username": "al", "content": "/me", "isAction": True, "timestamp": 1764703600000}})
@@ -289,11 +307,11 @@ assert "m2" not in ch.msgs and ch.msgs["m1"]["deleted"] and ch.msgs["m1"]["usern
 ty("hey Q"); go("enter"); assert wrote("POST", "/circ/lobby") == [{"content": "hey Q"}]
 go("tab"); pick("Who"); snap("who"); go("esc", "tab"); pick("Messages"); snap("pick"); go("esc", "up", "esc")
 assert streams[-1].off and log[-1][0] == "DELETE" and wrote("POST", "/circ/lobby/presence") and wrote("POST", "/circ/lobby/read")
-more("C-Mail"); snap("cmail"); go("enter"); assert streams[-1].path == "dm_messages/c1" and P().msgs; snap("dm"); go("esc")
+more("Mail"); snap("cmail"); go("enter"); assert streams[-1].path == "dm_messages/c1" and P().msgs; snap("dm"); go("esc")
 assert streams[-1].off
 go("n"); ty("bob"); go("enter"); assert wrote("POST", "/cmail") and isinstance(P(), M.Chat); go("esc")
 # guilds
-more("Guilds"); go("enter"); snap("guild"); go("m"); pick("Members"); go("esc", "m"); pick("About"); assert P().text; go("esc", "m")
+more("Forums"); go("enter"); snap("guild"); go("m"); pick("Members"); go("esc", "m"); pick("About"); assert P().text; go("esc", "m")
 pick("Join"); go("enter"); assert not wrote("POST", "/guilds/cats/join")
 go("m"); pick("Join"); go("down", "enter"); assert wrote("POST", "/guilds/cats/join")
 go("n"); ty("thread"); go("tab"); ty("T"); go("tab"); assert wrote("POST", "/guilds/cats/posts") == [{"content": "thread", "title": "T"}], log[-1]
@@ -304,11 +322,11 @@ more("Search"); ty("cat"); go("down", "left", "tab"); go("enter"); assert isinst
 go("m"); snap("usermenu"); pick("Follow"); assert wrote("POST", "/follows") == [{"followedId": "u"}]
 go("m"); pick("Unfollow"); assert wrote("DELETE", "/follows/f1")
 go("m"); pick("Poke"); go("m"); pick("Guilds"); go("esc", "m"); pick("Replies"); go("esc", "m"); pick("Followers"); assert P().items
-more("Notes (private)"); go("enter"); go("m"); pick("Older"); go("enter", "esc", "esc", "m"); pick("Edit"); ty("!"); go("tab", "tab")
+more("Notes"); go("enter"); go("m"); pick("Older"); go("enter", "esc", "esc", "m"); pick("Edit"); ty("!"); go("tab", "tab")
 assert wrote("PATCH", "/notes/n1") == [{"content": "A private note!", "topics": ["todo"]}], log[-1]
 go("n"); ty("new"); go("tab", "tab"); assert wrote("POST", "/notes")
 go("enter", "m"); pick("Delete"); go("down", "enter"); assert wrote("DELETE", "/notes/n1")
-more("Watched threads"); go("enter"); assert P().e; go("esc", "x"); assert wrote("DELETE", "/posts/p1/watch") == [None]
+more("Watching"); go("enter"); assert P().e; go("esc", "x"); assert wrote("DELETE", "/posts/p1/watch") == [None]
 more("Programs"); go("enter"); assert P().text == "print(1)"; snap("program")
 for x in ("My entries", "My replies", "Followers", "Following"):
     more(x); assert P().items, x
