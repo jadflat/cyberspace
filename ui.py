@@ -200,6 +200,7 @@ class App(cs.App):
             if not display.block(self.frame, self.img, q):
                 self.frame.paste(self.img.crop((0, strip[1], cs.W, strip[3])), (x0, y0 + strip[1]))
             self.st["force"] = q
+            self.st["shift"] = dy          # only this path moves the output rows
         elif old is None:
             if not display.block(self.frame, self.img, (x0, y0, x0 + cs.W, y0 + cs.H)):
                 self.frame.paste(self.img, (x0, y0))
@@ -428,15 +429,12 @@ def show(app, screens, scr):
     setup(scr.w, scr.h, reload=False)
     app.resize(scr.w, scr.h)
     im = app.draw()
-    p = app.page()
-    sc = getattr(p, "scrolled", None)
     box = app.damage()
-    if sc and scr is screens.big and box and len(box) == 4:
+    dy = app.st.pop("shift", None)
+    if dy is not None and scr is screens.big:
         x0, y0 = getattr(app, "body_off", (0, 0))
-        if scr.scroll(x0, y0, cs.W, cs.H, sc[0]):
-            pass
-        else:                              # no native shift: send the whole body
-            im.paste(app.img, (x0, y0))
+        if not scr.scroll(x0, y0, cs.W, cs.H, dy):
+            im.paste(app.img, (x0, y0))    # no native shift: send the whole body
             box = (x0, y0, x0 + cs.W, y0 + cs.H)
     off = getattr(app, "mask_off", False)
     scr.show(im, app.solid, box, None if off else app.mask, rain_ok=not off)
