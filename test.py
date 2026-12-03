@@ -1,0 +1,474 @@
+"""Off-screen test against an invented mock of the API: no account, no network. test.py <folder for pictures> [hd|panel]"""
+import os, sys, tempfile, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cs as C
+import more as M
+T = tempfile.mkdtemp()
+C.CONF, C.UI = os.path.join(T, "c.json"), os.path.join(T, "ui.json")
+C.OLD_CONF, C.OLD_UI = os.path.join(T, "c-old.json"), os.path.join(T, "ui-old.json")
+import ui as U, display as D
+OUT, HD = sys.argv[1], sys.argv[2:] != ["panel"]
+os.makedirs(OUT, exist_ok=True)
+SKEY = "size_hdmi" if HD else "size"
+TS = "Text size (HDMI)" if HD else "Text size (panel)"
+C.PREF.update(theme="VT320", size="Normal", size_hdmi="Normal")   # whatever is set up on this PC
+SIZE = (1280, 720) if HD else (320, 170)
+U.setup(*SIZE)
+log, state = [], {"exp": False, "down": False}
+LONG = ("# Head\n> quoted words here\n- one\n- two\n```\ncode()\n```\n![cat](https://bunker.cyberspace.online/x.png)\n"
+        "end \U0001F600\U0001F600 of it\n" + "long words " * 60)
+
+
+def post(n, **k):
+    return dict(postId=f"p{n}", authorUsername=f"user{n}", content=f"Entry {n} with **bold** text and a [link](https://example.com). " * 3,
+                topics=["test"], repliesCount=n, createdAt="2026-12-01T10:00:00Z", **k)
+
+
+def raw(self, m, p, body, auth):
+    log.append((m, p, body))
+    b = p.split("?")[0]
+    if state["down"]:
+        raise C.Err("No network")
+    if b == "/v1/auth/login":
+        if body["password"] != "Pw_1":
+            raise C.Err("Invalid email or password", 401)
+        return {"data": {"idToken": "a", "refreshToken": "r"}}
+    if b == "/v1/auth/refresh":
+        if state["exp"] == "dead":
+            raise C.Err("bad", 401)
+        state["exp"] = False
+        return {"data": {"idToken": "b"}}
+    if state["exp"]:
+        raise C.Err("expired", 401)
+    if b == "/v1/posts" and m == "GET":
+        s = 20 if "cursor" in p else 0
+        r = [post(n) for n in range(s, s + 20)]
+        if not s:
+            r[0].update(title="A test title", content=LONG)
+            r[1]["contentWarning"] = "spiders"
+            r[2].update(content=None, title=None, attachments=None, topics=None)
+        return {"data": r, "cursor": None if s else "x"}
+    if b.endswith("/replies") and m == "GET":
+        return {"data": [dict(replyId=f"r{n}", authorUsername=f"rep{n}", content="A reply. " * 9, createdAt="2026-12-02T10:00:00Z",
+                              parentReplyId="r0" if n else None) for n in range(3)], "cursor": None}
+    if b == "/v1/topics":
+        return {"data": [{"slug": "music", "postCount": 12}, {"name": "linux"}]}
+    if b == "/v1/notifications":
+        return {"data": [dict(id="n1", type="reply", actorUsername="bob", targetId="p1", targetType="post", read=False,
+                              createdAt="2026-12-02T10:00:00Z", metadata={"replyContent": "hi"}),
+                         dict(id="n2", type="system_ban_lifted", read=True)]}
+    if b == "/v1/bookmarks" and m == "GET":
+        return {"data": [dict(id="b1", type="post", postId="p1")], "cursor": None}
+    if b.startswith("/v1/posts/"):
+        return {"data": post(1)}
+    if b.endswith("/posts") and m == "GET":
+        return {"data": [post(5)], "cursor": None}
+    X = {"/v1/circ": [dict(id="lobby", slug="lobby", name="Lobby", onlineCount=3, lastMessageAt=1764700000000)],
+         "/v1/circ/lobby/users": [dict(username="bob", lastSeen=1764700000000, lastActivity=1764700000000)],
+         "/v1/circ/lobby": [dict(id="m%d" % n, username="bob", content="hello there " * n, timestamp=1764700000000 + n * 60000) for n in range(1, 9)],
+         "/v1/cmail": [dict(conversationId="c1", otherUser={"username": "bob"}, lastMessage={"content": "hi"}, unreadCount=2, lastMessageAt=1764700000000)],
+         "/v1/guilds": [dict(id="g", slug="cats", name="Cats", bio="We like cats", memberCount=4)],
+         "/v1/users/me/guilds": [dict(slug="cats", name="Cats", role="member")],
+         "/v1/guilds/cats/members": [dict(username="bob", role="founder")],
+         "/v1/notes": [dict(noteId="n1", content="A private note", topics=["todo"])],
+         "/v1/notes/n1/revisions": [dict(content="older")],
+         "/v1/watches": [dict(id="w", postId="p1", createdAt="2026-12-01T10:00:00Z")],
+         "/v1/follows": [dict(id="f1", followedId="u", followedUsername="bob", followerUsername="al")],
+         "/v1/search": [dict(type="user", username="bob", bio="x")] if "type=users" in p else [post(7, type="post")],
+         "/v1/programs": [dict(id="pr", name="Clock", ownerUsername="bob", description="tells time", publishedAt=1764700000000)]}
+    if m == "GET" and b in X:
+        return {"data": X[b], "cursor": None}
+    if m == "POST" and b == "/v1/cmail":
+        return {"data": {"conversationId": "c1"}}
+    if m == "GET" and b == "/v1/cmail/c1":
+        return {"data": {"messages": [dict(id="d1", senderUsername="bob", content="psst", timestamp=1764700000000)]}}
+    if b == "/v1/settings" and m == "GET":
+        return {"data": {"notifications": {"poke": True}, "followedTopics": ["a"], "mutedTopics": []}}
+    if b == "/v1/notifications/unread-count":
+        return {"data": {"count": 120}}
+    if b == "/v1/programs/pr/source":
+        return {"data": {"source": "print(1)"}}
+    if b.startswith("/v1/users/"):
+        return {"data": {"username": "me", "userId": "u", "bio": "A bio."}}
+    return {"data": {}}
+
+
+C.Api.raw = raw
+streams = []
+
+
+class FakeStream:
+    def __init__(self, app, path, ev):
+        streams.append(self); self.path, self.ev, self.off = path, ev, False
+
+    def stop(self):
+        self.off = True
+
+
+M.Stream = FakeStream
+C.Api.picture = lambda s, u, pw=0, ph=0: C.Image.new("RGB", (pw or 200, 90), (90, 120, 60))
+C.set_theme("Dark"); C.set_size("Normal")
+a = U.App(*SIZE)
+
+
+def settle():
+    for _ in range(6):
+        a.tick(time.time())
+        a.draw()
+        time.sleep(.012)
+        a.pump()
+
+
+def go(*ks):
+    for k in ks:
+        ok = a.key(k)
+        settle()
+    return ok
+
+
+def ty(s):
+    sym = {v: k for k, v in C.SYM.items()}
+    plain, shifted = {v: k for k, v in C.PLAIN.items()}, {v: k for k, v in C.SHIFT.items()}
+    for c in s:
+        if c in sym:
+            a.key(sym[c])
+        elif c in shifted:
+            a.key(shifted[c], True)
+        elif c in plain:
+            a.key(plain[c])
+        else:
+            a.key(c.lower(), c.isupper())
+
+
+class FakeOut:
+    w, h = SIZE
+
+    def __init__(self):
+        self.im, self.n = C.Image.new("RGB", SIZE), 0
+
+    def put(self, x, y, im):
+        assert 0 <= x and x + im.width <= self.w and 0 <= y and y + im.height <= self.h
+        self.im.paste(im, (x, y)); self.n += im.width * im.height
+
+    def close(self):
+        pass
+
+
+plain, rainy = D.Screen(FakeOut()), D.Screen(FakeOut())
+rainy.set_rain(True)
+same = lambda x, y: C.Image.frombytes("RGB", SIZE, x.tobytes()).tobytes() == y.tobytes()
+
+
+def snap(n):
+    a.last = 0                     # tests the mask path, not the key-burst pause
+    im = a.draw().copy()
+    plain.show(im, a.solid)
+    assert same(plain.out.im, im), n             # sending only the changes gives the whole picture
+    rainy.show(im, a.solid, None, a.mask)
+    for _ in range(3):
+        rainy.step()
+    old = rainy.out.im.copy()
+    rainy.old = None
+    rainy.show(im, a.solid, None, a.mask)
+    assert same(old, rainy.out.im), n            # and so do the rain's columns
+    (rainy.out.im if n.startswith("rain") or n in ("feed", "entry", "chat", "picture", "theme") else im).save(f"{OUT}/{n}.png")
+
+
+P = lambda: a.page()
+ty("Me_x@example.com")
+assert P().v[0] == "Me_x@example.com"
+go("enter"); ty("wrong"); go("enter")
+assert P().err and not P().v[1]
+snap("login")
+ty("Pw_1"); go("enter")
+assert not a.stack and "Pw_1" not in open(C.CONF).read() and len(P().items) == 20
+snap("feed")
+go("enter"); snap("entry")
+go("down", "down", "i"); snap("picture")
+assert P().imgs
+go("n", "n")
+assert P().mark == 2
+snap("replies")
+go("r"); ty("Hello!"); go("enter"); ty("x"); snap("compose"); go("tab")
+w = [l for l in log if l[1] == "/v1/replies"]
+assert len(w) == 1 and w[0][2] == {"postId": "p0", "parentReplyId": "r1", "content": "Hello!\nx"}, w
+go("b")
+assert log[-1][2] == {"replyId": "r1", "type": "reply"}
+go("u", "p"); snap("user"); go("esc", "esc")
+assert not a.stack
+go("down", "enter")
+assert "C shows" in str(P().rows)
+snap("cw"); go("c")
+assert "C shows" not in str(P().rows)
+go("esc", "down", "enter", "esc")
+for _ in range(45):
+    go("down")
+assert len(P().items) == 40
+for n in ("topics", "notices", "saved", "more"):
+    go("tab"); snap(n)
+go("tab", "tab", "enter")
+assert P().items
+go("esc", "tab", "enter")
+assert P().e
+go("esc", "tab", "enter")
+assert P().e
+go("esc", "x")
+assert log[-1][0] == "DELETE"
+go("tab")
+
+
+def more(label):
+    while a.stack:
+        a.pop()
+    a.view = 4
+    p = P()
+    p.sel = [x[0] for x in p.items].index(label)
+    go("enter")
+
+
+def pick(label):
+    p = P()
+    p.sel = next(k for k, x in enumerate(p.items) if x[0].startswith(label))
+    go("enter")
+
+
+def wrote(m, b):
+    return [l[2] for l in log if l[0] == m and l[1] == "/v1" + b]
+
+
+assert a.unread == 119
+# themes and sizes
+more("Theme"); snap("theme")
+go("down"); assert C.PREF["theme"] == "Light"
+go("esc"); assert C.PREF["theme"] == "Dark" and not os.path.exists(C.UI)
+for n, t in enumerate(C.THEMES):
+    more("Theme")
+    P().sel = n - 1
+    go("down")
+    assert C.PREF["theme"] == t
+    if n:
+        go("enter")
+    a.view = 0
+    while a.stack: a.pop()
+    if n: snap("th_" + t)
+    go("enter", "i"); snap("thp_" + t); go("esc")
+for z in C.SIZES:
+    more(TS); pick(z); a.view = 0; snap("size_" + z)
+more(TS); pick("Normal")
+# the printed -/+ are on the Sym layer and arrive as kp7/kp8, not minus/equal
+a.view = 0
+while a.stack: a.pop()
+zs = list(C.SIZES); i = zs.index("Normal")
+assert C.PREF[SKEY] == "Normal"
+go("kp8"); assert C.PREF[SKEY] == zs[i + 1], C.PREF
+go("kp7"); assert C.PREF[SKEY] == "Normal", C.PREF
+go("equal"); assert C.PREF[SKEY] == zs[i + 1]
+go("minus"); assert C.PREF[SKEY] == "Normal"
+# Fn+1/2 change the panel, Fn+3/4 the HDMI, regardless of which screen is current
+a.key("f2"); assert C.PREF["size"] == zs[i + 1], C.PREF
+a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
+a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
+a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
+assert C.SYM["kp7"] == "-" and C.SYM["kp8"] == "+"
+assert (C.SYM["leftbrace"], C.SYM["rightbrace"], C.SYM["muhenkan"]) == ("!", "@", ")")
+assert (C.SYM["numlock"], C.SYM["scrolllock"], C.SYM["henkan"]) == ("`", "_", "?")
+assert list(C.THEMES)[-1] in open(C.UI).read()
+C.load_ui(); assert C.PREF["theme"] == list(C.THEMES)[-1]
+C.set_theme("Dark")
+# chat
+more("Chat rooms (cIRC)"); snap("rooms"); go("enter")
+ch = P()
+assert len(ch.msgs) == 8 and streams[-1].path == "chat_messages/lobby", (ch.msgs, streams)
+streams[-1].ev("put", {"path": "/m99", "data": {"username": "al", "content": "/me", "isAction": True, "timestamp": 1764703600000}})
+streams[-1].ev("patch", {"path": "/m1", "data": {"deleted": True}})
+streams[-1].ev("put", {"path": "/m2", "data": None})
+snap("chat")
+assert "m2" not in ch.msgs and ch.msgs["m1"]["deleted"] and ch.msgs["m1"]["username"] == "bob"
+ty("hey Q"); go("enter"); assert wrote("POST", "/circ/lobby") == [{"content": "hey Q"}]
+go("tab"); pick("Who"); snap("who"); go("esc", "tab"); pick("Messages"); snap("pick"); go("esc", "up", "esc")
+assert streams[-1].off and log[-1][0] == "DELETE" and wrote("POST", "/circ/lobby/presence") and wrote("POST", "/circ/lobby/read")
+more("C-Mail"); snap("cmail"); go("enter"); assert streams[-1].path == "dm_messages/c1" and P().msgs; snap("dm"); go("esc")
+assert streams[-1].off
+go("n"); ty("bob"); go("enter"); assert wrote("POST", "/cmail") and isinstance(P(), M.Chat); go("esc")
+# guilds
+more("Guilds"); go("enter"); snap("guild"); go("m"); pick("Members"); go("esc", "m"); pick("About"); assert P().text; go("esc", "m")
+pick("Join"); go("enter"); assert not wrote("POST", "/guilds/cats/join")
+go("m"); pick("Join"); go("down", "enter"); assert wrote("POST", "/guilds/cats/join")
+go("n"); ty("thread"); go("tab"); ty("T"); go("tab"); assert wrote("POST", "/guilds/cats/posts") == [{"content": "thread", "title": "T"}], log[-1]
+more("My guilds"); go("enter")
+# search, notes, watched, programs, people
+more("Search"); ty("cat"); go("tab"); assert P().items; go("enter"); assert P().e
+more("Search"); ty("cat"); go("down", "left", "tab"); go("enter"); assert isinstance(P(), C.User)
+go("m"); snap("usermenu"); pick("Follow"); assert wrote("POST", "/follows") == [{"followedId": "u"}]
+go("m"); pick("Unfollow"); assert wrote("DELETE", "/follows/f1")
+go("m"); pick("Poke"); go("m"); pick("Guilds"); go("esc", "m"); pick("Replies"); go("esc", "m"); pick("Followers"); assert P().items
+more("Notes (private)"); go("enter"); go("m"); pick("Older"); go("enter", "esc", "esc", "m"); pick("Edit"); ty("!"); go("tab", "tab")
+assert wrote("PATCH", "/notes/n1") == [{"content": "A private note!", "topics": ["todo"]}], log[-1]
+go("n"); ty("new"); go("tab", "tab"); assert wrote("POST", "/notes")
+go("enter", "m"); pick("Delete"); go("down", "enter"); assert wrote("DELETE", "/notes/n1")
+more("Watched threads"); go("enter"); assert P().e; go("esc", "x"); assert wrote("DELETE", "/posts/p1/watch") == [None]
+more("Programs"); go("enter"); assert P().text == "print(1)"; snap("program")
+for x in ("My entries", "My replies", "Followers", "Following"):
+    more(x); assert P().items, x
+# profile, settings, entries
+more("Edit my profile"); snap("profile"); ty("Z"); go("tab"); assert wrote("PATCH", "/users/me") == [{"displayName": "Z"}]
+more("Settings"); snap("settings"); go("right", "tab"); assert wrote("PATCH", "/settings") == [{"filterNSFW": True}], log[-1]
+assert a.opts["filterNSFW"] and not a.wanted(post(1, isNSFW=True)) and a.wanted(post(1))
+a.opts = {}
+more("New entry"); ty("body"); go("left"); ty("X"); go("tab"); snap("options"); go("down"); ty("#Art, b c d"); go("tab"); assert P().err
+go("backspace", "backspace", "tab")
+assert wrote("POST", "/posts") == [{"content": "bodXy", "topics": ["art", "b", "c"], "isPublic": False}], log[-1]
+a.view = 0
+while a.stack: a.pop()
+P().sel = 0
+go("enter", "enter"); snap("entrymenu"); pick("Report"); ty("spam"); go("enter"); assert wrote("POST", "/posts/p0/flag") == [{"reason": "spam"}]
+go("enter"); pick("Watch"); assert wrote("POST", "/posts/p0/watch"); go("enter"); pick("Links"); go("esc")
+a.me["username"] = "user0"
+P().e["authorUsername"] = "user0"
+go("enter"); pick("Edit"); ty("2"); go("tab", "tab"); assert len(wrote("PATCH", "/posts/p0")) == 1
+P().e["authorUsername"] = "user0"
+go("enter"); pick("Delete"); go("down", "enter"); assert wrote("DELETE", "/posts/p0") and not a.stack
+a.view = 3
+go("tab", "tab")
+state["exp"] = True
+go("r")
+assert a.api.tok == "b" and P().items
+state["down"] = True
+go("r")
+assert P().err == "No network" and a.api.ref
+state["down"] = False
+go("n"); ty("draft"); go("esc")
+assert a.stack
+state["down"] = True
+go("tab", "tab")
+assert P().err and a.stack[0].text == "draft"
+state["down"] = False
+go("esc", "esc", "esc")
+assert not a.stack
+state["exp"] = "dead"
+go("r")
+assert isinstance(P(), C.Login) and not os.path.exists(C.CONF)
+# Esc at the root asks first: a second one within three seconds quits
+assert go("esc") is True and a.ask
+assert go("esc") is False
+# the screen: nothing is sent when nothing changed, little for one key
+state["exp"] = False
+sc = D.Screen(FakeOut()); im = C.Image.new("RGB", SIZE, C.BG)
+assert sc.show(im) == SIZE[0] * SIZE[1] and sc.show(im) == 0
+im.putpixel((5, 5), (255, 0, 0)); assert sc.show(im) == 1
+# the rain: few pixels a step, never over text, dim
+for t in C.THEMES:
+    C.set_theme(t)
+    top = C.mix(C.BG, C.FG, __import__("rain").STRENGTH)
+    sc.set_rain(False); sc.set_rain(True)
+    im.paste(C.BG, (0, 0) + SIZE); im.paste(C.FG, (40, 20, 90, 60)); sc.show(im)
+    ns = [sc.step() for _ in range(40)]
+    assert sc.out.im.crop((40, 20, 90, 60)).getcolors() == [(2000, C.FG)]
+    sc.out.im.paste(C.BG, (40, 20, 90, 60))
+    assert all(min(x, y) <= v <= max(x, y) for (c, px) in sc.out.im.getcolors(99999) for v, x, y in zip(px, C.BG, top)), t
+    assert sum(ns) / 40 < SIZE[0] * SIZE[1] * .12, sum(ns) / 40
+# both screens: one page keeps a wrapped layout for each size, and reuses it
+e = C.Entry(a, "p1", post(1))
+e.replies = [dict(replyId="r1", authorUsername="bob", content="A reply. " * 40, createdAt="2026-12-02T10:00:00Z")]
+e.busy, e.rows = False, None
+a.stack = [e]
+for size in ((320, 170), (1280, 720)):
+    U.setup(*size); a.resize(*size); a.last = 0; a.draw()
+    assert e.rows and len(e.layouts) >= 1, size
+    lo, hi = a.mask.getextrema()
+    assert lo == 0 and hi >= 200, (size, lo, hi)
+    first = id(e.rows)
+    U.setup(*size); a.resize(*size); a.draw()
+    assert id(e.rows) == first, size
+assert len(e.layouts) == 2, e.layouts.keys()
+U.setup(*SIZE); a.resize(*SIZE)
+# damage boxes: a supplied box is trusted/sent whole; a boxed change outside it is ignored
+sc2 = D.Screen(FakeOut()); im = C.Image.new("RGB", SIZE, C.BG)
+assert sc2.show(im) == SIZE[0] * SIZE[1]
+im.putpixel((5, 5), (255, 0, 0))
+assert sc2.show(im, box=(0, 0, 10, 10)) == 100
+assert sc2.show(im, box=()) == 0
+im.putpixel((300, 150), (0, 255, 0))
+assert sc2.show(im, box=(0, 0, 10, 10)) == 100
+assert sc2.out.im.getpixel((300, 150)) == C.BG     # the box did not send outside pixels
+# mask writes are clipped to the body/part box
+m = C.Image.new("L", (20, 20))
+d = C.FastDraw(C.Image.new("RGB", (20, 20)), mask=m)
+d.clip = (0, 0, 10, 10)
+d.rectangle((0, 0, 19, 19), fill=(9, 9, 9))
+assert m.getpixel((5, 5)) == 255 and m.getpixel((15, 15)) == 0
+assert m.getpixel((10, 10)) == 0           # the clip is exclusive: no 1-px bleed
+# List row strings are built once
+calls = []
+ls = C.List(a, "x", "/x", lambda it: calls.append(it) or ("h", "r", "a", "b"), lambda it: None)
+ls.items = [{"x": 1}]
+ls.loaded = True
+ls.rowof(ls.items[0]); ls.rowof(ls.items[0])
+assert len(calls) == 1, calls
+# a restyle must repaint the body (the gap part wipes the frame)
+a.stack, a.view = [], 0
+a.dirty = True
+ink = lambda im: sum(n for n, c in im.getcolors(1 << 24) if c != C.BG)
+if not a.views:
+    feed = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
+    feed.items = [post(n) for n in range(6)]
+    feed.loaded = True
+    a.views = [feed]
+before = ink(a.draw())
+a.restyle()
+after = ink(a.draw())
+assert after > before * 0.7, (before, after)
+
+# a long Text page scrolls (the view position is per screen)
+t = M.Text(a, "About", "\n".join("line %d" % i for i in range(60)))
+t.draw(C.FastDraw(C.Image.new("RGB", (C.W, C.H))))
+y0 = t.view_y
+t.key("down")
+t.draw(C.FastDraw(C.Image.new("RGB", (C.W, C.H))))
+assert t.view_y > y0, (y0, t.view_y)
+
+# row strings depend on the width, so the row cache is keyed by it
+ls3 = C.List(a, "x", "/x", lambda it: ("h", "r", str(C.COLS), "b"), lambda it: None)
+ls3.items = [{"x": 1}]
+ls3.loaded = True
+old = C.COLS
+C.COLS = 30
+r1 = ls3.rowof(ls3.items[0])
+C.COLS = 60
+r2 = ls3.rowof(ls3.items[0])
+C.COLS = old
+assert r1 != r2, (r1, r2)
+# a one-row page step moves the body image; it must equal a full repaint
+feed = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
+feed.items = [post(n) for n in range(20)]
+feed.loaded, feed.busy = True, False
+a.views, a.stack, a.view = [feed], [], 0
+a.resize(*SIZE)
+a.draw(); a.draw()
+for i in range(8):
+    a.key("down")
+    a.draw()
+    shifted = a.img.copy()
+    feed._prevs.clear()
+    a.draw()
+    assert shifted.tobytes() == a.img.tobytes(), ("scroll-copy", i)
+if HD:
+    # the counter part must not leak onto a page that has none
+    a.stack, a.view = [feed], 0
+    a.toast = ("", 0)
+    a.last = time.time(); a.draw()
+    assert "count" in a.st["parts"], a.st["parts"].keys()
+    ent2 = C.Entry(a, "p9", post(9))
+    a.stack, a.last = [ent2], time.time()
+    a.toast = ("", 0)
+    a.draw()
+    assert "count" not in a.st["parts"], a.st["parts"].keys()
+    # the profile page draws text only: it must not inherit the body-filling list
+    assert not getattr(C.User, "covers_body", True)
+# logging out must also drop the legacy copy, or adopt() logs the user back in
+C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))
+assert C.Api().tok == "stale"
+C.Api().logout()
+assert not os.path.exists(C.CONF) and not os.path.exists(C.OLD_CONF)
+assert C.Api().tok is None
+print("ok", "hd" if HD else "panel", len(log))

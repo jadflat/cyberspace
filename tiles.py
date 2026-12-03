@@ -1,0 +1,317 @@
+"""Row-tile cache for List and Entry: render each row's text once into an RGB tile, then
+blit it per frame.  Built with cs.FastDraw itself with the same primitive calls, so the
+pixels are what the plain draw writes.  Installed by cs.py.
+
+Two things keep a scroll cheap:
+
+* the cache key is the row's own text, never the selection.  The highlight is drawn as a
+  rectangle and the selected row's tile is blitted through its mask, so moving the
+  selection rebuilds nothing;
+* a tile's rain mask is built only when the rain actually needs it (a key burst draws
+  with `d.mask = None`), so a new row costs one text render, not two.
+
+Tiles are LRU-evicted within a byte budget per screen/theme/size stamp.  Old stamps are
+kept (a size switch uses two), pruned to MAX_STAMPS.
+"""
+import cs
+import display
+from PIL import Image
+
+MAX_BYTES = 4 << 20          # per Entry stamp
+MAX_LIST = 10 << 20          # per List stamp: 20 feed rows x RGB is ~6.3 MB
+MAX_TILES = 400
+MAX_STAMPS = 4
+
+
+def _stamp():
+    return cs.look() + (id(cs.F), id(cs.FB))
+
+
+def _tile(page, key, build):
+    st = _stamp()
+    book = getattr(page, "_rc", None)
+    if book is None:
+        book = page._rc = {}
+    got = book.get(st)
+    if got is None:
+        got = book[st] = [{}, 0]
+        while len(book) > MAX_STAMPS:
+            book.pop(next(iter(book)))
+    tiles, used = got
+    t = tiles.get(key)
+    if t is not None:
+        tiles[key] = tiles.pop(key)      # keep the hot rows at the end for eviction
+        return t
+    img = build()
+    b = img.width * img.height * 4
+    cap = MAX_LIST if isinstance(page, cs.List) else MAX_BYTES
+    while tiles and (used + b > cap or len(tiles) >= MAX_TILES):
+        k = next(iter(tiles))            # oldest row first
+        old = tiles.pop(k)[0]
+        used -= old.width * old.height * 4
+    t = [img, None]
+    tiles[key] = t
+    got[1] = used + b
+    return t
+
+
+def _mask_of(tile, build):
+    """The tile's L mask, built on first use (the rain needs it, a key burst does not)."""
+    m = tile[1]
+    if m is None:
+        m = tile[1] = build()
+    return m
+
+
+def _blit(d, tile, x, y, key, mask, over=False):
+    """over: blit through the mask, so a highlight drawn under the row shows in the gaps."""
+    img = tile[0]
+    if over:
+        d._image.paste(img, (x, y), _mask_of(tile, mask))
+    else:
+        d._image.paste(img, (x, y))
+    d._hit(key, (x, y, x + img.width, y + img.height))
+    if d.mask is not None:
+        m = _mask_of(tile, mask)
+        ox, oy = d.off
+        x0, y0 = x + ox, y + oy
+        x1, y1 = x0 + m.width, y0 + m.height
+        if d.clip is not None:
+            c = d.clip
+            x0, y0 = max(x0, c[0]), max(y0, c[1])
+            x1, y1 = min(x1, c[2]), min(y1, c[3])
+        if x1 > x0 and y1 > y0:
+            d.mask.paste(255, (x0, y0),
+                         m.crop((x0 - x - ox, y0 - y - oy, x1 - x - ox, y1 - y - oy)))
+
+
+# ------------------------------------------------------------------ List
+
+def _paint_list(td, row, rh, sel=False, oy=0):
+    h, r, a, b = row
+    if sel:
+        td.rectangle((0, oy, cs.W - 1, oy + rh - 2), fill=cs.SEL)
+    td.text((5, oy + 1), h[:cs.COLS - len(r) - 1], font=cs.FB, fill=cs.CODE)
+    td.text((cs.W - 5 - td.textlength(r, font=cs.F), oy + 1), r, font=cs.F, fill=cs.DIM)
+    td.text((5, oy + 1 + cs.LH), a[:cs.COLS], font=cs.F, fill=cs.FG)
+    td.text((5, oy + 1 + 2 * cs.LH), b[:cs.COLS], font=cs.F, fill=cs.DIM)
+    td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
+
+
+def _list_tile(row, rh):
+    """W+1: the separator line ends on the clip's right edge (x=W)."""
+    img = Image.new("RGB", (cs.W + 1, rh), cs.BG)
+    _paint_list(cs.FastDraw(img), row, rh)
+    return img
+
+
+def _list_mask(row, rh):
+    msk = Image.new("L", (cs.W + 1, rh), 0)
+    scratch = Image.new("RGB", (cs.W + 1, rh), cs.BG)
+    _paint_list(cs.FastDraw(scratch, mask=msk), row, rh)
+    return msk
+
+
+def _paint_row(self, d, it, y, sel, rh):
+    row = self.rowof(it)
+    hit = ("rc", y, sel, row)
+    if sel and not display.can_recolor():
+        _paint_list(d, row, rh, sel=True, oy=y)          # no native recolour: draw it exactly
+        d._hit(hit, (0, y, cs.W + 1, y + rh))
+        return
+    tile = _tile(self, row, lambda row=row, rh=rh: _list_tile(row, rh))
+    mask = lambda row=row, rh=rh: _list_mask(row, rh)
+    _blit(d, tile, 0, y, hit, mask)               # paste (background is cs.BG)
+    if sel and not display.recolor(d._image, (0, y, cs.W, y + rh), cs.BG, cs.SEL):
+        _paint_list(d, row, rh, sel=True, oy=y)          # the helper failed at runtime
+        d._hit(hit, (0, y, cs.W + 1, y + rh))
+
+
+def _scroll_shift(self, d, top, sel, n, rh):
+    """A one-row page step: move the body image instead of re-blitting every tile.
+
+    Only inside a key burst (no rain mask), and only when the previous draw of this
+    screen layout was the immediately preceding one and the incoming row is already
+    cached.  Returns the rows that must be painted, or None."""
+    if n < 2 or not getattr(self.app, "mask_off", False):
+        return None
+    prevs = getattr(self, "_prevs", None)
+    prev = prevs.get(cs.look()) if prevs else None
+    now = getattr(self.app, "serials", {}).get(cs.look(), 0)
+    if (not prev or prev[0] != id(self.items) or prev[3] != rh
+            or prev[4] != now - 1):
+        return None
+    dy = top - prev[1]
+    if dy not in (1, -1) or sel - prev[2] != dy:
+        return None
+    incoming = self.items[top + (n - 1 if dy > 0 else 0)]
+    row = self.rowof(incoming)
+    got = (getattr(self, "_rc", None) or {}).get(_stamp())
+    if got is None or row not in got[0]:
+        return None                      # the row is not built yet: a full paint is no worse
+    img = d._image
+    w = img.width
+    if img.height < cs.BOT or w < cs.W:
+        return None
+    whole = cs.TOP == 0 and cs.BOT == img.height
+    if dy > 0:                                   # down: the content moves up one row
+        if whole:
+            img.paste(img, (0, -rh))             # in place, 5x faster than crop/paste
+        else:
+            img.paste(img.crop((0, cs.TOP + rh, w, cs.BOT)), (0, cs.TOP))
+        img.paste(cs.BG, (0, cs.BOT - rh, w, cs.BOT))
+        ks = (n - 1, n - 2)                      # the new row, and the old highlight
+    else:
+        if whole:
+            img.paste(img, (0, rh))
+        else:
+            img.paste(img.crop((0, cs.TOP, w, cs.BOT - rh)), (0, cs.TOP + rh))
+        img.paste(cs.BG, (0, cs.TOP, w, cs.TOP + rh))
+        ks = (0, 1)
+    y_old = cs.TOP + (prev[2] - prev[1] - dy) * rh
+    img.paste(cs.BG, (0, y_old, 3, y_old + rh - 1))   # the old selection bar
+    return ks
+
+def list_draw(self, d):
+    big = hasattr(self.app, "buf")
+    if not self.loaded:
+        self.load()
+    if not self.items and self.cursor and not self.err:
+        self.load(True)
+    if not self.items:
+        d.rectangle((0, cs.TOP, cs.W, cs.BOT), fill=cs.BG)
+        self.app.center(d, "loading..." if self.busy else self.err or "nothing here",
+                        cs.BAD if self.err else cs.DIM)
+        return
+    if self.fill:                       # a per-row side-effecting callback: keep the plain draw
+        d.rectangle((0, cs.TOP, cs.W, cs.BOT), fill=cs.BG)
+        return _plain_list(self, d)
+    rh = 3 * cs.LH + 4
+    n = max(1, (cs.BOT - cs.TOP) // rh)
+    key = cs.look()
+    top = max(min(self.tops.get(key, self.top), self.sel), self.sel - n + 1)
+    self.tops[key] = top
+    self.top = top
+    fresh = _scroll_shift(self, d, top, self.sel, n, rh)
+    if fresh is None:
+        d.rectangle((0, cs.TOP, cs.W, cs.BOT), fill=cs.BG)
+        for k, it in enumerate(self.items[top:top + n]):
+            _paint_row(self, d, it, cs.TOP + k * rh, top + k == self.sel, rh)
+    else:
+        for k in range(n):
+            it = self.items[top + k]
+            y, sel = cs.TOP + k * rh, top + k == self.sel
+            if k in fresh:
+                _paint_row(self, d, it, y, sel, rh)
+            else:                       # already on the image after the shift
+                d._hit(("rc", y, sel, self.rowof(it)), (0, y, cs.W + 1, y + rh))
+    prevs = getattr(self, "_prevs", None)
+    if prevs is None:
+        prevs = self._prevs = {}
+    prevs[key] = (id(self.items), top, self.sel, rh,
+                  getattr(self.app, "serials", {}).get(key, 0))
+    if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
+        self.load(True)
+
+
+# ------------------------------------------------------------------ Entry
+
+def _text_tile(r):
+    img = Image.new("RGB", (cs.W, r[1]), cs.BG)
+    _paint_text(cs.FastDraw(img), r)
+    return img
+
+
+def _text_mask(r):
+    msk = Image.new("L", (cs.W, r[1]), 0)
+    _paint_text(cs.FastDraw(Image.new("RGB", (cs.W, r[1]), cs.BG), mask=msk), r)
+    return msk
+
+
+def _paint_text(td, r):
+    td.text((5, 0), r[3], font=cs.FB if r[5] else cs.F, fill=r[4])
+
+
+def _head_tile(r):
+    img = Image.new("RGB", (cs.W, r[1]), cs.BG)
+    _paint_head(cs.FastDraw(img), r)
+    return img
+
+
+def _head_mask(r):
+    msk = Image.new("L", (cs.W, r[1]), 0)
+    _paint_head(cs.FastDraw(Image.new("RGB", (cs.W, r[1]), cs.BG), mask=msk), r)
+    return msk
+
+
+def _paint_head(td, r):
+    td.text((5, 0), r[3][:cs.COLS], font=cs.FB, fill=cs.CODE)
+
+
+def entry_draw(self, d):
+    if self.e is None:
+        self.app.center(d, self.err or "loading...", cs.BAD if self.err else cs.DIM)
+        return
+    self.layout()
+    page = cs.BOT - cs.TOP
+    scroll = max(0, min(self.scroll, self.total - page))
+    for r in self.rows:
+        y = cs.TOP + r[0] - scroll
+        if y + r[1] <= cs.TOP:
+            continue
+        if y >= cs.BOT:
+            break
+        if r[2] == "t":
+            key = ("t", r[1], r[3], r[4], bool(r[5]))
+            tile = _tile(self, key, lambda r=r: _text_tile(r))
+            _blit(d, tile, 0, y, ("rc", y) + key, lambda r=r: _text_mask(r))
+        elif r[2] == "h":
+            on = r[4] == self.mark
+            key = ("h", r[1], r[3])
+            tile = _tile(self, key, lambda r=r: _head_tile(r))
+            hit = ("rc", y) + key + (on,)
+            mask = lambda r=r: _head_mask(r)
+            _blit(d, tile, 0, y, hit, mask)
+            if on and not display.recolor(d._image, (0, y, cs.W - 4, y + r[1]), cs.BG, cs.SEL):
+                d.rectangle((0, y, cs.W - 5, y + r[1] - 1), fill=cs.SEL)
+                _blit(d, tile, 0, y, hit, mask, over=True)
+        elif r[2] == "i":
+            self.app.img.paste(r[3], (5, y))
+            d.touch((5, y, 5 + r[3].width, y + r[3].height), ("i", id(r[3])))
+            self.app.solid.append((5, max(cs.TOP, y), 5 + r[3].width, min(cs.BOT, y + r[3].height)))
+        else:
+            d.line((0, y + 3, cs.W, y + 3), fill=cs.LINE)
+    if self.total > page:
+        h = max(8, page * page // self.total)
+        y = cs.TOP + (page - h) * scroll // (self.total - page)
+        d.rectangle((cs.W - 3, y, cs.W - 1, y + h), fill=cs.DIM)
+    if self.cursor and not self.busy and not self.err and self.scroll > self.total - 2 * page:
+        self.load(True)
+
+
+_plain_list = cs.List.draw
+cs.List.draw = list_draw
+cs.List.covers_body = True          # list_draw fills/paints the HDMI body itself
+cs.User.covers_body = False         # the profile page draws only text
+cs.Entry.draw = entry_draw
+
+
+def list_prefetch(self):
+    """Build the tile of the row just below the view while idle: a page step then has it."""
+    if not self.items or not self.loaded or self.busy or self.err:
+        return False
+    rh = 3 * cs.LH + 4
+    n = max(1, (cs.BOT - cs.TOP) // rh)
+    key = cs.look()
+    i = self.tops.get(key, self.top) + n
+    if i >= len(self.items):
+        return False
+    row = self.rowof(self.items[i])
+    got = (getattr(self, "_rc", None) or {}).get(_stamp())
+    if got is not None and row in got[0]:
+        return False
+    _tile(self, row, lambda: _list_tile(row, rh))
+    return True
+
+
+cs.List.prefetch = list_prefetch

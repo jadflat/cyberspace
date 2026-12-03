@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Cyberspace
+Exec=/usr/bin/cyberspace
+Icon=share/images/cyberspace.png
+Terminal=false
