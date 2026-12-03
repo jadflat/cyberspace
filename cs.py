@@ -7,7 +7,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.3"
+VERSION = "0.7.4"
 import http.client, io, json, os, queue, re, socket, ssl, sys, threading, time
 from collections import OrderedDict
 from datetime import datetime, timezone

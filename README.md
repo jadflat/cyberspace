@@ -23,7 +23,7 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 The release ships as a Debian package (the Cardputer Zero store format):
 
 ```sh
-sudo apt install ./cyberspace_0.7.3_arm64.deb
+sudo apt install ./cyberspace_0.7.4_arm64.deb
 ```
 
 The app then appears as **Cyberspace** in APPLaunch. It needs `python3`,
