@@ -65,6 +65,12 @@
   pay anything, and that is a handful of pastes instead of FreeType for the whole line.
 - **Footer counter is a separate part** and holds still during a key burst, so moving the
   selection damages one or two rows, not the whole screen.
+- **The background rain is gone** (0.7.3): it competed with the text for legibility. No rain
+  mask is ever built (`mask_off` is always on), the idle rain steps and the 200 ms
+  rain-corrected full frame are gone too.
+- **Panel text is larger and bold:** the seven panel sizes moved up one step
+  (11..17 px), the default is Normal+ and the panel body uses the bold face; the HDMI keeps
+  its own scale and Book body.
 - **One-row page steps shift the body image** on both screens (HDMI in place, the panel
   within TOP..BOT), repainting only the new row and the row that lost the highlight; the
   idle prefetch builds the next row for both layouts.

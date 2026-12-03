@@ -16,6 +16,8 @@
 - Fixes from the new-path audit: the HDMI body no longer blanks after a restyle,
   Text/Chat pages scroll, row strings are cached per width, text never punches
   rain holes in the mask, mask clips are 1-px exact, watched rows refresh.
+- The background rain was removed; it made the small panel hard to read.
+- The panel text sizes are one step larger, and the default is now Normal+.
 - Version 0.7.3.
 
 ## 0.7.2

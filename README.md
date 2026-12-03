@@ -13,7 +13,6 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 - Reply, write a post, C-Mail and cIRC chat.
 - Both screens live at once: the panel keeps the text UI, HDMI gets the wide
   layout with a side bar. Each screen has its own text size (seven steps).
-- Rain background when idle, paused while you type or scroll.
 - Remembers the account, the theme (15) and the text sizes.
 
 ## Install

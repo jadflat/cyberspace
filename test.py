@@ -377,8 +377,9 @@ a.stack = [e]
 for size in ((320, 170), (1280, 720)):
     U.setup(*size); a.resize(*size); a.last = 0; a.draw()
     assert e.rows and len(e.layouts) >= 1, size
-    lo, hi = a.mask.getextrema()
-    assert lo == 0 and hi >= 200, (size, lo, hi)
+    # the app builds no rain mask now (`mask_off` is always on); the Screen's own
+    # rain compositor is exercised separately by `snap()`.
+    assert a.mask_off
     first = id(e.rows)
     U.setup(*size); a.resize(*size); a.draw()
     assert id(e.rows) == first, size
