@@ -3,11 +3,12 @@
 **Project:** this repository
 **Device:** Cardputer Zero, Debian 13 arm64 (SSH to your own board)
 **Date:** 2026-12-03
-**Version:** 0.7.3 — native **1280x720 HDMI** and **320x170 panel** UIs, both live at the same time.
+**Version:** 0.7.4 — native **1280x720 HDMI** and **320x170 panel** UIs, both live at the same time.
 
 ## State right now
 
-- Deployed at `/home/pi/czapps/cyberspace` (0.7.3). **Cyberspace is running on
+- Deployed at `/home/pi/czapps/cyberspace` (0.7.3 on the board; **0.7.4 is tagged
+  locally/pushed but its `.deb` still has to be rebuilt and install-tested**). **Cyberspace is running on
   both screens now** with the real feed; the launcher is paused and the app owns
   HDMI. `Esc` twice returns the home + mirror.
 - The device was used by the **303 synth session** between tests; coordinate
