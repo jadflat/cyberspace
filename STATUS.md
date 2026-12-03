@@ -107,7 +107,17 @@
 - **Launcher status bar over the app:** caused by a stray `fb_mirror` and by perf scripts
   resuming `APPLaunch` with `-CONT` while an app was running. A device test must restore the
   launcher's *original* state, not blindly resume it; the app's wrapper pauses it at start.
-- Next: rebuild the `.deb`, push the git release, submit to the store.
+- **0.7.3 is public:** github.com/jadflat/cyberspace, tag `v0.7.3`, release with the
+  `.deb` (+ `.sha256`, `.release.json`). The 0.7.3 package needs APPLaunch's Python
+  path for `cz.py`; 0.7.4 bundles it.
+- **0.7.4 is committed and pushed** (bundled `cz.py`, `python3-evdev`, section grid).
+  Pending the board: rebuild `dist/cyberspace_0.7.4_arm64.deb`, install-test it
+  (`apt install`, run `/usr/bin/cyberspace`, uninstall, restore the manual desktop
+  entry, restart the app), tag `v0.7.4`, publish the release asset and its
+  `.release.json`.
+- Store: manifest validated (0.7.4, share code CYBR, network + external display
+  only). Submission is a write to CardputerZero/packages (czdev or a PR) and needs
+  the final asset URL from the 0.7.4 release.
 - Live report: `reports/Cyberspace 60 fps rendering.md` (synthesis of the four notes).
 - Audit fixes in the same build: HDMI body repainted after every `restyle()` (it used to
   go blank), `Text`/`Chat` scroll again, row strings cached per width, text never punches
