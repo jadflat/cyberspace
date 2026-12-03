@@ -484,10 +484,11 @@ if HD:
         scr.show(a.draw(), a.solid, None, None, rain_ok=False)
         for i in range(6):
             feed.prefetch(); a.key("down"); a.draw()
-            sc = getattr(feed, "scrolled", None); box = a.damage()
+            box = a.damage()
+            dy = a.st.pop("shift", None)
             x0, y0 = getattr(a, "body_off", (0, 0))
-            if sc and box and len(box) == 4:
-                assert scr.scroll(x0, y0, C.W, C.H, sc[0]), "no buffer shift"
+            if dy is not None:
+                assert scr.scroll(x0, y0, C.W, C.H, dy), "no buffer shift"
             scr.show(a.frame, a.solid, box, None, rain_ok=False)
             ref = a.frame.copy(); ref.paste(a.img, (x0, y0))
             ro = _Out(*SIZE); D.Screen(ro).show(ref, a.solid, None, None, rain_ok=False)
