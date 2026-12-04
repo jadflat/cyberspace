@@ -17,7 +17,7 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
   two screens; `Ctrl+Tab` moves the keyboard and the version dot shows who has
   it. Without the broker nothing changes.
 - Both screens live at once: the panel keeps the text UI, HDMI gets the wide
-  layout with a side bar. Each screen has its own text size (seven steps).
+  layout with a side bar. Each screen has its own text size (nine steps, up to 34 px on HDMI).
 - The **More** tab is a section grid (Discussions, Interests, Notices, Saved,
   Forums, Following, Friends, Watching, Mail, Chat, My guilds, Notes, Programs,
   New entry, Me, Search, Display, Settings) so the whole site is one key away.

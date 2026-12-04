@@ -10,7 +10,8 @@ import cs, more, display
 
 W, H, MX = 1280, 720, 32                         # MX, 24 px above and below: TVs cut the edges
 SIDE, HEAD, FOOT = 254, 84, 64
-SIZES = {"Small": 18, "Small+": 20, "Normal": 21, "Normal+": 23, "Large": 25, "Large+": 26, "Huge": 28}
+SIZES = {"Small": 18, "Small+": 20, "Normal": 21, "Normal+": 23, "Large": 25, "Large+": 26, "Huge": 28,
+         "Huge+": 31, "Max": 34}
 PANEL = (cs.SIZES, cs.mono, cs.PICW)
 K = 1.0                                          # the screen's size against 1280x720
 BIG = False
@@ -181,8 +182,12 @@ class App(cs.App):
             self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        segs = () if (t or getattr(p, "typing", False)) else (
-            ("1-2", "Panel"), ("3-4", "HDMI"), ("5", "Side"), ("?", "Help"))
+        if t or getattr(p, "typing", False):
+            segs = ()
+        elif getattr(UF, "size", 21) >= 30:       # the biggest sizes keep the hint readable
+            segs = (("?", "Help"),)
+        else:
+            segs = (("1-2", "Panel"), ("3-4", "HDMI"), ("5", "Side"), ("?", "Help"))
         self._foot_x = w - S(MX)
         for key, lab in reversed(segs):
             cw = UF.getlength(key) + S(20)
@@ -302,15 +307,34 @@ class App(cs.App):
             d.line((S(MX), y1 + S(4), self.w - S(MX), y1 + S(4)), fill=cs.LINE, width=S(2))
         x = self._foot_x
         fill = cs.mix(cs.BG, cs.FG, .12)
+        ch = max(S(26), getattr(UF, "size", 21) + S(10))
         for key, lab in segs:
             cw = d.textlength(key, font=UF) + S(20)
-            d.rectangle((x, y, x + cw - 1, y + S(26)), fill=fill, outline=cs.LINE)
+            d.rectangle((x, y, x + cw - 1, y + ch), fill=fill, outline=cs.LINE)
             d.text((x + S(10), y + S(4)), key, font=UF, fill=cs.FG)
             d.text((x + cw + S(8), y + S(4)), lab, font=UF, fill=cs.DIM)
             x += cw + S(8) + d.textlength(lab, font=UF) + S(20)
         d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF,
                                       self._foot_x - S(MX) - S(10)),
                font=UF, fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
+
+    def launch_guest(self, name, screen):
+        """Yield one screen and ask the broker to start a czmulti-aware app there."""
+        c, scr = getattr(self, "multi", None), getattr(self, "screens", None)
+        if c is None or scr is None:
+            self.say("Two-app mode is off")
+            return False
+        if screen not in ("panel", "hdmi"):
+            return False
+        if not scr.yield_screen(screen):
+            self.say("Cannot give the " + screen + " screen")
+            return False
+        if not c.launch(name, screen=screen):
+            scr.reclaim_screen(screen, time.time())
+            self.say("Could not start " + name)
+            return False
+        self.say(name + " on the " + screen.title() + "; Ctrl+Tab switches")
+        return True
 
     def toggle_side(self):
         """Hide/show the HDMI side panel and make the whole frame redraw at the new width."""
@@ -607,6 +631,7 @@ def run(screens, keys, shift, client=None):
                 if app is None:
                     app = App(*active)
                     app.multi = client
+                    app.screens = screens
                     app.draw()                   # starts loading behind the intro
                     if screens.big:
                         show(app, screens, screens.panel)
@@ -680,6 +705,19 @@ def run(screens, keys, shift, client=None):
             if client is not None and bool(client.focused) != getattr(app, "_multi_focus", None):
                 app._multi_focus = bool(client.focused)
                 app.dirty = True
+            if client is not None and getattr(client, "guest", None):
+                g, client.guest = client.guest, None
+                if g.get("exit"):
+                    app.pending_guest = g.get("screen")
+                    app.retry_at = now
+            if getattr(app, "pending_guest", None) and now >= getattr(app, "retry_at", 0):
+                sc = app.pending_guest
+                if screens.reclaim_screen(sc, now):
+                    app.pending_guest = None
+                    app.say(sc.title() + " is back")
+                    app.dirty = True
+                else:
+                    app.retry_at = now + 1.0
             mono = time.monotonic()
             held = set() if raw else getattr(keys, "held", lambda: set)().intersection(
                 arrows if typing else (arrows | plain))

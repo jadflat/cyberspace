@@ -83,7 +83,8 @@ THEMES = {
     "VT220 Green": ("000a00", "33ff33", "22b822", "0c4d0c", "8cff66"),
     "VT220 Amber": ("0c0600", "ffb000", "c48700", "573b00", "ffd35c"),
     "High contrast": ("000000", "ffffff", "b8b8b8", "404040", "ffd400")}
-SIZES = {"Small": 11, "Small+": 12, "Normal": 13, "Normal+": 14, "Large": 15, "Large+": 16, "Huge": 17}
+SIZES = {"Small": 11, "Small+": 12, "Normal": 13, "Normal+": 14, "Large": 15, "Large+": 16, "Huge": 17,
+         "Huge+": 18, "Max": 19}
 VIEWS = ["Feed", "Topics", "Notices", "Saved", "More"]
 VIEW_KEYS = ["feed", "topics", "notices", "saved", "more"]
 # What the side menu may list: the five views, then the More sections.

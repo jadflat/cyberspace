@@ -1205,6 +1205,47 @@ class FilterPage:
         self.p.rcache.clear()
 
 
+class AppsPage(Menu):
+    """The broker's launchable apps; Enter picks the screen for the guest."""
+    def __init__(self, app):
+        self.multi = app.multi
+        super().__init__(app, "Apps", [("Loading...", None)], keep=True,
+                         tip="Enter launches  Esc back")
+        self.filled = False
+        self.multi.apps()
+
+    def tick(self, now):
+        if not self.filled and self.multi.app_list is not None:
+            self.filled = True
+            names = self.multi.app_list or []
+            self.items = [(n, (lambda n=n: self.pick(n))) for n in names] or [("No apps found", None)]
+            self.sel = min(self.sel, len(self.items) - 1)
+            self.app.dirty = True
+
+    def pick(self, name):
+        self.app.push(Menu(self.app, name, [
+            ("On the Panel", lambda: self.launch(name, "panel")),
+            ("On HDMI", lambda: self.launch(name, "hdmi"))],
+            tip="Enter chooses  Esc back"))
+
+    def launch(self, name, screen):
+        fn = getattr(self.app, "launch_guest", None)
+        if fn is None:
+            self.app.say("Two-app mode is off")
+        else:
+            fn(name, screen)
+
+
+def apps(app):
+    if getattr(app, "multi", None) is None:
+        app.push(Text(app, "Two-App Mode",
+                      "Run czmultid, then open Apps again. "
+                      "Ctrl+Tab moves the keyboard; the dot beside the version "
+                      "shows who has it.", True))
+        return
+    app.push(AppsPage(app))
+
+
 def line_menu(app):
     def pick(v):
         def go():
@@ -1288,6 +1329,7 @@ SECTIONS = [
     ("search", "Search", lambda app: search(app)),
     ("display", "Display", lambda app: app.push(display_menu(app))),
     ("settings", "Settings", lambda app: settings(app)),
+    ("apps", "Apps", lambda app: apps(app)),
     ("side", "Side Panel", lambda app: toggle_side(app)),
     ("help", "Help", lambda app: helpmod.open_help(app))]
 

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Guest
+Exec=/usr/bin/python3 -B /home/pi/czapps/cyberspace/czguest.py
+NoDisplay=false
+X-CzMulti=true

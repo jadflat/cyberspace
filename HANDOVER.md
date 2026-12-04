@@ -353,7 +353,12 @@
 - `Ctrl+Tab` moves the controls between apps. The header's version shows
   `◉ v0.7.4` when Cyberspace has them, `○ v0.7.4` when the other app does.
 - A guest app must use the same client (`czmulti.py`) or it gets no keys while
-  the broker runs. The Apps page, screen yield and mirror takeover are next.
+  the broker runs; the broker only lists apps whose `.desktop` has
+  `X-CzMulti=true`. `czguest.py` is a tiny test guest: install
+  `packaging/czguest.desktop` into `~/.local/share/applications/`, start the
+  broker, then Display → Apps → Guest → On the Panel/HDMI. It yields the
+  screen, launches the guest, and reclaims the screen when the guest exits.
+- Still next: ZeroJ's adoption of the client, and the mirror takeover.
 - The panel's present worker is behind `CZ_PANEL_ASYNC=1`; it copies each box to
   a snapshot and dirties it off-thread. Test `perf/present/test_paneljobs.py`.
 
