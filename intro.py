@@ -9,9 +9,10 @@ CW, CH, NX, NY, SHADES = 8, 12, 40, 15, 7
 GLYPHS = "0123456789ABCDEFGHKLMNPRSTXYZ<>=+*:/|#$%&@ΣΩΨΛΔЖЯЭ≠∞§"
 NAME, END = "CYBERSPACE", 4.2
 WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modem.wav")
-# Phase times in step with tools/mkmodem.py: (start s, line). SPAN is the no-WAV fallback length.
-PHASES = ((0.0, "cyberspace.online"), (1.0, "Dialing 0852 79 31 12 ..."), (2.8, "Ring ..."),
-          (5.2, "Handshake 33.6k ..."), (12.2, "Connected 56k"))
+# Phase times in step with modem.wav (the real V.8 handshake, trimmed): (start s, line).
+# Structure of that recording: tones 2-7 s, negotiation bursts 10-18 s, blizzard 20-27 s.
+PHASES = ((0.0, "cyberspace.online"), (1.5, "Dialing 0852 79 31 12 ..."), (6.0, "Ring ..."),
+          (10.0, "Handshake 33.6k ..."), (26.0, "Connected 56k"))
 SPAN = 13.5
 _proc = None
 
