@@ -1240,7 +1240,7 @@ def apps(app):
     if getattr(app, "multi", None) is None:
         app.push(Text(app, "Two-App Mode",
                       "Run czmultid, then open Apps again. "
-                      "Ctrl+Tab moves the keyboard; the dot beside the version "
+                      "Alt+Tab moves the keyboard; the dot beside the version "
                       "shows who has it.", True))
         return
     app.push(AppsPage(app))

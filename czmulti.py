@@ -13,10 +13,10 @@ For an app
             app.key(k)
         focused = c.focused                  # draw the indicator
         c.launch("ZeroJ", screen="panel")     # ask the broker to start another app
-        c.request_focus()                     # optional: the Ctrl+Tab hotkey does this
+        c.request_focus()                     # optional: the Alt+Tab hotkey does this
 
 The broker sends key events only to the focused app and tracks which app owns the panel
-and which owns HDMI.  The Ctrl+Tab hotkey (configurable) moves focus and every app gets
+and which owns HDMI.  The Alt+Tab hotkey (configurable) moves focus and every app gets
 a `focus` event so it can show "◉ <name>" while it has the controls.
 
 Protocol: one JSON object per line over SOCK_STREAM.
@@ -31,7 +31,7 @@ SOCK_ENV = "CZ_MULTI_SOCK"
 STATE_ENV = "CZ_MULTI_STATE"
 DEFAULT_SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"), "czmulti.sock")
 DEFAULT_STATE = os.path.expanduser("~/.cache/czmulti/state.json")
-HOTKEY = ("leftctrl", "tab")                 # hold ctrl, tap Tab: move the controls
+HOTKEY = ("leftalt", "tab")                  # hold alt, tap Tab: move the controls
 SCREENS = ("panel", "hdmi")
 UNIX = hasattr(socket, "AF_UNIX")
 
@@ -100,6 +100,7 @@ class Client:
         self.lease_ok = None
         self.app_list = None
         self.guest = None
+        self.swapped = 0                 # bumps on every t=='swap' broadcast
         self._keys = []
         self.screens, self.error, self._buf = tuple(screens), "", b""
         self.socks = []
@@ -167,6 +168,8 @@ class Client:
             self.app_list = [str(x) for x in (ev.get("items") or [])]
         elif t == "guest":
             self.guest = ev
+        elif t == "swap":
+            self.swapped = int(self.swapped or 0) + 1
         elif t == "welcome":
             self.focused = bool(ev.get("focus"))
             self.screen = ev.get("screen")

@@ -6,7 +6,7 @@ when a panel app has the controls.
 
     python3 -B czmultid.py [--socket PATH] [--state PATH] [--idle SECONDS]
 
-It exits when the socket already has a live broker.  Ctrl+Tab moves the controls;
+It exits when the socket already has a live broker.  Alt+Tab moves the controls;
 apps draw czmulti.badge() so the user can see which one has them.
 
 Run under the user session (DBUS/XDG set) so `systemctl --user` works for the mirror.
@@ -27,7 +27,7 @@ def log(*a):
 
 
 def parse_hotkey(spec):
-    """'leftctrl+tab' -> ('leftctrl', 'tab'); the second name is the tapped key."""
+    """'leftalt+tab' -> ('leftalt', 'tab'); the second name is the tapped key."""
     parts = [p.strip() for p in (spec or "").split("+") if p.strip()]
     return (parts[0], parts[1]) if len(parts) == 2 else M.HOTKEY
 
@@ -100,11 +100,12 @@ class Keys:
 
 
 class Broker:
-    def __init__(self, keys=None, path=None, state=None, hotkey=M.HOTKEY,
+    def __init__(self, keys=None, path=None, state=None, hotkey=M.HOTKEY, swap_key=("leftalt", "delete"),
                  spawn=None, systemctl=None, idle=0.0, apps_dirs=DESKTOP_DIRS):
         self.path = path or M.sock_path()
         self.state_path = state or M.state_path()
         self.hotkey = hotkey
+        self.swap_key = swap_key
         self.keys = keys
         self.spawn = spawn or self._spawn
         self.systemctl = systemctl or self._systemctl
@@ -118,6 +119,7 @@ class Broker:
         self.mirror = False
         self._held = set()
         self._tab = False
+        self._swaptab = False
         self._down = set()               # keys sent as pressed, for release events
         self._stop = False
         self._last = time.time()
@@ -272,7 +274,7 @@ class Broker:
         elif t == "apps":
             table = desktop_apps(self.apps_dirs)
             self._send(fd, {"t": "apps",
-                            "items": sorted(n for n, v in table.items() if v[2])})
+                            "items": sorted(table)})
         elif t == "mirror":
             self._mirror(bool(m.get("on")))
         elif t == "bye":
@@ -300,13 +302,22 @@ class Broker:
             pass
         mod, tap = self.hotkey
         combo = mod in held
+        swap_mod, swap_tap = self.swap_key
+        swap_combo = swap_mod in held
         for k in events:
+            if k == swap_tap and swap_combo:
+                if not self._swaptab:
+                    self._swap()
+                self._swaptab = True
+                continue                        # Alt+Delete is ours
+            if k == swap_tap:
+                self._swaptab = False
             if k == tap:
                 if combo:
                     if not self._tab:          # once per press, not on auto-repeat
                         self._cycle()
                     self._tab = True
-                    continue                    # Ctrl+Tab is ours
+                    continue                    # Alt+Tab is ours
                 self._tab = False
             if self.focus is not None:
                 val = 2 if k in self._down else 1
@@ -315,7 +326,10 @@ class Broker:
                                         "shift": bool({"leftshift", "rightshift"} & held)})
         if tap not in held:
             self._tab = False
+        if swap_tap not in held:
+            self._swaptab = False
         self._held = held
+
 
     def _release(self, k):
         """A key went up: forward value 0 so apps that track held keys can release them."""
@@ -328,6 +342,13 @@ class Broker:
             held = set()
         self._send(self.focus, {"t": "key", "name": k, "value": 0,
                                 "shift": bool({"leftshift", "rightshift"} & held)})
+
+    def _swap(self):
+        owners = self.owners
+        owners["panel"], owners["hdmi"] = owners.get("hdmi"), owners.get("panel")
+        self._broadcast({"t": "swap"})
+        self._push()
+        log("screens swapped")
 
     def _cycle(self):
         alive = [fd for fd in self.order if fd in self.clients]
@@ -416,7 +437,7 @@ class Broker:
                 for fd, c in self.clients.items()]
         d = {"pid": os.getpid(), "focus": (self.clients.get(self.focus) or {}).get("app"),
              "apps": apps, "owners": {s: (o[0] if o else None) for s, o in self.owners.items()},
-             "mirror": self.mirror, "hotkey": "+".join(self.hotkey),
+             "mirror": self.mirror, "hotkey": "+".join(self.hotkey), "swap_key": "+".join(self.swap_key),
              "updated": time.time()}
         try:
             os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
@@ -497,12 +518,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="czmulti broker")
     ap.add_argument("--socket", default=None)
     ap.add_argument("--state", default=None)
-    ap.add_argument("--hotkey", default=os.environ.get("CZ_MULTI_HOTKEY", "leftctrl+tab"))
+    ap.add_argument("--hotkey", default=os.environ.get("CZ_MULTI_HOTKEY", "leftalt+tab"))
+    ap.add_argument("--swapkey", default=os.environ.get("CZ_MULTI_SWAPKEY", "leftalt+delete"))
     ap.add_argument("--idle", type=float, default=0.0, help="exit after this many idle seconds")
     ap.add_argument("--keys", choices=("real", "none"), default="real")
     a = ap.parse_args(argv)
     keys = Keys() if a.keys == "real" else None
-    b = Broker(keys=keys, path=a.socket, state=a.state, hotkey=parse_hotkey(a.hotkey), idle=a.idle)
+    b = Broker(keys=keys, path=a.socket, state=a.state, hotkey=parse_hotkey(a.hotkey),
+               swap_key=parse_hotkey(a.swapkey), idle=a.idle)
     signal.signal(signal.SIGTERM, lambda *_: b.stop())
     signal.signal(signal.SIGINT, lambda *_: b.stop())
     b.run()

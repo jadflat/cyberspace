@@ -46,8 +46,8 @@
   Without a broker it behaves exactly as before.
 - **Two bigger HDMI sizes:** Huge+ (31 px) and Max (34 px); at the largest
   sizes the footer keeps only `? Help` so the page hint stays readable.
-- **Apps (two-app mode):** Display → Apps lists the broker's czmulti-aware
-  apps and launches one on the panel or HDMI; the screen is yielded and taken
+- **Two-app keys:** `Alt+Tab` switches controls; `Alt+Delete` swaps screens.
+- **Apps (two-app mode):** Display → Apps lists any app and launches one on the panel or HDMI; the screen is yielded and taken
   back when the guest exits. `czguest.py` is a test guest.
 - **Unread feed dots:** the first launch marks the current feed as read; new posts
   get a `•` in front of the author, and opening an entry clears it.
