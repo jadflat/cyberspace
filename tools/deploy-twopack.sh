@@ -3,7 +3,7 @@
 # Run from anywhere; paths resolve from this script's folder.
 # sudo steps use `echo pi | sudo -S` (passwordless sudo is off).
 set -e
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 pscp() { "/c/Program Files/PuTTY/pscp.exe" -batch -q -pw pi "$@"; }
 plink() { "/c/Program Files/PuTTY/plink.exe" -batch -pw pi "$@"; }
 H=pi@192.168.2.200
@@ -27,8 +27,14 @@ plink $H 'for f in cz-arduboy cz-chgame cz-chiptune cz-radio-test cz-btspk; do
     echo pi | sudo -S -p "" chmod 755 /usr/local/bin/$f
 done'
 
+# 4b. flag the guest-capable apps in the launcher's desktop entries (root)
+plink $H 'for f in cz-c64 cz-chgame cz-chiptune cz-dj cz-gba cz-mesh cz-msx cz-radio-test cz-samba cz-stats cz-btspk; do
+    d=/usr/share/APPLaunch/applications/$f.desktop
+    grep -q X-CzMulti $d 2>/dev/null || echo pi | sudo -S -p "" sh -c "echo X-CzMulti=true >> $d"
+done'
+
 # 5. the self-healing keyboard watch (root service)
-pscp tools/kbdwatch.sh tools/cz-kbd-watch.service $H:/tmp/
+pscp cyberspace/tools/kbdwatch.sh cyberspace/tools/cz-kbd-watch.service $H:/tmp/
 plink $H 'echo pi | sudo -S -p "" sh -c "cp /tmp/kbdwatch.sh /usr/local/sbin/cz-kbd-watch.sh && chmod 755 /usr/local/sbin/cz-kbd-watch.sh && cp /tmp/cz-kbd-watch.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now cz-kbd-watch"'
 
 # 6. restart the two-app session so everything picks up (stop apps first; the broker too)
