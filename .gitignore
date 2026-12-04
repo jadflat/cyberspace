@@ -13,3 +13,5 @@ reports/*.png
 live3_*.png
 *.pdb
 dist/
+
+nul

@@ -412,8 +412,6 @@ class PanelDrm:
         self.old = None
         self.con = self.crtc = 0
         self.master = False
-        self.snaps = []
-        self.jobs = None
         self.mirror = subprocess.call(["systemctl", "--user", "is-active", "-q", MIRROR],
                                       stderr=subprocess.DEVNULL) == 0
         if self.mirror:
@@ -464,19 +462,6 @@ class PanelDrm:
         self.mm = mmap.mmap(fd, self.size, offset=call(fd, 0xB3, MAP, self.handle, 0, 0)[2])
         self.mm[:] = bytes(self.size)
         self.crtc = crtc
-        if os.environ.get("CZ_PANEL_ASYNC") == "1":     # test flag until it is measured
-            try:
-                for _ in range(2):
-                    d = call(fd, 0xB2, DUMB, self.h, self.w, 16, 0, 0, 0, 0)
-                    h, st, size = d[4], d[5], d[6]
-                    fb = call(fd, 0xAE, FB, 0, self.w, self.h, st, 16, 16, h)[0]
-                    mm = mmap.mmap(fd, size, offset=call(fd, 0xB3, MAP, h, 0, 0)[2])
-                    self.snaps.append({"handle": h, "fb": fb, "mm": mm,
-                                       "busy": threading.Event()})
-                self.jobs = PanelJobs(self._dirty, self.mm, self.fb, self.snaps,
-                                      self.stride, self.w, self.h)
-            except Exception:
-                self.snaps, self.jobs = [], None
         self.save()                              # before the switch, so a crash can be undone
         one = (ctypes.c_uint32 * 1)(con)
         try:
@@ -506,10 +491,7 @@ class PanelDrm:
              ctypes.addressof(ctypes.c_char.from_buffer(clip)))
 
     def present(self, box):
-        """Send one box: on the worker from a snapshot when enabled, else synchronously."""
-        if self.jobs is not None:
-            self.jobs.present(box)
-            return
+        """Send one box now; the ioctl completes with the SPI transfer."""
         self._dirty(self.fb, self.box(box))
 
     def box(self, box):
@@ -528,14 +510,6 @@ class PanelDrm:
                 fn()
             except (OSError, ValueError):
                 pass
-        if self.jobs is not None:
-            quiet(self.jobs.close)
-            self.jobs = None
-        for snap in self.snaps:
-            quiet(snap["mm"].close)
-            quiet(lambda fb=snap["fb"]: call(self.fd, 0xAF, struct.Struct("=I"), fb))
-            quiet(lambda h=snap["handle"]: call(self.fd, 0xB4, struct.Struct("=I"), h))
-        self.snaps = []
         restored = False
         if self.old and self.old[3] and self.fb and self.crtc:
             o, one = self.old, (ctypes.c_uint32 * 1)(self.con)
