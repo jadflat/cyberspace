@@ -30,10 +30,10 @@
   views plus Search, New entry and Help) and up to eight chosen from all of
   them, in any order (Display → Side Menu; arrows move, Left/Right reorder,
   Enter removes, A adds, R resets; the list ends with **+ Add an app**).
-  `1`–`4` set four text sizes on the current screen, `5` hides/shows the HDMI
+  `1`–`4` set four text sizes on both screens, `5` hides/shows the HDMI
   side panel, and the 6th–8th dock entries are the `6`–`8` keys. A **Side
   panel** entry can be added to the menu too. The bottom legend is a set of
-  keycaps: `[1-4] zoom  [5] panel  [?] Help`; the panel keeps `1-4 zoom` and
+  keycaps: `[1-4] zoom  [5] panel  [?] Help`; hiding it gives the view the full window width; the panel keeps `1-4 zoom` and
   `? Help` so its hint stays readable. Fn+1..4 still changes text size, and
   views are on Tab/Shift+Tab.
 - **The footer shows the short keys everywhere:** `-/+ zoom` (the printed −/+

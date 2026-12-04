@@ -74,7 +74,7 @@
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
 - **The number keys** set the text size (`1`–`4`: Small, Normal, Large, Huge on
-  the current screen), `5` hides/shows the HDMI side panel, and `6`–`8` open the
+  both screens), `5` hides/shows the HDMI side panel, and `6`–`8` open the
   side menu's 6th–8th entries. Views are on Tab/Shift+Tab. Fn+1..4 still
   changes text size. The footer shows a keycap legend: `[1-4] zoom`, `[5] panel`,
   `[?] Help`. The side

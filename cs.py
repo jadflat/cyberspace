@@ -1769,21 +1769,24 @@ class App:
             return True
         if not self.stack and len(k) == 1 and k.isdigit():
             i = int(k) - 1
-            if i < 4:                            # 1-4: four text sizes on this screen
+            if i < 4:                            # 1-4: four text sizes, both screens
                 level = ("Small", "Normal", "Large", "Huge")[i]
+                set_size(level, "size")
+                set_size(level, "size_hdmi")
                 set_size(level, SIZE_KEY)
                 save_ui()
                 self.restyle()
                 self.say("Text size: " + level)
                 return True
             if i == 4:                           # 5: the HDMI side panel
-                if W >= 640:
+                if W >= 640 and hasattr(self, "toggle_side"):
+                    self.toggle_side()
+                elif W >= 640:
                     set_side(not side_on())
                     b = getattr(self, "buf", None)
                     if b:
                         b.clear()
                     self.restyle()
-                    self.say("Side panel " + ("on" if side_on() else "off"))
                 else:
                     self.say("The side panel is on the HDMI screen")
                 return True

@@ -1220,6 +1220,10 @@ def line_menu(app):
 
 
 def toggle_side(app):
+    fn = getattr(app, "toggle_side", None)
+    if fn is not None:
+        fn()
+        return
     cs.set_side(not cs.side_on())
     app.buf.clear()
     app.restyle()
