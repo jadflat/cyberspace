@@ -56,7 +56,7 @@ hush(T_PICKUP - T_RING - 1.6)
 add(.02, lambda t: math.exp(-t * 250) * (rnd.uniform(-1, 1)))
 add(T_SCRAMBLE - T_PICKUP - .02,
     lambda t: math.sin(2 * math.pi * 2100 * t + math.pi * int(t / .45)))
-# 4. the scrambled handshake: chirps, band pings, a burst of data-shaped noise, the screech pair
+# 4. the scrambled handshake: chirps, band pings, bursts of data-shaped noise
 s = T_SCRAMBLE
 for f0, f1 in ((1200, 2250), (2250, 1200), (1200, 1800), (1800, 1200)):
     add(.4, sweep(.4, f0, f1))                          # 1.6 s of sweeps
@@ -67,8 +67,12 @@ for f in (1800, 2250, 1500, 2000, 1200):                # five short band pings
 s += .5
 noise(.6)                                               # shaped like data
 s += .6
-add(.9, sweep(.9, 2400, 700))                           # the descending/ascending screech pair
-add(.9, sweep(.9, 700, 2400))
+noise(.5)
+for f in (2250, 1500, 1800, 1200, 2000):
+    add(.08, tone(f))
+    hush(.02)
+s += .5
+noise(.8)
 # 5. the connected beep: two clean blips, then silence
 add(.08, tone(1250))
 hush(.1)
