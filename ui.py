@@ -43,9 +43,7 @@ def setup(w=W, h=H, reload=True):
     if BIG:
         K = min(w / W, h / H)
         sw = SIDE if cs.side_on() else 0
-        cs.W = w - S(sw + 2 * MX)
-        if not sw:
-            cs.W = min(cs.W, S(1040))        # a readable line length with the side panel hidden
+        cs.W = w - S(sw + 2 * MX)            # full width when the side panel is hidden
         cs.H, cs.TOP, cs.BOT = h - S(HEAD + FOOT), 0, h - S(HEAD + FOOT)
         cs.SIZES, cs.mono, cs.PICW = {k: S(v) for k, v in SIZES.items()}, mono, S(720)
     else:
@@ -314,6 +312,16 @@ class App(cs.App):
                                       self._foot_x - S(MX) - S(10)),
                font=UF, fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
 
+    def toggle_side(self):
+        """Hide/show the HDMI side panel and make the whole frame redraw at the new width."""
+        cs.set_side(not cs.side_on())
+        self.buf.clear()
+        self.sigs.clear()
+        self.st["parts"].clear()
+        self.restyle()
+        self.dirty, self.last = True, time.time()
+        self.say("Side panel " + ("on" if cs.side_on() else "off"))
+
     def key(self, k, shift=False):
         if k != "esc":
             self.ask = 0
@@ -322,11 +330,7 @@ class App(cs.App):
         if not typing and not getattr(p, "rawkeys", False):
             k = cs.keymap().get(k, k)        # a remapped arrow wins over S / ? / Fn
         if k == "s" and BIG and not typing:
-            cs.set_side(not cs.side_on())
-            self.buf.clear()
-            self.restyle()
-            self.dirty, self.last = True, time.time()
-            self.say("Side panel " + ("on" if cs.side_on() else "off"))
+            self.toggle_side()
             return True
         if (k == "question" or (k == "slash" and shift)) and not typing \
                 and not getattr(p, "rawkeys", False):
