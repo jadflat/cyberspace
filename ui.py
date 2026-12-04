@@ -333,8 +333,15 @@ class App(cs.App):
             scr.reclaim_screen(screen, time.time())
             self.say("Could not start " + name)
             return False
+        self.guest_running = screen
         self.say(name + " on the " + screen.title() + "; Ctrl+Tab switches")
         return True
+
+    def quit_key(self):
+        if getattr(self, "guest_running", None):
+            self.say("Close the guest first: Ctrl+Tab, then Esc twice")
+            return True
+        return super().quit_key()
 
     def toggle_side(self):
         """Hide/show the HDMI side panel and make the whole frame redraw at the new width."""
@@ -730,6 +737,7 @@ def run(screens, keys, shift, client=None):
                 sc = app.pending_guest
                 if screens.reclaim_screen(sc, now):
                     app.pending_guest = None
+                    app.guest_running = None
                     app.say(sc.title() + " is back")
                     app.dirty = True
                 else:
