@@ -28,6 +28,18 @@ for p in $(pgrep -f '^/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch$'); do
 done
 # 5. the mirror: back on for the HDMI copy
 systemctl --user start cz-hdmi-mirror 2>/dev/null
+# 6. the launcher repaints its full menu only on a state change: after the wipe,
+#    nudge it with two arrow taps so the menu is drawn over the clean panel
+sleep 2
+python3 -B - <<'EOF' 2>/dev/null
+import evdev, time
+ui = evdev.UInput({1: sorted(range(1, 249))}, name="tca8418c", bustype=0x05)
+time.sleep(2.5)
+for code in (105, 106):
+    ui.write(1, code, 1); ui.syn(); time.sleep(.08)
+    ui.write(1, code, 0); ui.syn(); time.sleep(.12)
+ui.close()
+EOF
 sleep 1
 # 6. report
 echo "== state"
