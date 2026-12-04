@@ -393,6 +393,7 @@ class Broker:
         label = name or os.path.basename(str(cmd[0]))
         if screen:
             self.owners[screen] = (label, proc.pid)
+            self._mirror(False)      # a guest owns a screen; don't also mirror over it
         self.guests[proc.pid] = {"app": label, "screen": screen, "proc": proc}
         self._broadcast({"t": "guest", "name": label, "pid": proc.pid, "screen": screen})
         self._push()
