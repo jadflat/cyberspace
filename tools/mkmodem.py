@@ -52,26 +52,35 @@ for d in NUMBER:
 # 2. ringback: one 440+480 burst, then the wait
 add(1.6, tone(440, 480))
 hush(T_PICKUP - T_RING - 1.6)
-# 3. pickup click, then a short answer tone, then data noise up to the scramble
+# 3. pickup click, then the ANSam answer tone (2100 Hz, 15 Hz amplitude shimmer,
+#    180-degree phase flip every 450 ms - the flips are the faint clicks), one V.8bis burst
+def ansam(t):
+    a = 1.0 + 0.2 * math.sin(2 * math.pi * 15 * t)      # V.8: "I speak V.8"
+    return a * math.sin(2 * math.pi * 2100 * t + math.pi * int(t / .45))
 add(.02, lambda t: math.exp(-t * 250) * (rnd.uniform(-1, 1)))
-add(1.2, lambda t: math.sin(2 * math.pi * 2100 * t + math.pi * int(t / .45)))
-hush(.15)
-noise(T_SCRAMBLE - T_PICKUP - .02 - 1.2 - .15)
-# 4. the scrambled handshake: band pings and bursts of data-shaped noise, no sustained tones
+add(1.3, ansam)
+hush(.18)
+
+def fsk_burst(sec):
+    """V.8bis sounds like 300-baud FSK: random bits as 980/1180 Hz, phase kept."""
+    bit = 1 / 300
+    def fn(t, ph=[0.0]):
+        f = 980 if int(t / bit) % 2 else 1180
+        ph[0] += 2 * math.pi * f / RATE
+        return math.sin(ph[0])
+    add(sec, fn)
+
+fsk_burst(T_SCRAMBLE - T_PICKUP - .02 - 1.3 - .18)
+# 4. four more V.8bis bursts, then the scrambled-data snowstorm dipping lower, then quiet
 s = T_SCRAMBLE
-for f in (1800, 2250, 1500, 2000, 1200, 1800, 2250, 1500):   # short pings only
-    add(.08, tone(f))
-    hush(.12)
-s += 1.6
-noise(.6)                                               # shaped like data
-s += .6
-noise(.5)
-hush(.5)
-for f in (2250, 1500, 1800, 1200, 2000):
-    add(.08, tone(f))
-    hush(.02)
-s += .5
-noise(.8)
+for _ in range(4):
+    fsk_burst(.35)
+    hush(.25)
+s += 2.4
+noise(1.7, lp=.25)                                      # the blizzard
+s += 1.7
+noise(.4, lp=.12)                                       # shifts to a lower pitch
+s += .4
 # 5. the connected beep: two clean blips, then silence
 add(.08, tone(1250))
 hush(.1)
