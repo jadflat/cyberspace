@@ -1,16 +1,74 @@
-"""The opening: falling characters in the theme's colours that settle into the name. Drawn live; any key skips it."""
-import random, time
+"""The opening: falling characters in the theme's colours that settle into the name. Drawn live; any key skips it.
+With modem.wav next to the app (intro.sound() finds a player) it runs the dial-up handshake instead:
+the rain keeps falling and terminal status lines follow the phases of the sound."""
+import os, random, subprocess, time
 from PIL import Image, ImageDraw
 import cs
 
 CW, CH, NX, NY, SHADES = 8, 12, 40, 15, 7
 GLYPHS = "0123456789ABCDEFGHKLMNPRSTXYZ<>=+*:/|#$%&@ΣΩΨΛΔЖЯЭ≠∞§"
 NAME, END = "CYBERSPACE", 4.2
+WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modem.wav")
+# Phase times in step with tools/mkmodem.py: (start s, line). SPAN is the no-WAV fallback length.
+PHASES = ((0.0, "cyberspace.online"), (1.0, "Dialing 0852 79 31 12 ..."), (2.8, "Ring ..."),
+          (5.2, "Handshake 33.6k ..."), (12.2, "Connected 56k"))
+SPAN = 13.5
+_proc = None
+
+
+def sound():
+    """Starts modem.wav once in the background (pw-cat, then aplay); True when it plays, never raises."""
+    global _proc
+    if _proc is not None:
+        return _proc is not False
+    _proc = False
+    if not os.path.exists(WAV):
+        return False
+    for argv in (("pw-cat", "--playback", WAV), ("aplay", "-q", WAV)):
+        try:
+            _proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def span():
+    """Intro length with the sound: the WAV's own length plus a breath, else 0 (today's short intro)."""
+    if not sound():
+        return 0
+    try:
+        import wave
+        with wave.open(WAV) as w:
+            return w.getnframes() / w.getframerate() + .5
+    except Exception:
+        return SPAN
+
+
+def status(t):
+    """(lines, blink) to show at t, or None when there is no sound (the short intro)."""
+    if _proc is None or _proc is False:
+        return None
+    return [s for ts, s in PHASES if ts <= t], (t % 1.0) < .5
+
+
+def draw_status(im, lines, blink):
+    """The panel's status band: the last three lines in terminal style, cursor blinking on the last one."""
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 122, cs.W, cs.H), fill=cs.BG)          # a quiet band for the status lines
+    f = cs.mono(False, 11)
+    y = 126
+    for k, s in enumerate(lines[-3:]):
+        d.text((8, y), s, font=f, fill=cs.CODE if k == 0 else cs.FG)
+        y += 13
+    if blink:
+        d.text((8 + f.getlength(lines[-1]), y - 13), cs.CUR, font=f, fill=cs.CODE)
 
 
 class Intro:
-    def __init__(self, seed=None):
+    def __init__(self, seed=None, end=END):
         self.r = random.Random(seed)
+        self.end = end                     # the rain resets only while the intro is still young
         f = cs.mono(True, 11)
         cols = [cs.mix(cs.BG, cs.CODE, ((k + 1) / SHADES) ** 1.4) for k in range(SHADES - 1)]
         cols.append(cs.mix(cs.FG, (255, 255, 255), .6) if sum(cs.BG) < 380 else cs.FG)
@@ -35,7 +93,7 @@ class Intro:
         im = Image.new("RGB", (cs.W, cs.H), cs.BG)
         for x, d in enumerate(self.drops):
             d[0] += d[1] * dt
-            if d[0] - d[2] > NY and t < END - 2:
+            if d[0] - d[2] > NY and t < self.end - 2:
                 d[:] = [self.r.uniform(-6, 0), self.r.uniform(9, 21), self.r.randint(5, 12)]
             h = int(d[0])
             for k in range(d[2]):
@@ -67,11 +125,16 @@ class Intro:
 
 
 def play(scr, keys):
-    i, t0 = Intro(), time.monotonic()
+    sp = span()
+    i, t0 = Intro(end=SPAN if sp else END), time.monotonic()
     while True:
         t = time.monotonic() - t0
-        if t > END:
+        if t > (sp or END):
             return
-        scr.show(i.frame(t))
+        im = i.frame(t)
+        st = status(t)
+        if st:
+            draw_status(im, *st)
+        scr.show(im)
         if any(True for _ in keys.poll(max(.001, .033 - (time.monotonic() - t0 - t)))):
             return

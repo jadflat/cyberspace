@@ -414,7 +414,8 @@ From the project folder:
 ```sh
 pscp -batch -q -pw <password> \
   cs.py more.py ui.py display.py rain.py intro.py cyberspace.py cz-cyberspace tiles.py \
-  help.py cache.py viewer.py unread.py threads.py find.py libczfast.so \
+  help.py cache.py viewer.py unread.py threads.py find.py libczfast.so modem.wav \
+  tools/mkmodem.py \
   <device>:/home/pi/czapps/cyberspace/
 ```
 

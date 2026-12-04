@@ -429,8 +429,10 @@ class App(cs.App):
 
 
 def opening(scr, keys, w, h, span=2.4):
-    """HDMI: the name settles over the rain; only its band and the rain are drawn. Any key skips it."""
+    """HDMI: the name settles over the rain; only its band and the rain are drawn. Any key skips it.
+    With the modem sound (intro.span()) it runs the panel intro's dial-up phases, started at once."""
     import intro as small
+    span = small.span() or span
     name, r = small.NAME, random.Random()
     f = mono(True, S(96))
     adv = f.getlength("M") + S(8)
@@ -449,6 +451,17 @@ def opening(scr, keys, w, h, span=2.4):
             d.text((x0 + k * adv, y0), c if on else r.choice(small.GLYPHS), font=f, fill=cs.FG if on else cs.DIM)
         v, vf = "v" + cs.VERSION, mono(False, S(36))
         d.text(((w - vf.getlength(v)) / 2, y0 + bh + S(24)), v, font=vf, fill=cs.DIM)
+        st = small.status(t)
+        if st:
+            lines, blink = st
+            sf = mono(False, S(28))
+            d.rectangle((0, y0 + bh + S(64), w, y0 + bh + S(64) + 3 * S(40)), fill=cs.BG)
+            y = y0 + bh + S(72)
+            for k, s in enumerate(lines[-3:]):
+                d.text((S(32), y), s, font=sf, fill=cs.CODE if k == 0 else cs.FG)
+                y += S(40)
+            if blink:
+                d.text((S(32) + sf.getlength(lines[-1]), y - S(40)), cs.CUR, font=sf, fill=cs.CODE)
         scr.show(im)
         scr.step()
         if any(True for _ in keys.poll(max(.01, .1 - (time.monotonic() - t0 - t)))):
