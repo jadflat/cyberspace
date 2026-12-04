@@ -1,0 +1,26 @@
+cyberspace present: the panel's blocking KMS present on the both-screens key path - PC, local only
+  python 3.12.10, PIL 13.0.0, font ('DejaVu Sans Mono', 'Book') 21px, keys 'down' (feed: x19 + 'up'), 20 keys x 3 pages, 5 warm frames/page, pack native czfast
+  cs.py        sha256 d8e8c2129af5
+  ui.py        sha256 ae180f024bc4
+  more.py      sha256 8a4edfc1949a
+  display.py   sha256 a197d831000f
+  tiles.py     sha256 c94d75013401
+  panel 320x170 RGB565 body 320x170 COLS 39: present(box) sleeps area * 0.00046 ms/px (min 0.15 ms) -> 640 px strip 0.294 ms, 54400 px full 25.024 ms
+  HDMI 1280x720 BGRX body 962x572 COLS 72: no present
+  pages: feed 20 posts / entry 3 replies, 87 rows (HDMI) / compose 2181 chars
+  ui.show() order per key: HDMI (big) then panel, damage box, mask off, rain_ok=False, native output shift on scroll
+
+--- pass present ON (reported) ---
+  medians of 20 keys per page; each stage includes its U.setup/App.resize
+  page        wall  present  panel d+s  HDMI d+s    async  max(ds)     key
+  feed      26.272   22.446      1.242     2.403    3.855    3.449   0.051
+  feed    draw/send sides  3.449/ 0.563   damage px panel  48000 hdmi  473796   present 22.2..22.7 ms
+  entry     21.935   19.260      0.659     1.627    2.653    1.910   0.069
+  entry   draw/send sides  1.910/ 0.699   damage px panel  40960 hdmi  550836   present 19.0..19.5 ms
+  compose    8.042    3.253      0.923     3.708    4.698    4.175   0.024
+  compose draw/send sides  4.175/ 0.323   damage px panel   5871 hdmi  282000   present 2.9..19.3 ms
+
+--- pass present OFF (frame-identity assertion) ---
+  frames identical with and without the present sleep: True
+    (20 keys x 2 screens per page: crc32 of both framebuffers and both damage boxes, pass ON vs pass OFF)
+  wall medians ON/OFF (ms): feed 26.272/1.998  entry 21.935/1.967  compose 8.042/3.741

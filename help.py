@@ -7,7 +7,7 @@ key(): cs.App.key pops the stack for it first. Open it with open_help(app)."""
 import cs
 
 ARROWS = (("up", "\u2191"), ("down", "\u2193"), ("left", "\u2190"), ("right", "\u2192"))
-COL = 7                              # the key column: the widest key ("Fn+1/2") + one space
+COL = 10                             # the key column: "Home/End" (8) + two spaces
 
 
 def arrow_keys():
@@ -118,7 +118,7 @@ def open_help(app):
 #
 # 2. The menu, in more.display_menu: put `from help import open_help` at the top of more.py
 #    (help.py imports only cs, so more and help can never import each other in a cycle) and
-#    add one item to the Menu(app, "Display", [...]) list, e.g. right after "Arrow keys":
+#    add one item to the Menu(app, "Display", [...]) list, e.g. right after "Arrow Keys":
 #
 #        ("Help", lambda: open_help(app)),
 #

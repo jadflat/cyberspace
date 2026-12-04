@@ -1336,7 +1336,7 @@ class Compose:
 
 
 class Login:
-    typing, title = True, "Log in"
+    typing, title = True, "Log In"
 
     def __init__(self, app):
         self.app, self.v, self.f, self.busy, self.err = app, ["", ""], 0, False, ""

@@ -13,7 +13,7 @@ import ui as U, display as D
 OUT, HD = sys.argv[1], sys.argv[2:] != ["panel"]
 os.makedirs(OUT, exist_ok=True)
 SKEY = "size_hdmi" if HD else "size"
-TS = "Text size (HDMI)" if HD else "Text size (panel)"
+TS = "Text Size (HDMI)" if HD else "Text Size (Panel)"
 C.PREF.update(theme="VT320", size="Normal", size_hdmi="Normal")   # whatever is set up on this PC
 SIZE = (1280, 720) if HD else (320, 170)
 U.setup(*SIZE)
@@ -227,10 +227,10 @@ def more(label):
         a.pop()
     a.view = 4
     p = P()
-    GROUPS = {"Me": {"My entries", "My replies", "Followers", "Following", "Profile", "Edit my profile"},
-              "Display": {"Theme", "Text size (panel)", "Text size (HDMI)", "Line spacing", "Side panel",
-                          "Side menu", "Arrow keys", "Help", "HDMI screen", "Edit my profile",
-                          "Log out on this device"}}
+    GROUPS = {"Me": {"My Entries", "My Replies", "Followers", "Following", "Profile", "Edit My Profile"},
+              "Display": {"Theme", "Text Size (Panel)", "Text Size (HDMI)", "Line Spacing", "Side Panel",
+                          "Side Menu", "Arrow Keys", "Help", "HDMI Screen", "Edit My Profile",
+                          "Log Out on This Device"}}
     if isinstance(p, M.Grid):
         names = [x[0] for x in p.items]
         if label in names:
@@ -332,7 +332,7 @@ more("Forums"); go("enter"); snap("guild"); go("m"); pick("Members"); go("esc", 
 pick("Join"); go("enter"); assert not wrote("POST", "/guilds/cats/join")
 go("m"); pick("Join"); go("down", "enter"); assert wrote("POST", "/guilds/cats/join")
 go("n"); ty("thread"); go("tab"); ty("T"); go("tab"); assert wrote("POST", "/guilds/cats/posts") == [{"content": "thread", "title": "T"}], log[-1]
-more("My guilds"); go("enter")
+more("My Guilds"); go("enter")
 # search, notes, watched, programs, people
 more("Search"); ty("cat"); go("tab"); assert P().items; go("enter"); assert P().e
 more("Search"); ty("cat"); go("down", "left", "tab"); go("enter"); assert isinstance(P(), C.User)
@@ -345,14 +345,14 @@ go("n"); ty("new"); go("tab", "tab"); assert wrote("POST", "/notes")
 go("enter", "m"); pick("Delete"); go("down", "enter"); assert wrote("DELETE", "/notes/n1")
 more("Watching"); go("enter"); assert P().e; go("esc", "delete"); assert wrote("DELETE", "/posts/p1/watch") == [None]
 more("Programs"); go("enter"); assert P().text == "print(1)"; snap("program")
-for x in ("My entries", "My replies", "Followers", "Following"):
+for x in ("My Entries", "My Replies", "Followers", "Following"):
     more(x); assert P().items, x
 # profile, settings, entries
-more("Edit my profile"); snap("profile"); ty("Z"); go("tab"); assert wrote("PATCH", "/users/me") == [{"displayName": "Z"}]
+more("Edit My Profile"); snap("profile"); ty("Z"); go("tab"); assert wrote("PATCH", "/users/me") == [{"displayName": "Z"}]
 more("Settings"); snap("settings"); go("right", "tab"); assert wrote("PATCH", "/settings") == [{"filterNSFW": True}], log[-1]
 assert a.opts["filterNSFW"] and not a.wanted(post(1, isNSFW=True)) and a.wanted(post(1))
 a.opts = {}
-more("New entry"); ty("body"); go("left"); ty("X"); go("tab"); snap("options"); go("down"); ty("#Art, b c d"); go("tab"); assert P().err
+more("New Entry"); ty("body"); go("left"); ty("X"); go("tab"); snap("options"); go("down"); ty("#Art, b c d"); go("tab"); assert P().err
 go("backspace", "backspace", "tab")
 assert wrote("POST", "/posts") == [{"content": "bodXy", "topics": ["art", "b", "c"], "isPublic": False}], log[-1]
 a.view = 0

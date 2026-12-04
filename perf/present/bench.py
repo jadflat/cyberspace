@@ -11,10 +11,11 @@ This bench gives a FakeOut panel a calibrated present(box): it sleeps area * 0.0
 with a 0.15 ms floor (640 px two-row strip -> 0.294 ms, 54400 px full frame -> 25.024 ms).
 The FakeOut HDMI (1280x720 BGRX) has no present.  Three real pages - a 20-post Feed, an
 Entry with 3 replies, a Compose page - are each driven through exactly what ui.show() does
-for both screens (HDMI first, then panel) after one "down" key, 20 keys per page: the key,
-then U.setup + App.resize + App.draw + App.damage + display.Screen.show(frame, solid, box,
-mask, rain_ok=False) into FakeOut bytearrays, then back to the active screen, exactly as
-ui.run() does around the key and after the screens.
+for both screens (HDMI first, then panel) after one row-changing key, 20 keys per page
+("down" on entry and compose; "down" x19 + "up" on the feed, whose 20th down would clamp
+without moving): the key, then U.setup + App.resize + App.draw + App.damage +
+display.Screen.show(frame, solid, box, mask, rain_ok=False) into FakeOut bytearrays, then
+back to the active screen, exactly as ui.run() does around the key and after the screens.
 
 Imports the real app modules from ../.. (cs, ui, more, display; tiles installs itself).
 test.py executes on import, so its mock API (post(), raw(), LONG) is copied here.  The App
@@ -319,12 +320,12 @@ def reset(page):
         scr.old = None                           # one full frame over the previous page
 
 
-def frame(press):
+def frame(press, kname="down"):
     """One key frame: exactly what ui.run() + ui.show() do for both screens (HDMI first)."""
     t0 = time.perf_counter()
     U.setup(1280, 720, reload=False)             # ui.run: the keys use the active screen
     if press:
-        assert a.key("down") is not False, "the key quit the app"
+        assert a.key(kname) is not False, "the key quit the app"
     t1 = time.perf_counter()
     U.show(a, screens, big)                      # screens.all(): HDMI first
     t2 = time.perf_counter()
@@ -344,6 +345,14 @@ def frame(press):
     }
 
 
+def page_keys(name):
+    """20 keys that each change one row.  The feed has 20 items, so its 20th 'down'
+    would clamp without moving anything: the last key is an 'up' instead."""
+    if name == "feed":
+        return ["down"] * (N - 1) + ["up"]
+    return ["down"] * N
+
+
 def run_pass(present_on):
     global PRESENT
     PRESENT = present_on
@@ -353,13 +362,13 @@ def run_pass(present_on):
         for _ in range(WARM):                    # warm every cache: 5 draws per screen
             frame(False)
         keys, digs = [], []
-        for i in range(N):
-            k = frame(True)
+        for i, kname in enumerate(page_keys(name)):
+            k = frame(True, kname)
             keys.append(k)
             digs.append((zlib.crc32(big.out.mm), zlib.crc32(panel.out.mm),
                          k["box_hdmi"], k["box_panel"]))
-            assert k["box_hdmi"], f"{name} key {i}: HDMI damage box {k['box_hdmi']!r} is empty"
-            assert k["box_panel"], f"{name} key {i}: panel damage box {k['box_panel']!r} is empty"
+            assert k["box_hdmi"], f"{name} key {i} ({kname}): HDMI damage box {k['box_hdmi']!r} is empty"
+            assert k["box_panel"], f"{name} key {i} ({kname}): panel damage box {k['box_panel']!r} is empty"
         res[name] = (keys, digs)
     return res
 
@@ -390,7 +399,7 @@ def report(res, tag):
         print("  {:<7} {:8.3f} {:8.3f} {:10.3f} {:9.3f} {:8.3f} {:8.3f} {:7.3f}".format(
             name, med(walls), med(pres), med(pds), med(hds), med(asy), med(floor), med(keys_ms)))
         print("  {:<7} draw/send sides {:6.3f}/{:6.3f}   damage px panel {:>6} hdmi {:>7}   "
-              "present {:5.1f}-{:5.1f} ms".format(
+              "present {:.1f}..{:.1f} ms".format(
                   name, med(draw), med(send), int(med([k["ppx"] for k in keys])),
                   int(med([k["hpx"] for k in keys])), min(pres), max(pres)))
 
@@ -423,7 +432,7 @@ def main():
 
     print("cyberspace present: the panel's blocking KMS present on the both-screens key path - PC, local only")
     print(f"  python {sys.version.split()[0]}, PIL {__import__('PIL').__version__}, "
-          f"font {hd[3]} {hd[4]}px, key 'down', {N} keys x {len(PAGES)} pages, "
+          f"font {hd[3]} {hd[4]}px, keys 'down' (feed: x19 + 'up'), {N} keys x {len(PAGES)} pages, "
           f"{WARM} warm frames/page, pack "
           f"{'native czfast' if D.FAST is not None else 'PIL fallback'}")
     for f in ("cs.py", "ui.py", "more.py", "display.py", "tiles.py"):
