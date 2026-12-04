@@ -72,6 +72,16 @@ class Keys:
         import cz
         self.k = cz.Keys(volume=True)
         self.k.no_repeat = set()          # the broker forwards repeats itself
+        self._on_up = None
+
+    @property
+    def on_up(self):
+        return self._on_up
+
+    @on_up.setter
+    def on_up(self, fn):
+        self._on_up = fn
+        self.k.on_up = fn
 
     def poll(self, timeout):
         return list(self.k.poll(timeout))
@@ -102,8 +112,14 @@ class Broker:
         self.mirror = False
         self._held = set()
         self._tab = False
+        self._down = set()               # keys sent as pressed, for release events
         self._stop = False
         self._last = time.time()
+        if keys is not None:
+            try:
+                keys.on_up = self._release   # cz.Keys reports releases -> value 0
+            except AttributeError:
+                pass
         self.sel = selectors.DefaultSelector()
         self.srv = self._listen()
         self.sel.register(self.srv, selectors.EVENT_READ)
@@ -279,11 +295,25 @@ class Broker:
                     continue                    # Ctrl+Tab is ours
                 self._tab = False
             if self.focus is not None:
-                self._send(self.focus, {"t": "key", "name": k,
+                val = 2 if k in self._down else 1
+                self._down.add(k)
+                self._send(self.focus, {"t": "key", "name": k, "value": val,
                                         "shift": bool({"leftshift", "rightshift"} & held)})
         if tap not in held:
             self._tab = False
         self._held = held
+
+    def _release(self, k):
+        """A key went up: forward value 0 so apps that track held keys can release them."""
+        self._down.discard(k)
+        if self.focus is None:
+            return
+        try:
+            held = set(self.keys.held()) if self.keys else set()
+        except OSError:
+            held = set()
+        self._send(self.focus, {"t": "key", "name": k, "value": 0,
+                                "shift": bool({"leftshift", "rightshift"} & held)})
 
     def _cycle(self):
         alive = [fd for fd in self.order if fd in self.clients]

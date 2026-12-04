@@ -97,6 +97,7 @@ class Client:
     def __init__(self, app, screens=SCREENS, want=None, timeout=2.0):
         self.app, self.focused, self.screen = app, False, None
         self.shift_down = False
+        self._keys = []
         self.screens, self.error, self._buf = tuple(screens), "", b""
         self.socks = []
         try:
@@ -149,8 +150,10 @@ class Client:
 
     def _take(self, ev):
         t = ev.get("t")
-        if t == "key" and "shift" in ev:
-            self.shift_down = bool(ev.get("shift"))
+        if t == "key":
+            if "shift" in ev:
+                self.shift_down = bool(ev.get("shift"))
+            self._keys.append((str(ev.get("name")), int(ev.get("value", 1))))
         if t == "focus":
             self.focused = bool(ev.get("on"))
         elif t == "lease":
@@ -163,13 +166,18 @@ class Client:
             self.error = str(ev.get("msg") or "error")
 
     # -- app API
+    def _drain(self):
+        self._events()
+        out, self._keys = self._keys, []
+        return out
+
     def poll(self):
-        """Key names for this app, plus focus/lease bookkeeping; [] when idle."""
-        keys = []
-        for ev in self._events():
-            if ev.get("t") == "key":
-                keys.append(str(ev.get("name")))
-        return keys
+        """Key names for this app (presses and repeats); releases are dropped."""
+        return [n for n, v in self._drain() if v]
+
+    def poll_events(self):
+        """(name, value) with value 1 press, 2 repeat, 0 release: for apps that track key-up."""
+        return self._drain()
 
     def send(self, **d):
         return self._send(d)
