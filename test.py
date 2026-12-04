@@ -288,11 +288,19 @@ go("kp8"); assert C.PREF[SKEY] == zs[i + 1], C.PREF
 go("kp7"); assert C.PREF[SKEY] == "Normal", C.PREF
 go("equal"); assert C.PREF[SKEY] == zs[i + 1]
 go("minus"); assert C.PREF[SKEY] == "Normal"
-# Fn+1/2 change the panel, Fn+3/4 the HDMI, regardless of which screen is current
+# Fn+1/2 change the panel, Fn+3/4 the HDMI, regardless of which screen is current;
+# on a page, because at the top level the number row is the 1-8 side menu.
+a.push(C.List(a, "Size", "/x", lambda it: ("x", "", "", ""), lambda it: None))
 a.key("f2"); assert C.PREF["size"] == zs[i + 1], C.PREF
 a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
 a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
 a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
+a.pop()
+# and at the top level, the digits (whether they arrive as 1-8 or f1-f8) run the menu
+a.view = 3
+a.key("f1"); assert a.view == 0, a.view
+a.key("2"); assert a.view == 1, a.view
+a.view = 0
 assert C.SYM["kp7"] == "-" and C.SYM["kp8"] == "+"
 assert (C.SYM["leftbrace"], C.SYM["rightbrace"], C.SYM["muhenkan"]) == ("!", "@", ")")
 assert (C.SYM["numlock"], C.SYM["scrolllock"], C.SYM["henkan"]) == ("`", "_", "?")
