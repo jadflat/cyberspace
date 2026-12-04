@@ -1076,7 +1076,8 @@ class SideMenu(Menu):
         tab = menu_table()
         self.keys = cs.menu_keys()
         self.title = f"Side menu {len(self.keys)}/{cs.MENU_MAX}"
-        self.items = [(f"{i + 1}  {tab[k][0] if k in tab else k}", None)
+        self.items = [(f"{i + 1}  {tab[k][0] if k in tab else k}" if i >= len(cs.VIEW_KEYS)
+                       else f"   {tab[k][0] if k in tab else k}", None)
                       for i, k in enumerate(self.keys)]
         if len(self.keys) < cs.MENU_MAX:
             self.items.append(("+ Add an app", None))
@@ -1284,7 +1285,8 @@ SECTIONS = [
     ("me", "Me", lambda app: app.push(me_menu(app))),
     ("search", "Search", lambda app: search(app)),
     ("display", "Display", lambda app: app.push(display_menu(app))),
-    ("settings", "Settings", lambda app: settings(app))]
+    ("settings", "Settings", lambda app: settings(app)),
+    ("side", "Side panel", lambda app: toggle_side(app))]
 
 
 def menu_table():

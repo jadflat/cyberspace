@@ -73,13 +73,16 @@
   receive the letters. `Display > Arrow keys` remaps the four directions
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
-- **`1`–`5` select a view** at the top level; Tab still walks them. The side
+- **`1`–`5` always select the five views** at the top level, with or without
+  Fn, and hide the side panel so the view gets the full width (S shows it
+  again); Tab still walks the views. `6`–`8` open the side menu's 6th–8th
+  entries. The side
   menu is configurable (`Display → Side menu`): eight entries by default (the
   five views plus Mail, Chat, Notes), up to eight from the views and More
-  sections, in any order, and `1`–`8` open them in that order. The number row
-  sends `f1`..`f8` on the base layer, so the app treats those as digits 1–8 at
-  the top level; on a page Fn+1..4 still change the text size.
-- **The footer's key strip** shows `Sym+R/T` (text size / picture zoom), `S side`
+  sections, in any order; the editor's first five rows have no number because
+  `1`–`5` are fixed to the views. A **Side panel** entry is in the picker, so a
+  digit can hide/show the panel.
+- **The footer's key strip** shows `-/+ zoom` (the printed −/+ keys), `S side`
   (HDMI) and `? Help` on
   every page; the page hints name their own keys, including `/` filter.
 - **`S` hides the HDMI side panel** (also Display → Side panel), remembered; the

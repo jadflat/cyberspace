@@ -89,7 +89,7 @@ VIEW_KEYS = ["feed", "topics", "notices", "saved", "more"]
 # What the side menu may list: the five views, then the More sections.
 MENU_KEYS = tuple(VIEW_KEYS + ["forums", "following", "friends", "watching", "mail", "chat",
                                "guilds", "notes", "programs", "new", "me", "search", "display",
-                               "settings"])
+                               "settings", "side"])
 MENU_DEFAULT = list(VIEW_KEYS) + ["mail", "chat", "notes"]   # eight sections out of the box
 MENU_MAX = 8                              # the HDMI side panel fits eight entries
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
@@ -1709,7 +1709,7 @@ class App:
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
             xr = W - 5
-            for lab in ("? Help", "Sym+R/T"):
+            for lab in ("? Help", "-/+ zoom"):
                 tw = d.textlength(lab, font=UF)
                 d.text((xr - tw, BOT + 1), lab, font=UF, fill=DIM)
                 xr -= tw + 8
@@ -1759,11 +1759,20 @@ class App:
             p.jump(k)
             return True
         if not self.stack and len(k) == 1 and k.isdigit():
+            i = int(k) - 1
+            if i < len(VIEWS):
+                self.view = i                    # 1-5 are always the five views
+                if W >= 640 and side_on():       # the view gets the full width
+                    set_side(False)
+                    b = getattr(self, "buf", None)
+                    if b:
+                        b.clear()
+                    self.restyle()
+                return True
             import more
             keys = menu_keys()
-            i = int(k) - 1
-            if 0 <= i < len(keys) and more.menu_open(self, keys[i]):
-                return True
+            if 5 <= i < len(keys) and more.menu_open(self, keys[i]):
+                return True                      # 6-8 are the menu's 6th-8th entries
         if k == "tab" and not self.stack:
             self.view = (self.view + (-1 if shift else 1)) % len(VIEWS)
         elif k in ("esc", "backspace"):
