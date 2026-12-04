@@ -41,7 +41,7 @@ Manual install without the package manager: copy the folder to
 | Key | What |
 |---|---|
 | `Tab` / `Shift+Tab` | next / previous view (Feed, Topics, Notices, Saved, More) |
-| `1`–`5` | open Feed, Topics, Notices, Saved, More and hide the side panel (S shows it); no Fn needed |
+| `1`–`5` | open Feed, Topics, Notices, Saved, More and close the side panel (S reopens it); no Fn needed |
 | `6`–`8` | open the side menu's 6th–8th entries |
 | `S` | show / hide the HDMI side panel (also Display → Side panel) |
 | `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
