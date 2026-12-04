@@ -1,6 +1,6 @@
 """The HDMI output for Cyberspace HD: a real 1280x720 mode through DRM (one dumb buffer, plain ioctls, no libraries),
 or the framebuffer at its own size when DRM can't be used. No numpy: Pillow does the pixel packing."""
-import ctypes, errno, glob, json, mmap, os, struct, subprocess
+import ctypes, errno, glob, json, mmap, os, queue, struct, subprocess, threading, time
 try:
     import fcntl
 except ImportError:                              # PC tests put a stand-in here
@@ -327,6 +327,74 @@ class Fb:
         self.f.close()
 
 
+class PanelJobs:
+    """Sends panel boxes from snapshot buffers on one worker thread.
+
+    `present(box)` copies the box out of the live panel buffer into a free snapshot and
+    queues a DIRTYFB for it; the caller returns at once.  Two snapshots are enough for
+    30 fps against a ~25 ms full-body transfer; when both are still in flight the next
+    present waits for one.  A dirty error falls back to synchronous present(main_fb).
+    """
+    def __init__(self, dirty, main_mm, main_fb, snaps, stride, w, h):
+        self.dirty, self.main, self.main_fb = dirty, main_mm, main_fb
+        self.snaps, self.stride, self.w, self.h = snaps, stride, w, h
+        self.q = queue.Queue()
+        self.error = None
+        self.th = threading.Thread(target=self._run, daemon=True)
+        self.th.start()
+
+    def _free(self):
+        while True:
+            for i, s in enumerate(self.snaps):
+                if not s["busy"].is_set():
+                    return i
+            time.sleep(.001)
+
+    def _box(self, box):
+        return (max(0, int(box[0])), max(0, int(box[1])),
+                min(self.w, int(box[2])), min(self.h, int(box[3])))
+
+    def present(self, box):
+        b = self._box(box)
+        if b[2] <= b[0] or b[3] <= b[1]:
+            return
+        if self.error is not None:               # the snapshot path failed: go synchronous
+            self.dirty(self.main_fb, b)
+            return
+        i = self._free()
+        s = self.snaps[i]
+        s["busy"].set()
+        n = (b[2] - b[0]) * 2
+        for y in range(b[1], b[3]):
+            o = y * self.stride + b[0] * 2
+            s["mm"][o:o + n] = self.main[o:o + n]
+        self.q.put((i, b))
+
+    def _run(self):
+        while True:
+            job = self.q.get()
+            if job is None:
+                self.q.task_done()
+                break
+            i, b = job
+            s = self.snaps[i]
+            try:
+                self.dirty(s["fb"], b)
+            except Exception as e:               # recorded; present() now goes synchronous
+                self.error = e
+            finally:
+                s["busy"].clear()
+                self.q.task_done()
+
+    def flush(self):
+        self.q.join()
+
+    def close(self):
+        self.flush()
+        self.q.put(None)
+        self.th.join()
+
+
 class PanelDrm:
     """The 320x170 panel through KMS.
 
@@ -344,6 +412,8 @@ class PanelDrm:
         self.old = None
         self.con = self.crtc = 0
         self.master = False
+        self.snaps = []
+        self.jobs = None
         self.mirror = subprocess.call(["systemctl", "--user", "is-active", "-q", MIRROR],
                                       stderr=subprocess.DEVNULL) == 0
         if self.mirror:
@@ -394,6 +464,19 @@ class PanelDrm:
         self.mm = mmap.mmap(fd, self.size, offset=call(fd, 0xB3, MAP, self.handle, 0, 0)[2])
         self.mm[:] = bytes(self.size)
         self.crtc = crtc
+        if os.environ.get("CZ_PANEL_ASYNC") == "1":     # test flag until it is measured
+            try:
+                for _ in range(2):
+                    d = call(fd, 0xB2, DUMB, self.h, self.w, 16, 0, 0, 0, 0)
+                    h, st, size = d[4], d[5], d[6]
+                    fb = call(fd, 0xAE, FB, 0, self.w, self.h, st, 16, 16, h)[0]
+                    mm = mmap.mmap(fd, size, offset=call(fd, 0xB3, MAP, h, 0, 0)[2])
+                    self.snaps.append({"handle": h, "fb": fb, "mm": mm,
+                                       "busy": threading.Event()})
+                self.jobs = PanelJobs(self._dirty, self.mm, self.fb, self.snaps,
+                                      self.stride, self.w, self.h)
+            except Exception:
+                self.snaps, self.jobs = [], None
         self.save()                              # before the switch, so a crash can be undone
         one = (ctypes.c_uint32 * 1)(con)
         try:
@@ -414,15 +497,24 @@ class PanelDrm:
         except (OSError, TypeError, ValueError):
             pass
 
-    def present(self, box):
-        """Send one box to the panel now; the ioctl completes with the SPI transfer."""
-        x0, y0, x1, y1 = (max(0, int(box[0])), max(0, int(box[1])),
-                          min(self.w, int(box[2])), min(self.h, int(box[3])))
+    def _dirty(self, fb, box):
+        x0, y0, x1, y1 = box
         if x1 <= x0 or y1 <= y0:
             return
         clip = bytearray(CLIP.pack(x0, y0, x1, y1))
-        call(self.fd, 0xB1, DIRTY, self.fb, 0, 0, 1,
+        call(self.fd, 0xB1, DIRTY, fb, 0, 0, 1,
              ctypes.addressof(ctypes.c_char.from_buffer(clip)))
+
+    def present(self, box):
+        """Send one box: on the worker from a snapshot when enabled, else synchronously."""
+        if self.jobs is not None:
+            self.jobs.present(box)
+            return
+        self._dirty(self.fb, self.box(box))
+
+    def box(self, box):
+        return (max(0, int(box[0])), max(0, int(box[1])),
+                min(self.w, int(box[2])), min(self.h, int(box[3])))
 
     def put(self, x, y, im):
         b, n = to565(im), im.width * 2
@@ -436,6 +528,14 @@ class PanelDrm:
                 fn()
             except (OSError, ValueError):
                 pass
+        if self.jobs is not None:
+            quiet(self.jobs.close)
+            self.jobs = None
+        for snap in self.snaps:
+            quiet(snap["mm"].close)
+            quiet(lambda fb=snap["fb"]: call(self.fd, 0xAF, struct.Struct("=I"), fb))
+            quiet(lambda h=snap["handle"]: call(self.fd, 0xB4, struct.Struct("=I"), h))
+        self.snaps = []
         restored = False
         if self.old and self.old[3] and self.fb and self.crtc:
             o, one = self.old, (ctypes.c_uint32 * 1)(self.con)
