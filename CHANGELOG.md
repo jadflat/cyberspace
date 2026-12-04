@@ -14,7 +14,7 @@
 - **The printed arrow keys work without Fn** (`F` `X` `Z` `C` = up, down, left,
   right) except while typing, where they still type `f x z c`. The Saved list's
   remove moves from `X` (now down) to `Del`.
-- **`S` hides the HDMI side panel** (also Display → Side panel); the choice is
+- **`S` hides the HDMI side panel** (also Display → Side Panel); the choice is
   remembered, and the text column widens to the window.
 - **Long entries scroll in whole lines:** the Entry, Text and Chat bodies are a
   whole number of lines, the scroll snaps to a row start, and the footer never
@@ -28,7 +28,7 @@
   query and then closes and restores the full list and its cursor.
 - **The HDMI side menu is yours:** eight entries out of the box (the five
   views plus Search, New entry and Help) and up to eight chosen from all of
-  them, in any order (Display → Side menu; arrows move, Left/Right reorder,
+  them, in any order (Display → Side Menu; arrows move, Left/Right reorder,
   Enter removes, A adds, R resets; the list ends with **+ Add an app**).
   `1`–`4` set four text sizes on the current screen, `5` hides/shows the HDMI
   side panel, and the 6th–8th dock entries are the `6`–`8` keys. A **Side

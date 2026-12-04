@@ -70,7 +70,7 @@
   the arrows and, outside typing, the printed `F` `X` `Z` `C`; the kernel's
   auto-repeat is filtered for those keys so it cannot double-step.
 - **Printed arrow keys** (`F` `X` `Z` `C`) work without Fn; typing pages still
-  receive the letters. `Display > Arrow keys` remaps the four directions
+  receive the letters. `Display > Arrow Keys` remaps the four directions
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
 - **The number keys** set the text size (`1`–`4`: Small, Normal, Large, Huge on
@@ -78,15 +78,15 @@
   side menu's 6th–8th entries. Views are on Tab/Shift+Tab. Fn+1..4 still
   changes text size. The footer shows a keycap legend: `[1-4] zoom`, `[5] panel`,
   `[?] Help`. The side
-  menu is configurable (`Display → Side menu`): eight entries by default (the
+  menu is configurable (`Display → Side Menu`): eight entries by default (the
   five views plus Search, New entry, Help), up to eight from the views and More
   sections, in any order; the editor's first five rows have no number because
   `1`–`5` are fixed to the views, and the last three rows are the `6`–`8` keys.
-  A **Side panel** entry is in the picker, so a slot can hide/show the panel.
+  A **Side Panel** entry is in the picker, so a slot can hide/show the panel.
 - **The footer's key strip** shows `-/+ zoom` (the printed −/+ keys), `S side`
   (HDMI) and `? Help` on
   every page; the page hints name their own keys, including `/` filter.
-- **`S` hides the HDMI side panel** (also Display → Side panel), remembered; the
+- **`S` hides the HDMI side panel** (also Display → Side Panel), remembered; the
   text column widens and is capped at 1040 px so lines do not get too long.
 - **Whole-line scrolling:** Entry, Text and Chat use a whole number of `LH`
   lines, snap to a row start, keep the last row whole (`more.fit_lines`), and
@@ -154,7 +154,7 @@
 - **The printed arrow keys work without Fn:** `f`/`x`/`z`/`c` become
   up/down/left/right in the non-typing branch; typing pages still get the letters.
   The Saved list's remove is now `Del` (X is the down arrow).
-- **The HDMI side panel is optional:** `S` (or Display → Side panel) toggles
+- **The HDMI side panel is optional:** `S` (or Display → Side Panel) toggles
   `PREF["side"]`; `ui.setup()` widens the body by `SIDE` when it is off, and the
   buffers are rebuilt because `cs.W` changes. The choice is saved in `ui.json`.
 - **Entry scrolling is by whole rows:** `Entry._page()` rounds the body to whole
