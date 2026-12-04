@@ -359,14 +359,16 @@ class Broker:
         mod, tap = self.hotkey
         combo = mod in held
         swap_mod, swap_tap = self.swap_key
+        swaps = (swap_tap, "backspace") if swap_tap == "delete" else (swap_tap,)
+        # the Cardputer Zero's printed del emits backspace, so it swaps too
         swap_combo = swap_mod in held
         for k in events:
-            if k == swap_tap and swap_combo:
+            if k in swaps and swap_combo:
                 if not self._swaptab:
                     self._swap()
                 self._swaptab = True
                 continue                        # Alt+Delete is ours
-            if k == swap_tap:
+            if k in swaps:
                 self._swaptab = False
             if k == tap:
                 if combo:
@@ -382,7 +384,7 @@ class Broker:
                                         "shift": bool({"leftshift", "rightshift"} & held)})
         if tap not in held:
             self._tab = False
-        if swap_tap not in held:
+        if swap_tap not in held and "backspace" not in held:
             self._swaptab = False
         self._held = held
 
