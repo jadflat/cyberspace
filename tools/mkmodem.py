@@ -44,11 +44,11 @@ def noise(sec, lp=.25):
     add(sec, fn)
 
 
-# 1. dial tone, then the touch-tones dial the number
+# 1. dial tone, then the number dialing as quick soft ticks (no touch tones)
 add(T_DIAL, tone(350, 440))
 for d in NUMBER:
-    add(.12, tone(*DTMF[d]))
-    hush(.06)
+    add(.04, tone(1150))
+    hush(.14)
 # 2. ringback: one 440+480 burst, then the wait
 add(1.6, tone(440, 480))
 hush(T_PICKUP - T_RING - 1.6)
@@ -57,18 +57,16 @@ add(.02, lambda t: math.exp(-t * 250) * (rnd.uniform(-1, 1)))
 add(1.2, lambda t: math.sin(2 * math.pi * 2100 * t + math.pi * int(t / .45)))
 hush(.15)
 noise(T_SCRAMBLE - T_PICKUP - .02 - 1.2 - .15)
-# 4. the scrambled handshake: chirps, band pings, bursts of data-shaped noise
+# 4. the scrambled handshake: band pings and bursts of data-shaped noise, no sustained tones
 s = T_SCRAMBLE
-for f0, f1 in ((1200, 2250), (2250, 1200), (1200, 1800), (1800, 1200)):
-    add(.4, sweep(.4, f0, f1))                          # 1.6 s of sweeps
-s += 1.6
-for f in (1800, 2250, 1500, 2000, 1200):                # five short band pings
+for f in (1800, 2250, 1500, 2000, 1200, 1800, 2250, 1500):   # short pings only
     add(.08, tone(f))
-    hush(.02)
-s += .5
+    hush(.12)
+s += 1.6
 noise(.6)                                               # shaped like data
 s += .6
 noise(.5)
+hush(.5)
 for f in (2250, 1500, 1800, 1200, 2000):
     add(.08, tone(f))
     hush(.02)
