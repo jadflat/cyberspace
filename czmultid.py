@@ -529,6 +529,8 @@ class Broker:
                 if sk.fileobj is self.srv:
                     self._accept()
                 elif sk.fileobj == self.kfd:
+                    if not self._keys_on:
+                        continue           # the keyboard belongs to a guest now; do not race it
                     try:                    # keys that landed between poll() and select()
                         evs = self.keys.poll(0) if self.keys else []
                     except OSError:
