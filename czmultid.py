@@ -366,15 +366,20 @@ class Broker:
         elif t == "bye":
             self._drop(fd, why="bye")
 
-    def _keys(self, fd, on):
-        """Let a guest take the real keyboard (grab/ungrab) and stop routing it here."""
+    def _keys(self, fd, on, end_game=True):
+        """Let a guest take the real keyboard (grab/ungrab) and stop routing it here.
+        `end_game` is False when the focus moved away from a running game: the broker
+        holds the keys for the new app, but remembers the game is still running."""
         if on == self._keys_on:
             return
         self._keys_on = on
         who = (self.clients.get(fd) or {}).get("app", "?")
         log("keys", "to" if not on else "from", who)
         self._keys_client = None if on else fd
-        self._game_client = self._keys_client     # whose game holds the keys, across focus moves
+        if not on:
+            self._game_client = fd
+        elif end_game:
+            self._game_client = None
         if self.keys is None:
             return
         try:
@@ -389,7 +394,7 @@ class Broker:
         if self._game_client is None:
             return
         if self.focus != self._game_client and not self._keys_on:
-            self._keys(self.focus, True)
+            self._keys(self.focus, True, end_game=False)
         elif self.focus == self._game_client and self._keys_on:
             self._keys(self._game_client, False)
 
