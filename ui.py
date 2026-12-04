@@ -260,14 +260,15 @@ class App(cs.App):
         return (x0, y0, x1, y1)
 
     def head(self, d, title, x0, y0):
-        d.text((S(MX), S(26)), "cyberspace", font=HF, fill=cs.FG)
+        brand = "cyberspace.online"
+        d.text((S(MX), S(26)), brand, font=HF, fill=cs.FG)
         m = getattr(self, "multi", None)
         mf = bool(m and m.focused)
         ver = (("◉ " if mf else "○ ") + "v" + cs.VERSION) if m else ("v" + cs.VERSION)
         vw = UF.getlength(ver)
         d.text((self.w - S(MX) - vw, S(33)), ver, font=UF, fill=cs.CODE if mf else cs.DIM)
         # Keep the title clear of the logo when the side panel is off and the body is centred.
-        tx = max(x0 + S(5), S(MX) + HF.getlength("cyberspace") + S(24))
+        tx = max(x0 + S(5), S(MX) + HF.getlength(brand) + S(24))
         d.text((tx, S(26)), fit(title, HF, self.w - tx - S(MX) - vw - S(12)),
                font=HF, fill=cs.CODE)
         d.line((S(MX), y0 - S(8), self.w - S(MX), y0 - S(8)), fill=cs.LINE, width=S(2))
