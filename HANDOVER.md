@@ -74,14 +74,13 @@
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
 - **`1`–`5` always select the five views** at the top level, with or without
-  Fn, and hide the side panel so the view gets the full width (S shows it
-  again); Tab still walks the views. `6`–`8` open the side menu's 6th–8th
-  entries. The side
+  Fn, and close the side panel so the view gets the full width (S reopens it);
+  Tab still walks the views. `6`–`8` open the side menu's 6th–8th entries. The side
   menu is configurable (`Display → Side menu`): eight entries by default (the
-  five views plus Mail, Chat, Notes), up to eight from the views and More
+  five views plus Search, New entry, Help), up to eight from the views and More
   sections, in any order; the editor's first five rows have no number because
-  `1`–`5` are fixed to the views. A **Side panel** entry is in the picker, so a
-  digit can hide/show the panel.
+  `1`–`5` are fixed to the views, and the last three rows are the `6`–`8` keys.
+  A **Side panel** entry is in the picker, so a slot can hide/show the panel.
 - **The footer's key strip** shows `-/+ zoom` (the printed −/+ keys), `S side`
   (HDMI) and `? Help` on
   every page; the page hints name their own keys, including `/` filter.

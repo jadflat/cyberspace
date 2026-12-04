@@ -15,10 +15,6 @@ PANEL = (cs.SIZES, cs.mono, cs.PICW)
 K = 1.0                                          # the screen's size against 1280x720
 BIG = False
 S = lambda v: round(v * K)
-# The number row arrives under different names (f1..f8 on the base layer, keypad codes
-# on some layers); at the top level all of them are the 1-8 shortcuts.
-NUMBER_ROW = {f"f{i}": str(i) for i in range(1, 9)}
-NUMBER_ROW.update({f"kp{i}": str(i) for i in range(1, 7)})
 
 
 def mono(bold=False, px=11):
@@ -185,7 +181,7 @@ class App(cs.App):
             self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        segs = ("-/+ zoom",) + (() if getattr(p, "typing", False) else ("S side",)) + ("? Help",)
+        segs = ("1-5 views", "-/+ zoom") + (() if getattr(p, "typing", False) else ("S side",)) + ("? Help",)
         self._foot_x = w - S(MX)
         for lab in reversed(segs):
             self._foot_x -= UF.getlength(lab) + S(16)
@@ -260,7 +256,10 @@ class App(cs.App):
         d.text((S(MX), S(26)), "cyberspace", font=HF, fill=cs.FG)
         ver, vw = "v" + cs.VERSION, UF.getlength("v" + cs.VERSION)
         d.text((self.w - S(MX) - vw, S(33)), ver, font=UF, fill=cs.DIM)
-        d.text((x0 + S(5), S(26)), fit(title, HF, self.w - x0 - S(MX + 5) - vw - S(12)), font=HF, fill=cs.CODE)
+        # Keep the title clear of the logo when the side panel is off and the body is centred.
+        tx = max(x0 + S(5), S(MX) + HF.getlength("cyberspace") + S(24))
+        d.text((tx, S(26)), fit(title, HF, self.w - tx - S(MX) - vw - S(12)),
+               font=HF, fill=cs.CODE)
         d.line((S(MX), y0 - S(8), self.w - S(MX), y0 - S(8)), fill=cs.LINE, width=S(2))
 
     def side(self, d, side, y0, y1):
@@ -326,10 +325,6 @@ class App(cs.App):
             else:
                 open_help(self)
             return True
-        # The number row can arrive as f1..f8 or kp1..kp6. At the top level all of
-        # those are the 1-8 side-menu shortcuts; on a page Fn+1..4 stays text size.
-        if not typing and not self.stack and k in NUMBER_ROW:
-            k = NUMBER_ROW[k]
         # Fn+1/2 change the panel size, Fn+3/4 the HDMI size (the kernel sends f1..f4).
         if k in ("f1", "f2", "f3", "f4"):
             key = "size" if k in ("f1", "f2") else "size_hdmi"

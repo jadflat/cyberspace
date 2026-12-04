@@ -89,8 +89,9 @@ VIEW_KEYS = ["feed", "topics", "notices", "saved", "more"]
 # What the side menu may list: the five views, then the More sections.
 MENU_KEYS = tuple(VIEW_KEYS + ["forums", "following", "friends", "watching", "mail", "chat",
                                "guilds", "notes", "programs", "new", "me", "search", "display",
-                               "settings", "side"])
-MENU_DEFAULT = list(VIEW_KEYS) + ["mail", "chat", "notes"]   # eight sections out of the box
+                               "settings", "side", "help"])
+MENU_DEFAULT = list(VIEW_KEYS) + ["search", "new", "help"]   # eight entries out of the box
+MENU_PREV = list(VIEW_KEYS) + ["mail", "chat", "notes"]      # the first 0.7.4 default
 MENU_MAX = 8                              # the HDMI side panel fits eight entries
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
@@ -280,7 +281,7 @@ def load_ui():
             PREF["pos"] = d["pos"]
         if isinstance(d.get("menu"), list):
             PREF["menu"] = d["menu"]
-            if PREF["menu"] == VIEW_KEYS:            # the old five-view default grows to eight
+            if PREF["menu"] in (VIEW_KEYS, MENU_PREV):  # the old defaults grow/update
                 PREF["menu"] = list(MENU_DEFAULT)
                 save_ui()
         PREF["keys"] = keys_now()                # drop missing/duplicate entries
@@ -1708,8 +1709,12 @@ class App:
             n0 = len(d.ops)
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
+            # The panel's header already lists the views; keep the hint readable here.
+            segs = ["? Help", "-/+ zoom"]
+            while len(segs) > 1 and (W - 5 - sum(UF.getlength(x) + 8 for x in segs) - 10) < 110:
+                segs.pop(1)                       # the panel keeps the hint readable
             xr = W - 5
-            for lab in ("? Help", "-/+ zoom"):
+            for lab in segs:
                 tw = d.textlength(lab, font=UF)
                 d.text((xr - tw, BOT + 1), lab, font=UF, fill=DIM)
                 xr -= tw + 8

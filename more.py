@@ -1286,7 +1286,8 @@ SECTIONS = [
     ("search", "Search", lambda app: search(app)),
     ("display", "Display", lambda app: app.push(display_menu(app))),
     ("settings", "Settings", lambda app: settings(app)),
-    ("side", "Side panel", lambda app: toggle_side(app))]
+    ("side", "Side panel", lambda app: toggle_side(app)),
+    ("help", "Help", lambda app: helpmod.open_help(app))]
 
 
 def menu_table():
