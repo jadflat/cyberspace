@@ -583,18 +583,20 @@ class Screens:
                 self.panel = None
         else:
             self.drop(restore=False)
-        # take back `cur`, which the guest is leaving
+        # take back `cur`, which the guest is leaving; clear `yielded` so sync can open it
+        self.yielded = None
         if cur == "panel":
             try:
                 self.panel = display.Screen(self.panel_factory())
                 self.panel.old = None
             except Exception:
                 self.panel = None
+                self.yielded = cur
                 return False
         else:
             self.next = 0
             if not self.sync(now):
-                self.yielded = other
+                self.yielded = cur
                 return False
         self.yielded = other
         return True
