@@ -44,4 +44,9 @@ plink $H 'export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:pa
     sleep 1.5
     setsid nohup /home/pi/czapps/cyberspace/cz-cyberspace >/tmp/cyberspace.log 2>&1 </dev/null &'
 
+# 6b. the broker as a boot-persistent user service (the guest list can never vanish again)
+pscp cyberspace/tools/czmulti.service $H:/tmp/
+plink $H 'mkdir -p ~/.config/systemd/user && cp /tmp/czmulti.service ~/.config/systemd/user/ &&
+    systemctl --user daemon-reload && systemctl --user enable --now czmulti'
+
 echo deployed

@@ -1,0 +1,12 @@
+[Unit]
+Description=Czmulti broker - two-app keyboard and screen leases
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B /home/pi/czapps/cyberspace/czmultid.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
