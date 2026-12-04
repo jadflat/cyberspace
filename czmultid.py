@@ -33,7 +33,7 @@ def parse_hotkey(spec):
 
 
 def desktop_apps(dirs=DESKTOP_DIRS):
-    """{Name: (Exec argv, desktop path)} from the launcher's .desktop files."""
+    """{Name: (Exec argv, desktop path, multi)} from the launcher's .desktop files."""
     out = {}
     for d in dirs:
         try:
@@ -45,7 +45,7 @@ def desktop_apps(dirs=DESKTOP_DIRS):
                 continue
             path = os.path.join(d, n)
             name = exec_ = None
-            nodisplay = False
+            nodisplay = multi = False
             try:
                 with open(path, encoding="utf-8", errors="replace") as f:
                     for line in f:
@@ -56,13 +56,15 @@ def desktop_apps(dirs=DESKTOP_DIRS):
                             exec_ = line[5:].strip()
                         elif line.startswith("NoDisplay=true"):
                             nodisplay = True
+                        elif line.startswith("X-CzMulti=true"):
+                            multi = True
             except OSError:
                 continue
             if not name or not exec_ or nodisplay:
                 continue
             argv = [a for a in shlex.split(exec_) if not a.startswith("%")]
             if argv:
-                out.setdefault(name, (argv, path))
+                out.setdefault(name, (argv, path, multi))
     return out
 
 
@@ -268,7 +270,9 @@ class Broker:
         elif t == "launch":
             self._launch(fd, m)
         elif t == "apps":
-            self._send(fd, {"t": "apps", "items": sorted(desktop_apps(self.apps_dirs))})
+            table = desktop_apps(self.apps_dirs)
+            self._send(fd, {"t": "apps",
+                            "items": sorted(n for n, v in table.items() if v[2])})
         elif t == "mirror":
             self._mirror(bool(m.get("on")))
         elif t == "bye":
