@@ -169,7 +169,9 @@ class App(cs.App):
         self.st["parts"]["body"] = ops
         self.solid = [(a + x0, b + y0, c + x0, e + y0) for a, b, c, e in self.solid]
         title = cs.clean(p.title) if self.stack else cs.VIEWS[self.view]
-        self.part("head", title, (0, 0, w, y0), lambda d: self.head(d, title, x0, y0))
+        m = getattr(self, "multi", None)
+        mf = bool(m and m.focused)
+        self.part("head", (title, bool(m), mf), (0, 0, w, y0), lambda d: self.head(d, title, x0, y0))
         n = "99+" if self.unread > 99 else str(self.unread or "")
         me = cs.clean(self.me.get("username")) if self.me.get("username") else ""
         if cs.side_on():
@@ -256,8 +258,11 @@ class App(cs.App):
 
     def head(self, d, title, x0, y0):
         d.text((S(MX), S(26)), "cyberspace", font=HF, fill=cs.FG)
-        ver, vw = "v" + cs.VERSION, UF.getlength("v" + cs.VERSION)
-        d.text((self.w - S(MX) - vw, S(33)), ver, font=UF, fill=cs.DIM)
+        m = getattr(self, "multi", None)
+        mf = bool(m and m.focused)
+        ver = (("◉ " if mf else "○ ") + "v" + cs.VERSION) if m else ("v" + cs.VERSION)
+        vw = UF.getlength(ver)
+        d.text((self.w - S(MX) - vw, S(33)), ver, font=UF, fill=cs.CODE if mf else cs.DIM)
         # Keep the title clear of the logo when the side panel is off and the body is centred.
         tx = max(x0 + S(5), S(MX) + HF.getlength("cyberspace") + S(24))
         d.text((tx, S(26)), fit(title, HF, self.w - tx - S(MX) - vw - S(12)),
@@ -500,7 +505,28 @@ def show(app, screens, scr):
     scr.show(im, app.solid, box, None if off else app.mask, rain_ok=not off)
 
 
-def run(screens, keys, shift):
+class MultiKeys:
+    """The keyboard through the czmulti broker: same poll/held/close surface as cz.Keys."""
+    def __init__(self, client):
+        self.c, self.no_repeat, self.dead = client, set(), False
+
+    def poll(self, timeout=0):
+        if self.c.error:
+            self.dead = True
+            return []
+        return self.c.poll()
+
+    def held(self):
+        return set()                     # the broker forwards the kernel's repeats
+
+    def close(self):
+        try:
+            self.c.close()
+        except Exception:
+            pass
+
+
+def run(screens, keys, shift, client=None):
     import rain
     app, active = None, None
     step = minute = 0
@@ -517,6 +543,7 @@ def run(screens, keys, shift):
                 setup(*active, reload=False)
                 if app is None:
                     app = App(*active)
+                    app.multi = client
                     app.draw()                   # starts loading behind the intro
                     if screens.big:
                         show(app, screens, screens.panel)
@@ -573,6 +600,23 @@ def run(screens, keys, shift):
             plain = set(cs.keymap())                 # the four keys chosen in Display > Arrow keys
             keys.no_repeat = (arrows | plain) if (not typing or raw) else set(arrows)
             evs = list(keys.poll(0 if app.dirty else max(.005, min(.02, step - now)) if falls else .02))
+            if getattr(keys, "dead", False):     # the broker went away: take the keyboard back
+                try:
+                    keys.close()
+                except Exception:
+                    pass
+                for _ in range(20):
+                    try:
+                        keys, shift = get_keys()
+                        break
+                    except Exception:
+                        time.sleep(.05)
+                app.multi = client = None
+                app.dirty = True
+                app.say("Multi-app stopped; keyboard is local again")
+            if client is not None and bool(client.focused) != getattr(app, "_multi_focus", None):
+                app._multi_focus = bool(client.focused)
+                app.dirty = True
             mono = time.monotonic()
             held = set() if raw else getattr(keys, "held", lambda: set)().intersection(
                 arrows if typing else (arrows | plain))
@@ -621,11 +665,22 @@ def main():
         raise SystemExit(0)
     for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(s, stop)
-    keys, shift = get_keys()
+    keys, shift = None, None
+    client = None
+    try:
+        import czmulti
+        client = czmulti.connect("Cyberspace")
+    except Exception:
+        client = None
+    if client is not None:
+        print("czmulti: connected", flush=True)
+        keys, shift = MultiKeys(client), client.shift
+    else:
+        keys, shift = get_keys()
     screens = None
     try:
         screens = Screens(display.panel())
-        run(screens, keys, shift)
+        run(screens, keys, shift, client)
     finally:
         keys.close()
         if screens:

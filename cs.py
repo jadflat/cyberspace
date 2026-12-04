@@ -1398,6 +1398,7 @@ class App:
         self.todo, self.done = queue.Queue(), queue.Queue()
         self.stack, self.views, self.view, self.dirty, self.toast = [], None, 0, True, ("", 0)
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
+        self.multi = None                    # the czmulti client when two-app mode is on
         self.ask = 0                          # a second Esc before this time quits
         self.names, self.solid = {}, []      # solid: boxes the rain stays out of
         self.ops, self.body_off = set(), (0, 0)   # what the last draw touched (see FastDraw)
@@ -1677,13 +1678,16 @@ class App:
             sig.clear()                               # the fill wiped the bars
         p.draw(d)
         k = look()
-        head = (k, bool(self.stack), p.title if self.stack else None, self.view, self.unread)
+        m = getattr(self, "multi", None)
+        mf = bool(m and m.focused)
+        head = (k, bool(self.stack), p.title if self.stack else None, self.view, self.unread,
+                bool(m), mf)
         if sig.get("head") != head:
             n0 = len(d.ops)
             d.rectangle((0, 0, W, TOP - 1), fill=BG)
-            ver = "v" + VERSION
+            ver = (("◉ " if mf else "○ ") + "v" + VERSION) if m else ("v" + VERSION)
             vw = d.textlength(ver, font=UF)
-            d.text((W - 5 - vw, 2), ver, font=UF, fill=DIM)
+            d.text((W - 5 - vw, 2), ver, font=UF, fill=CODE if mf else DIM)
             if self.stack:
                 n = max(1, int((W - 15 - vw) / UFB.getlength("M")))
                 d.text((5, 1), clean(p.title)[:n], font=UFB, fill=FG)
