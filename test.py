@@ -293,10 +293,17 @@ a.key("f2"); assert C.PREF["size"] == zs[i + 1], C.PREF
 a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
 a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
 a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
-# 1-5 are the five views without Fn, and close the side panel
-a.view = 3
-a.key("1"); assert a.view == 0, a.view
-a.key("2"); assert a.view == 1, a.view
+# 1-4 set four text sizes on this screen; 5 toggles the HDMI side panel
+C.set_size("Normal", SKEY)
+a.key("1"); assert C.PREF[SKEY] == "Small", C.PREF
+a.key("4"); assert C.PREF[SKEY] == "Huge", C.PREF
+a.key("2"); assert C.PREF[SKEY] == "Normal", C.PREF
+before = C.side_on()
+a.key("5")
+if HD:
+    assert C.side_on() != before, C.side_on()
+else:
+    assert C.side_on() == before, C.side_on()
 C.set_side(True); a.buf.clear(); a.restyle()
 a.view = 0
 assert C.SYM["kp7"] == "-" and C.SYM["kp8"] == "+"
@@ -542,13 +549,11 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
-# 1-5 are always the five views; 6-8 are the side menu's 6th-8th entries
+# 6-8 are the side menu's 6th-8th entries
 C.set_menu(["feed", "topics", "notices", "saved", "more", "notes", "mail", "chat"])
 row = lambda it: ("x", "", "", "")
 views = [f4] + [C.List(a, v, "/x", row, lambda it: None) for v in C.VIEWS[1:]]
 a.views, a.stack, a.view = views, [], 3
-a.key("1"); assert a.view == 0, a.view
-a.key("5"); assert a.view == 4, a.view
 a.key("6")
 assert isinstance(a.page(), M.List) and "Notes" in a.page().title, type(a.page())
 a.pop()

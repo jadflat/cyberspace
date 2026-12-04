@@ -29,13 +29,13 @@
 - **The HDMI side menu is yours:** eight entries out of the box (the five
   views plus Search, New entry and Help) and up to eight chosen from all of
   them, in any order (Display → Side menu; arrows move, Left/Right reorder,
-  Enter removes, A adds, R resets; the list ends with **+ Add an app**). `1`–`5`
-  always open the five views and **close the side panel** so the view gets the
-  full width (S brings it back); the 6th–8th entries are the `6`–`8` keys. A
-  **Side panel** entry can be added to the menu too. The bottom legend now
-  reads `1-5 views  -/+ zoom  S side  ? Help` on HDMI (the panel keeps only
-  `-/+ zoom  ? Help` so its hint stays readable), and Fn+1..4 still changes the
-  text size.
+  Enter removes, A adds, R resets; the list ends with **+ Add an app**).
+  `1`–`4` set four text sizes on the current screen, `5` hides/shows the HDMI
+  side panel, and the 6th–8th dock entries are the `6`–`8` keys. A **Side
+  panel** entry can be added to the menu too. The bottom legend is a set of
+  keycaps: `[1-4] zoom  [5] panel  [?] Help`; the panel keeps `1-4 zoom` and
+  `? Help` so its hint stays readable. Fn+1..4 still changes text size, and
+  views are on Tab/Shift+Tab.
 - **The footer shows the short keys everywhere:** `-/+ zoom` (the printed −/+
   keys), `S side` on HDMI and
   `? Help` sit on the right of the hint line on both screens, and the list,
