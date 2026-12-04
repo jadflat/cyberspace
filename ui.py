@@ -1,7 +1,7 @@
 """The two screens of Cyberspace: the 320x170 panel always, and 1280x720 on HDMI when one is connected.
 The pages (cs.py, more.py) are the same; this file gives each screen its sizes, draws what is around
 them and runs the main loop."""
-import os, random, signal, sys, time, types
+import os, random, select, signal, sys, time, types
 from collections import OrderedDict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
@@ -600,6 +600,17 @@ class MultiKeys:
             return []
         return self.c.poll()
 
+    def wait(self, timeout):
+        """Block until the broker's line reaches our socket, or timeout seconds pass.
+        poll(0) after a wait returns the keys; this keeps the loop idle-free awake
+        instead of paying a blind sleep before it notices a routed key."""
+        if timeout <= 0 or self.dead or self.c.error:
+            return False
+        try:
+            return bool(select.select([self.c.sock], [], [], timeout)[0])
+        except (OSError, ValueError):        # the socket is gone: poll reports it dead
+            return False
+
     def held(self):
         return set()                     # the broker forwards the kernel's repeats
 
@@ -687,7 +698,12 @@ def run(screens, keys, shift, client=None):
             raw = bool(page and getattr(page, "rawkeys", False))
             plain = set(cs.keymap())                 # the four keys chosen in Display > Arrow keys
             keys.no_repeat = (arrows | plain) if (not typing or raw) else set(arrows)
-            evs = list(keys.poll(0 if app.dirty else max(.005, min(.02, step - now)) if falls else .02))
+            idle = 0 if app.dirty else max(.005, min(.02, step - now)) if falls else .02
+            if hasattr(keys, "wait"):       # two-app mode: the broker's keys wake us, no blind sleep
+                keys.wait(idle)
+                evs = list(keys.poll(0))
+            else:
+                evs = list(keys.poll(idle))  # the local keyboard blocks inside poll, exactly as before
             if getattr(keys, "dead", False):     # the broker went away: take the keyboard back
                 try:
                     keys.close()
@@ -753,7 +769,10 @@ def run(screens, keys, shift, client=None):
             app.resize(*active)
             rest = .02 - (time.monotonic() - t0)     # never spin on non-key input events
             if rest > 0:
-                time.sleep(rest)
+                if hasattr(keys, "wait"):
+                    keys.wait(rest)                  # same cap, but a routed key ends it early
+                else:
+                    time.sleep(rest)
     finally:
         if app:
             app.remember()                       # the five views reopen where they were
