@@ -28,6 +28,24 @@
   present is the next change.
 - Do not restart the launcher/mirror under another session's app.
 
+## Two-app mode (new)
+
+- Cyberspace now speaks to the czmulti broker (`czmultid.py`, vendored):
+  keys and Shift arrive from the broker, the header shows a filled dot when
+  this app has the controls, a hollow one when the other app does, and a dead
+  broker falls back to the local keyboard. Broker is running on the board now,
+  focused on Cyberspace.
+- Still to do for the feature: the Apps page (launch a guest on panel/HDMI),
+  screen yield/re-take, mirror takeover, and ZeroJ's adoption of the client.
+  A guest without client support gets no keys while the broker runs.
+
+## Panel async (new)
+
+- `display.PanelJobs` + `CZ_PANEL_ASYNC=1`: each damage box is copied into one
+  of two snapshot buffers and dirtied on a worker, so the 22 ms full-body panel
+  transfer no longer blocks the loop. Off by default until measured on the
+  board. Test: `python perf/present/test_paneljobs.py` (ALL PASS).
+
 ## Tree state
 
 - 0.7.4 features are in: KMS panel (`display.PanelDrm`), hold-to-repeat,
