@@ -52,10 +52,11 @@ for d in NUMBER:
 # 2. ringback: one 440+480 burst, then the wait
 add(1.6, tone(440, 480))
 hush(T_PICKUP - T_RING - 1.6)
-# 3. pickup click, then the V.8 answer tone: 2100 Hz, 180-degree phase flip every 450 ms
+# 3. pickup click, then a short answer tone, then data noise up to the scramble
 add(.02, lambda t: math.exp(-t * 250) * (rnd.uniform(-1, 1)))
-add(T_SCRAMBLE - T_PICKUP - .02,
-    lambda t: math.sin(2 * math.pi * 2100 * t + math.pi * int(t / .45)))
+add(1.2, lambda t: math.sin(2 * math.pi * 2100 * t + math.pi * int(t / .45)))
+hush(.15)
+noise(T_SCRAMBLE - T_PICKUP - .02 - 1.2 - .15)
 # 4. the scrambled handshake: chirps, band pings, bursts of data-shaped noise
 s = T_SCRAMBLE
 for f0, f1 in ((1200, 2250), (2250, 1200), (1200, 1800), (1800, 1200)):
