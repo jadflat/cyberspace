@@ -8,13 +8,25 @@
 
 ## Board
 
-- **Do not touch the board until the user says so.** Testing is paused at the
-  user's request; the 303 synth session also uses it.
-- Last install is the **0.7.4 batch before the `/` filter** (cache, viewer,
-  unread, threads, help, KMS panel, fixed wrapper). The `/` filter and the
-  latest PC-side fixes are not on it.
-- The board's app was left open for testing; do not restart the launcher/mirror
-  or kill another session's app. Do not leave a test app running.
+- The current tree is deployed and running on the board (`v0.7.4`, panel + HDMI);
+  the wrapper at `/usr/local/bin/cz-cyberspace` is synced. Restore was confirmed:
+  launcher stopped (`T`) while the app runs, mirror starts on exit.
+- **Device re-baseline 2026-12-04 (both real screens, key frames, ms):**
+
+| page | mean | min | max |
+|---|---:|---:|---:|
+| feed move | 56.2 | 40.9 | 66.0 |
+| feed page | 45.4 | 8.8 | 90.9 |
+| entry scroll | 9.0 | 7.8 | 11.3 |
+| compose type | 12.2 | 9.1 | 14.5 |
+
+  Feed-move phase split: HDMI show 5.1, panel draw 10.9, **panel present 22.8**,
+  damage <0.2. The panel damage box for a one-row move is the whole body
+  `(0,22,321,166)` because 320x170 shows only three list rows, so every move
+  scrolls them all. HDMI's box is ~964x207 (5 ms). The panel's synchronous KMS
+  `dirtyfb` is the single biggest cost on the worst path — async/double-buffered
+  present is the next change.
+- Do not restart the launcher/mirror under another session's app.
 
 ## Tree state
 

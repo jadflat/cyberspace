@@ -7,15 +7,14 @@
 
 ## State right now
 
-- `0.7.4` is the working tree only: **not committed, not tagged, no `.deb`
-  built yet**. PC tests are green (`ok panel 115`, `ok hd 116`, the module
-  tests, `native/test_czfast.py` 15/15, `perf/runloop/test_run.py` PASS). The
-  release pass needs the board: rebuild and install-test the `.deb`, then tag
-  `v0.7.4`, publish the asset and submit to the store.
-- The board's last install is the **0.7.4 batch before the `/` filter**: cache,
-  viewer, unread, threads, help, the KMS panel and the fixed wrapper are on it;
-  the `/` filter and the latest PC-side fixes are not. **Do not deploy or
-  restart while the user has the board** — testing is paused on request.
+- `0.7.4` is committed and pushed, deployed and running on the board. It is
+  **not tagged and has no `.deb` yet** — the release pass still needs the board
+  for the package install test and the tag/publish/store steps.
+- Device re-baseline (both screens, key-frame ms): feed move **56.2** (min 40.9),
+  feed page **45.4**, entry scroll **9.0**, compose **12.2**. On the feed move,
+  the panel's synchronous present is **22.8 ms** of it (the panel's damage box is
+  the whole body because only three list rows fit); HDMI is 5.1. Async panel
+  present is the next performance change. See `STATUS.md` for the table.
 - The device was used by the **303 synth session** between tests; coordinate
   before taking it back. Outside a test, do not restart the launcher/mirror or
   kill another session's app.
@@ -44,9 +43,12 @@
   strings are cached; rain/mask work is skipped during a key burst and a full
   rain-corrected frame is rebuilt 200 ms after it ends; body mask writes are
   clipped. Remaining above-budget path: large HDMI scrolls (full-body draw/send).
-- Measured on the device with the native compositor: panel list/entry/compose
-  keys ~22/12/9 ms; HDMI ~112/58/19 ms (list scroll/entry/compose). Typing is
-  ~19-22 ms; the rest is text drawing, not the rain.
+- Device re-baseline (2026-12-04, both screens): feed move 56.2 ms mean, feed
+  page 45.4, entry 9.0, compose 12.2. The feed move is dominated by the panel's
+  synchronous present (22.8 ms); the panel redraws its whole body on a move
+  because only three rows fit. `STATUS.md` has the table and phase split.
+- `libczfast.so` is deployed next to `display.py`; without it `display.py` uses
+  the pure-PIL path.
 - `libczfast.so` is deployed next to `display.py`; without it `display.py` uses
   the pure-PIL path.
 - The old `cyberspace.v04` deployment and the separate `cz-website` web app are
