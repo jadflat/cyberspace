@@ -24,9 +24,8 @@ def shortcut_rows():
     """(key, what it does, is a heading) for every shortcut the app has."""
     rows = [("Reading", "", True),
             ("Arrows", "move, scroll  " + arrow_keys(), False),
-            ("1-4", "text size (this screen)", False),
-            ("5", "side panel (HDMI)", False),
-            ("6-8", "side menu extras", False),
+            ("4-7", "panel text size", False),
+            ("8", "side panel (HDMI)", False),
             ("Ctrl+Tab", "switch apps (two-app)", False),
             ("Tab", "next view, Shift+Tab back", False),
             ("Enter", "open", False),

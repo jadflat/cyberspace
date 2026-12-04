@@ -9,8 +9,10 @@
 - **Holding a direction repeats the move:** after 0.32 s, one step every 75 ms.
   This covers the arrow keys and, outside typing, the printed `F` `X` `Z` `C`
   arrows; their kernel auto-repeat is filtered so it cannot double-step.
-- **`1`–`5` jump to a view** at the top level; typing fields still receive the
-  digits. `Tab` still walks the views.
+- **The five keys under the display (4–8)** carry the main shortcuts, as
+  M5Stack recommends: `4`–`7` set the panel text size (Small, Normal, Large,
+  Huge) and `8` hides/shows the HDMI side panel. Their labels sit under the
+  keys on the panel. `Tab` still walks the views.
 - **The printed arrow keys work without Fn** (`F` `X` `Z` `C` = up, down, left,
   right) except while typing, where they still type `f x z c`. The Saved list's
   remove moves from `X` (now down) to `Del`.
@@ -30,10 +32,10 @@
   views plus Search, New entry and Help) and up to eight chosen from all of
   them, in any order (Display → Side Menu; arrows move, Left/Right reorder,
   Enter removes, A adds, R resets; the list ends with **+ Add an app**).
-  `1`–`4` set four panel text sizes, `5` hides/shows the HDMI
+  `4`–`7` set four panel text sizes, `8` hides/shows the HDMI
   side panel, and the 6th–8th dock entries are the `6`–`8` keys. A **Side
   panel** entry can be added to the menu too. The bottom legend is a set of
-  keycaps: `[1-4] zoom  [5] panel  [?] Help`; hiding it gives the view the full window width; the panel keeps `1-4 zoom` and
+  keycaps: `[4-7] zoom  [8] panel  [?] Help`; hiding it gives the view the full window width; the panel keeps `4-7` and
   `? Help` so its hint stays readable. Fn+1..4 still changes text size, and
   views are on Tab/Shift+Tab.
 - **The footer shows the short keys everywhere:** `-/+ zoom` (the printed −/+
