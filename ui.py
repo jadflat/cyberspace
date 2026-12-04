@@ -47,7 +47,7 @@ def setup(w=W, h=H, reload=True):
         cs.H, cs.TOP, cs.BOT = h - S(HEAD + FOOT), 0, h - S(HEAD + FOOT)
         cs.SIZES, cs.mono, cs.PICW = {k: S(v) for k, v in SIZES.items()}, mono, S(720)
     else:
-        cs.W, cs.H, cs.TOP, cs.BOT = w, h, 17, h - 40   # hint line + the 4-8 labels
+        cs.W, cs.H, cs.TOP, cs.BOT = w, h, 17, h - 15
         cs.SIZES, cs.mono, cs.PICW = PANEL
     cs.EDGE = S(24) if BIG else 10
     if reload:
@@ -182,7 +182,7 @@ class App(cs.App):
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
         segs = () if (t or getattr(p, "typing", False)) else (
-            ("4-7", "zoom"), ("8", "panel"), ("?", "Help"))
+            ("1-2", "Panel"), ("3-4", "HDMI"), ("5", "Side"), ("?", "Help"))
         self._foot_x = w - S(MX)
         for key, lab in reversed(segs):
             cw = UF.getlength(key) + S(20)

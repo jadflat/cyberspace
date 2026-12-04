@@ -151,7 +151,7 @@ def set_size(name, key=None):
     COLS = int((W - EDGE) / F.getlength("M"))
     if H < 300:                          # the panel's bars: hint line + the 4-8 labels
         TOP = max(17, LH + 3)
-        BOT = H - max(36, LH + 24)
+        BOT = H - max(15, LH + 2)
 
 
 def look():
@@ -1713,17 +1713,9 @@ class App:
             n0 = len(d.ops)
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
-            n = max(8, int((W - 70) / UF.getlength("M")))
+            n = max(8, int((W - 60) / UF.getlength("M")))
             d.text((5, BOT + 1), (t or tip)[:n], font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
-            # The five keys under the display (4-8): label each one where it sits.
-            labf = mono(False, 9)
-            for lab, x in zip(("Small", "Normal", "Large", "Huge", "Panel"),
-                              (49, 105, 161, 217, 273)):
-                tw = d.textlength(lab, font=labf)
-                d.text((x - tw / 2, H - 14), lab, font=labf,
-                       fill=CODE if lab == PREF["size"] else DIM)
-                d.line((x, H - 4, x, H - 2), fill=LINE)
             sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
             sig["count"] = None                       # the foot fill covered the counter
         else:
@@ -1767,15 +1759,18 @@ class App:
             p.jump(k)
             return True
         if not self.stack and len(k) == 1 and k.isdigit():
-            i = int(k) - 1                       # keys 4-8 sit under the display
-            if 3 <= i <= 6:                      # 4-7: the four panel text sizes
-                level = ("Small", "Normal", "Large", "Huge")[i - 3]
-                set_size(level, "size")
+            i = int(k) - 1
+            if i < 2 or i < 4:                   # 1-2 panel size, 3-4 HDMI size
+                key = "size" if i < 2 else "size_hdmi"
+                z = list(SIZES)
+                cur = PREF[key] if PREF.get(key) in z else "Normal"
+                n = max(0, min(len(z) - 1, z.index(cur) + (-1 if i in (0, 2) else 1)))
+                set_size(z[n], key)
                 save_ui()
                 self.restyle()
-                self.say("Panel text size: " + level)
+                self.say(("Panel" if i < 2 else "HDMI") + " text size: " + z[n])
                 return True
-            if i == 7:                           # 8: the HDMI side panel
+            if i == 4:                           # 5: the HDMI side panel
                 if W >= 640 and hasattr(self, "toggle_side"):
                     self.toggle_side()
                 elif W >= 640:

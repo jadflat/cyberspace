@@ -73,10 +73,10 @@
   receive the letters. `Display > Arrow Keys` remaps the four directions
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
-- **The number keys** set the panel text size (`1`–`4`: Small, Normal, Large, Huge;
-  HDMI keeps Fn+3/4), `8` hides/shows the HDMI side panel; the labels for the
-  five keys sit under the display. Views are on Tab/Shift+Tab. Fn+1..4 still
-  changes text size. The footer shows a keycap legend: `[4-7] zoom`, `[8] panel`,
+- **`1`–`2` step the panel text size, `3`–`4` the HDMI one, and `5` hides/shows
+  the HDMI side panel** (full width when hidden). They accept 1–5 or F1–F5, so
+  a held/locked Fn layer still does the right thing. Views are on Tab/Shift+Tab.
+  The footer shows a keycap legend: `[1-2] Panel`, `[3-4] HDMI`, `[5] Side`,
   `[?] Help`. The side
   menu is configurable (`Display → Side Menu`): eight entries by default (the
   five views plus Search, New entry, Help), up to eight from the views and More
@@ -183,7 +183,7 @@
 - **The live Entry renderer is `tiles.entry_draw`, not `cs.Entry.draw`:** `tiles.py`
   monkey-patches the class at import; the whole-line `_page`/`_view` logic must stay
   in both copies or the footer will cut a line again.
-- **`4`–`8` are the on-screen keys**: 4–7 panel text size, 8 side panel.
+- **`1`–`2` panel size, `3`–`4` HDMI size, `5` side panel.**
 - **Page turns are strip sends:** the output buffer rows shift in C
   (`cz_shift_buf`), the body image shifts by rotating Pillow's row pointers
   (`cz_rotate4`, no pixel copy), and only the repainted rows are sent; `test.py`

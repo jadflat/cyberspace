@@ -288,24 +288,19 @@ go("kp8"); assert C.PREF[SKEY] == zs[i + 1], C.PREF
 go("kp7"); assert C.PREF[SKEY] == "Normal", C.PREF
 go("equal"); assert C.PREF[SKEY] == zs[i + 1]
 go("minus"); assert C.PREF[SKEY] == "Normal"
-# Fn+1/2 change the panel, Fn+3/4 the HDMI while a page is open (at the top level
-# the number row is the 1-4 panel zoom, even when it arrives as f1-f4)
-a.push(C.List(a, "Size", "/x", lambda it: ("x", "", "", ""), lambda it: None))
-a.key("f2"); assert C.PREF["size"] == zs[i + 1], C.PREF
-a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
-a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
-a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
-a.pop()
-a.key("f4"); assert C.PREF["size"] == "Small", C.PREF     # f4 at top level = digit 4
-a.key("f5"); assert C.PREF["size"] == "Normal", C.PREF
-# 4-7 set four panel text sizes (the keys under the display); 8 is the side panel
+# 1-2 step the panel size, 3-4 the HDMI size, 5 is the side panel; the same
+# codes arriving as f1-f5 at the top level do the same (Fn may be locked)
 C.set_size("Normal", "size"); C.set_size("Normal", "size_hdmi")
-a.key("4"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Small", "Normal"), C.PREF
-a.key("7"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Huge", "Normal"), C.PREF
-a.key("5"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Normal", "Normal"), C.PREF
+a.key("2"); assert C.PREF["size"] == zs[i + 1], C.PREF
 a.key("1"); assert C.PREF["size"] == "Normal", C.PREF
+a.key("4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
+a.key("3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
+a.key("f2"); assert C.PREF["size"] == zs[i + 1], C.PREF
+a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
+a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
+a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
 before = C.side_on()
-a.key("8")
+a.key("5")
 if HD:
     assert C.side_on() != before, C.side_on()
 else:
