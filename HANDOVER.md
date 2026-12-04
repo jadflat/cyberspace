@@ -345,6 +345,18 @@
 | `test.py` | off-screen PC/device test and screenshots |
 | `cz-cyberspace` | launcher; pauses the M5 launcher (`pgrep -f`), restores the panel CRTC after a crash, restarts the HDMI mirror on exit |
 
+## Two-app mode
+
+- Run the broker as the user (DBUS/XDG set): `python3 -B czmultid.py`.
+  Cyberspace detects its socket at start and takes keys from it; with no
+  broker it grabs the keyboard exactly as before.
+- `Ctrl+Tab` moves the controls between apps. The header's version shows
+  `◉ v0.7.4` when Cyberspace has them, `○ v0.7.4` when the other app does.
+- A guest app must use the same client (`czmulti.py`) or it gets no keys while
+  the broker runs. The Apps page, screen yield and mirror takeover are next.
+- The panel's present worker is behind `CZ_PANEL_ASYNC=1`; it copies each box to
+  a snapshot and dirties it off-thread. Test `perf/present/test_paneljobs.py`.
+
 ## Running and restarting
 
 Start on the device:
