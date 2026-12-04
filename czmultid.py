@@ -190,6 +190,10 @@ class Broker:
         if not c:
             return
         log("drop", c["app"], "pid", c["pid"], why)
+        if self._game_client == fd:
+            self._game_client = None
+            if not self._keys_on:
+                self._keys(fd, True)             # its game died with the keys handed off
         if not self._keys_on and self._keys_client == fd and c["pid"]:
             self._keys_client, self._keys_on = None, True
             if self.keys is not None:
@@ -219,6 +223,7 @@ class Broker:
             self.focus = next((x for x in self.order if x in self.clients), None)
             if self.focus is not None:
                 self._send(self.focus, {"t": "focus", "on": True})
+                self._follow_focus()
         if not self.clients and not self.guests:
             self._launcher(False)               # nobody left: the launcher takes the panel back
             try:
@@ -357,12 +362,24 @@ class Broker:
         who = (self.clients.get(fd) or {}).get("app", "?")
         log("keys", "to" if not on else "from", who)
         self._keys_client = None if on else fd
+        self._game_client = self._keys_client     # whose game holds the keys, across focus moves
         if self.keys is None:
             return
         try:
             (self.keys.grab if on else self.keys.ungrab)()
         except (OSError, AttributeError):
             pass
+
+    def _follow_focus(self):
+        """The keyboard follows focus: when a game's app loses the controls the broker
+        takes the keyboard for the new app; when the game's app is focused again the
+        keys go back to it (its game is still running)."""
+        if self._game_client is None:
+            return
+        if self.focus != self._game_client and not self._keys_on:
+            self._keys(self.focus, True)
+        elif self.focus == self._game_client and self._keys_on:
+            self._keys(self._game_client, False)
 
     def _set_focus(self, fd):
         if fd not in self.clients:
@@ -374,6 +391,7 @@ class Broker:
             self._send(self.focus, {"t": "focus", "on": False})
         self.focus = fd
         self._send(fd, {"t": "focus", "on": True})
+        self._follow_focus()
         self._push()
         log("focus", self.clients[fd]["app"])
 
@@ -448,6 +466,7 @@ class Broker:
             self._send(self.focus, {"t": "focus", "on": False})
         self.focus = nxt
         self._send(nxt, {"t": "focus", "on": True})
+        self._follow_focus()
         self._push()
         log("focus ->", self.clients[nxt]["app"], "via hotkey")
 
