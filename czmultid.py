@@ -75,6 +75,10 @@ class Keys:
         self._on_up = None
 
     @property
+    def fd(self):
+        return getattr(self.k.dev, "fd", None)
+
+    @property
     def on_up(self):
         return self._on_up
 
@@ -120,9 +124,15 @@ class Broker:
                 keys.on_up = self._release   # cz.Keys reports releases -> value 0
             except AttributeError:
                 pass
+        self.kfd = getattr(keys, "fd", None) if keys is not None else None
         self.sel = selectors.DefaultSelector()
         self.srv = self._listen()
         self.sel.register(self.srv, selectors.EVENT_READ)
+        if self.kfd is not None:
+            try:
+                self.sel.register(self.kfd, selectors.EVENT_READ)
+            except (KeyError, ValueError, OSError):
+                self.kfd = None
 
     # ---- setup
     def _listen(self):
