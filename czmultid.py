@@ -362,6 +362,7 @@ class Broker:
         swaps = (swap_tap, "backspace") if swap_tap == "delete" else (swap_tap,)
         # the Cardputer Zero's printed del emits backspace, so it swaps too
         swap_combo = swap_mod in held
+        route = self._keys_on               # during a game the guest owns the keys; ours are the hotkeys
         for k in events:
             if k in swaps and swap_combo:
                 if not self._swaptab:
@@ -377,7 +378,7 @@ class Broker:
                     self._tab = True
                     continue                    # Alt+Tab is ours
                 self._tab = False
-            if self.focus is not None:
+            if route and self.focus is not None:
                 val = 2 if k in self._down else 1
                 self._down.add(k)
                 self._send(self.focus, {"t": "key", "name": k, "value": val,
@@ -392,7 +393,7 @@ class Broker:
     def _release(self, k):
         """A key went up: forward value 0 so apps that track held keys can release them."""
         self._down.discard(k)
-        if self.focus is None:
+        if not self._keys_on or self.focus is None:
             return
         try:
             held = set(self.keys.held()) if self.keys else set()
@@ -522,7 +523,7 @@ class Broker:
         while not self._stop:
             timeout = .05
             try:
-                events = self.keys.poll(timeout) if self.keys and self._keys_on else []
+                events = self.keys.poll(timeout) if self.keys else []
             except OSError:
                 events = []
             if events:
@@ -537,8 +538,6 @@ class Broker:
                 if sk.fileobj is self.srv:
                     self._accept()
                 elif sk.fileobj == self.kfd:
-                    if not self._keys_on:
-                        continue           # the keyboard belongs to a guest now; do not race it
                     try:                    # keys that landed between poll() and select()
                         evs = self.keys.poll(0) if self.keys else []
                     except OSError:
