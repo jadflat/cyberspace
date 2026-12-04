@@ -6,6 +6,8 @@
 
 ## Now
 
+**Board state (2026-12-05 ~00:1x, user relayed):** the user stopped this session's cyberspace (it needed a second SIGTERM — known quirk, it can sit in a syscall and ignore the first; a wrapper-side TERM→wait→KILL escalation would fix the stop path). The other session's ZeroJ batch aborted and left an orphaned ZeroJ that kept the M5 launcher STOPPED; the user resumed the launcher (`kill -CONT`) and re-ran the panel restore. The broker's state is unknown; the deployed code is current with this branch. The ZeroJ session should adopt the `cz-arduboy` wrapper pattern: under `CZ_MULTI=1` skip the launcher/mirror pause — the broker owns both, and a hard kill then can't leave the launcher stopped.
+
 Keyboard wedge root-caused (2026-12-04 ~23:40) — **two stacked bugs**, both fixed:
 
 1. **The dead-keys-in-game symptom was a userspace bug:** the broker's `Keys` wrapper class had no `grab`/`ungrab` methods, so the handoff ungrab raised AttributeError (swallowed) and the broker never released its EVIOCGRAB — the game's grab failed EBUSY unchecked (strace-proven). Fixed in czmultid.py (wrapper now delegates grab/ungrab) plus retroplay.c now checks and retries the grab loudly (redeployed). The user confirmed game keys work.
