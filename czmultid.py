@@ -134,6 +134,7 @@ class Broker:
         if keys is not None:
             try:
                 keys.on_up = self._release   # cz.Keys reports releases -> value 0
+                keys.ungrab()                # no clients yet: the launcher owns the keys
             except AttributeError:
                 pass
         self.kfd = getattr(keys, "fd", None) if keys is not None else None
