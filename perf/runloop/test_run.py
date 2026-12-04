@@ -112,6 +112,9 @@ class FakeKeys:
         self.fed, self.timeouts = [], []
         self.stopped = False
 
+    def held(self):
+        return set()                           # no physical keys in the script
+
     def poll(self, timeout=0):
         self.timeouts.append(timeout)
         if self.i >= len(self.script):

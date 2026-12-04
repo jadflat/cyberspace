@@ -7,10 +7,15 @@
 
 ## State right now
 
-- Deployed at `/home/pi/czapps/cyberspace` (0.7.3 on the board; **0.7.4 is tagged
-  locally/pushed but its `.deb` still has to be rebuilt and install-tested**). **Cyberspace is running on
-  both screens now** with the real feed; the launcher is paused and the app owns
-  HDMI. `Esc` twice returns the home + mirror.
+- `0.7.4` is the working tree only: **not committed, not tagged, no `.deb`
+  built yet**. PC tests are green (`ok panel 115`, `ok hd 116`, the module
+  tests, `native/test_czfast.py` 15/15, `perf/runloop/test_run.py` PASS). The
+  release pass needs the board: rebuild and install-test the `.deb`, then tag
+  `v0.7.4`, publish the asset and submit to the store.
+- The board's last install is the **0.7.4 batch before the `/` filter**: cache,
+  viewer, unread, threads, help, the KMS panel and the fixed wrapper are on it;
+  the `/` filter and the latest PC-side fixes are not. **Do not deploy or
+  restart while the user has the board** — testing is paused on request.
 - The device was used by the **303 synth session** between tests; coordinate
   before taking it back. Outside a test, do not restart the launcher/mirror or
   kill another session's app.
@@ -28,10 +33,10 @@
   Large+, Huge. Panel and HDMI are independent (`size` / `size_hdmi`). Every
   label (header, side menu, hints, version) follows its screen's chosen size;
   the panel's bars grow with it, so Huge does not clip.
-- Tests: PC `ok hd 114` and `ok panel 114` with the current tree; the latest
-  device deploy/run also passed `ok hd 114`. The deployed Fn handler passed a
-  device check (`ok fn panel/hdmi`). Device tests are paused while the 303
-  session owns the Pi.
+- Tests: PC `ok hd 116` and `ok panel 115` on this tree; the module tests
+  (`find`, `threads`, `unread`, `cache`, the UI integration script) and
+  `native/test_czfast.py` (15/15) pass. The device last passed `ok hd` on the
+  pre-filter build; device tests are paused at the user's request.
 - Live check: the panel and HDMI scanout were captured showing `v0.7.2` and the
   live feed. The M5 launcher stays paused (`T`) while the app runs and is
   mirrored to HDMI again after the app exits.
@@ -48,6 +53,58 @@
   gone; only `/home/pi/czapps/cyberspace` remains, with one launcher entry.
 - Old device app backed up to `..\backup\cyberspace-device-v05-20261203.tgz`
   (also on the Pi at `/tmp/cyberspace-device-v05-20261203-191058.tgz`).
+
+## What changed in 0.7.4
+
+- **The panel is KMS, not fbdev:** `display.PanelDrm` takes `card1`, keeps the
+  launcher's CRTC in `~/.cache/cyberspace/panel.json`, renders into a dumb
+  buffer and sends each damage box with `DRM_IOCTL_MODE_DIRTYFB` (0.5 ms for two
+  rows, ~25 ms for the body), instead of the kernel's 50 ms fbdev batch. It only
+  takes a 320x170 connector, falls back to fbdev, restores the CRTC on exit, and
+  the wrapper restores it after a crash. The `cz-cyberspace` wrapper now finds
+  the launcher with `pgrep -f` (its name is longer than `pidof` matches) and
+  exports the session bus before `systemctl --user`.
+- **Held directions repeat in the app:** after 0.32 s, one step every 75 ms for
+  the arrows and, outside typing, the printed `F` `X` `Z` `C`; the kernel's
+  auto-repeat is filtered for those keys so it cannot double-step.
+- **Printed arrow keys** (`F` `X` `Z` `C`) work without Fn; typing pages still
+  receive the letters. `Display > Arrow keys` remaps the four directions
+  (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
+  `X` (now down) to `Del`.
+- **`1`–`5` select a view** at the top level; Tab still walks them.
+- **`S` hides the HDMI side panel** (also Display → Side panel), remembered; the
+  text column widens and is capped at 1040 px so lines do not get too long.
+- **Whole-line scrolling:** Entry, Text and Chat use a whole number of `LH`
+  lines, snap to a row start, keep the last row whole (`more.fit_lines`), and
+  Home/End jump to the top/bottom.
+- **`?` Help page** (`help.py`, also Display → Help): every shortcut and the
+  current arrow map, whole-line scrolling; both footers show `? Help`, and the
+  counter moved left to make room.
+- **`/` filters the current list** (`find.py`, `more.FilterPage`): plain
+  casefolded tokens in any order, Enter opens, Esc clears then closes and
+  restores the original list and cursor.
+- **Unread dots:** `unread.py` keeps `~/.config/cyberspace/reads.json`; the first
+  feed load seeds it, new posts get `• `, and opening an entry (feed, saved or a
+  reply) marks it and drops the cached row strings so the dot goes at once.
+- **Threaded replies:** `threads.py` indents only the author header by two
+  columns per level (capped at 6); the body keeps the full width and the
+  `> @parent` marker stays.
+- **Picture viewer:** `I` loads up to four pictures; press `I` again (or Enter →
+  Pictures) to open `viewer.py` with left/right, fit/actual and 2x–4x zoom.
+- **Offline cache:** `cache.py` caches GET answers for 10 minutes under
+  `~/.config/cyberspace/cache`, retries network errors, and falls back to the
+  stale answer with an "Offline: showing cached" toast. `/auth` is never cached.
+- **Drafts:** Compose saves one draft per title in
+  `~/.cache/cyberspace/drafts.json` and restores it next time; send or discard
+  clears it. The five views remember selection/scroll and the last view opens on
+  the next launch (`App.remember`).
+- **Display gains Line spacing** (tight/normal/loose), the **High contrast**
+  theme, and long usernames wrap in the HDMI side panel.
+- **Page turns send only the exposed rows:** `cz_shift_buf` shifts the output
+  rows and `cz_rotate4` rotates Pillow's row pointers, so a page step sends two
+  rows; test.py checks it equals a full render, both directions. The panel caches
+  its header/footer/counter parts.
+- Version `0.7.4`.
 
 ## What changed in 0.7.3
 
@@ -69,6 +126,50 @@
 - **The background rain is gone** (0.7.3): it competed with the text for legibility. No rain
   mask is ever built (`mask_off` is always on), the idle rain steps and the 200 ms
   rain-corrected full frame are gone too.
+- **The panel is KMS, not fbdev, when available:** `/dev/fb1` goes through the
+  kernel's deferred-IO workqueue, which holds damage for 50 ms and caps the panel
+  at ~20 updates/s. `display.PanelDrm` takes card1, renders into a dumb buffer and
+  sends damage with `DRM_IOCTL_MODE_DIRTYFB` (0.5 ms for two rows, ~25 ms for the
+  whole body); the launcher's CRTC is saved in `~/.cache/cyberspace/panel.json`
+  and restored on exit, and the packaged wrapper calls `display.panel_restore()`
+  after a crash. Any failure falls back to the fbdev path.
+- **Held directions repeat in the app:** after 0.32 s, one step every 75 ms; the
+  repeat set is the arrow keys plus, outside typing, `f` `x` `z` `c`.
+  `cz.Keys.no_repeat` is updated per page so their kernel repeats cannot stack,
+  while typing keeps the kernel's normal letter repeat.
+- **The printed arrow keys work without Fn:** `f`/`x`/`z`/`c` become
+  up/down/left/right in the non-typing branch; typing pages still get the letters.
+  The Saved list's remove is now `Del` (X is the down arrow).
+- **The HDMI side panel is optional:** `S` (or Display → Side panel) toggles
+  `PREF["side"]`; `ui.setup()` widens the body by `SIDE` when it is off, and the
+  buffers are rebuilt because `cs.W` changes. The choice is saved in `ui.json`.
+- **Entry scrolling is by whole rows:** `Entry._page()` rounds the body to whole
+  `LH` lines, `Entry._view()` snaps the scroll to a row start and to the first row
+  whose remainder fits; `more.fit_lines()` does the same for Text and Chat.
+- **Display settings:** `PREF["line"]` is tight/normal/loose (feeds `cs.LH`), the
+  theme list includes High contrast, and `PREF["side"]` hides the HDMI side panel.
+- **Home/End** call a page's `jump()`; List, Entry, Text and Chat implement it.
+- **View position:** `PREF["pos"]` and `PREF["view"]` are saved in `App.remember()`
+  on exit and restored in `App.start()`; an app kill loses only that session's move.
+- **Drafts:** `cs.DRAFT` (`~/.cache/cyberspace/drafts.json`) holds one text per
+  compose title; `Compose` restores/saves it and clears it on send/discard.
+- **Help:** `help.py` is a page (`?`, or Display → Help) that lists the keys and
+  `cs.keys_now()`; `tools/build-deb.sh` must install it (`help.py` in the loop).
+- **Unread:** `unread.ReadStore(READS)` (`~/.config/cyberspace/reads.json`) marks
+  `feed` ids on `open_post`; `post_row` prefixes `• `; the first `/posts` load of a
+  fresh store marks the visible page read (`App.reads_fresh`), so the install does
+  not light up the whole feed.
+- **Threads:** `threads.prefixes()` indents only the reply author header; the body
+  wrap width is unchanged (the panel has ~40 columns).
+- **Cache:** `cache.install(api, path=CACHE)` wraps `Api.call` after class Err;
+  GETs cached 10 min, stale fallback on network errors, `/auth` never cached;
+  `App.logout` prunes it. `test.py` sets `C.CACHE = None`.
+- **Viewer:** `viewer.open_viewer(app, images)` from Entry `I`; `Viewer.zoomkeys`
+  lets `ui.App.key` pass -/+ through instead of changing text size.
+- **The live Entry renderer is `tiles.entry_draw`, not `cs.Entry.draw`:** `tiles.py`
+  monkey-patches the class at import; the whole-line `_page`/`_view` logic must stay
+  in both copies or the footer will cut a line again.
+- **`1`–`5` select a view** at the top level; typing pages receive the digits.
 - **Page turns are strip sends:** the output buffer rows shift in C
   (`cz_shift_buf`), the body image shifts by rotating Pillow's row pointers
   (`cz_rotate4`, no pixel copy), and only the repainted rows are sent; `test.py`
@@ -213,16 +314,22 @@
 | `cyberspace.py` | entry point; runs `ui.main()` |
 | `cs.py` | API, models, lists, entries, compose, login, app loop helpers; `SYM`, `FastDraw`, `look()` |
 | `tiles.py` | row-tile cache for List/Entry, byte-budgeted; installed by cs.py |
-| `more.py` | menus, themes, settings, chat, C-Mail, guilds, notes, search |
-| `ui.py` | HDMI/panel setup, chrome, screen switching, main loop |
-| `display.py` | DRM/framebuffer output, rain compositing, damage updates; loads `libczfast.so` with ctypes |
+| `more.py` | menus, themes, settings, chat, C-Mail, guilds, notes, search, `FilterPage`, `KeyMap` |
+| `ui.py` | HDMI/panel setup, chrome, screen switching, main loop, hold-to-repeat |
+| `display.py` | DRM/framebuffer output (KMS panel + HDMI), damage updates; loads `libczfast.so` with ctypes |
+| `cache.py` | 10-minute GET cache and the offline stale fallback |
+| `unread.py` | the read store behind the feed dots |
+| `threads.py` | reply depth/prefixes for the indented author headers |
+| `viewer.py` | the Entry picture viewer |
+| `find.py` | the local, stdlib-only list filter behind `/` |
+| `help.py` | the `?` Help page |
 | `native/czfast.c`, `native/build.sh` | native compositor source and its on-device build script |
 | `libczfast.so` | built compositor placed next to `display.py`; pure-PIL fallback when absent |
 | `rust/czfast/` | Rust reference crate with the same algorithms; not deployed |
 | `rain.py` | matrix background |
 | `intro.py` | panel opening |
 | `test.py` | off-screen PC/device test and screenshots |
-| `cz-cyberspace` | launcher; pauses the M5 launcher and restarts the HDMI mirror on exit |
+| `cz-cyberspace` | launcher; pauses the M5 launcher (`pgrep -f`), restores the panel CRTC after a crash, restarts the HDMI mirror on exit |
 
 ## Running and restarting
 
@@ -276,7 +383,8 @@ From the project folder:
 
 ```sh
 pscp -batch -q -pw <password> \
-  cs.py more.py ui.py display.py rain.py intro.py cyberspace.py cz-cyberspace tiles.py libczfast.so \
+  cs.py more.py ui.py display.py rain.py intro.py cyberspace.py cz-cyberspace tiles.py \
+  help.py cache.py viewer.py unread.py threads.py find.py libczfast.so \
   <device>:/home/pi/czapps/cyberspace/
 ```
 

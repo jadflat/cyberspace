@@ -1,6 +1,9 @@
 #!/bin/sh
 # Pause the launcher while we own the screen; always bring the HDMI mirror back on exit.
-L=$(pidof M5CardputerZero-APPLaunch)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
+# pgrep -f, not pidof: the process name is longer than the 15 characters pidof matches.
+L=$(pgrep -f '^/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch$' | head -1)
 if [ -n "$L" ]; then
     kill -STOP $L
     n=0
@@ -13,6 +16,10 @@ if [ -n "$L" ]; then
     done
 fi
 back() {
+    # after a crash the app cannot restore the panel's KMS CRTC; do it here
+    if [ -f "$HOME/.cache/cyberspace/panel.json" ]; then
+        (cd /home/pi/czapps/cyberspace && /usr/bin/python3 -B -c 'import display; display.panel_restore()') >/dev/null 2>&1 || true
+    fi
     [ -n "$L" ] && kill -CONT $L
     systemctl --user start cz-hdmi-mirror.service >/dev/null 2>&1 || true
 }

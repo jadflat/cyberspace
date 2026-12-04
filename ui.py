@@ -42,7 +42,11 @@ def setup(w=W, h=H, reload=True):
     cs.SIZE_KEY = "size_hdmi" if BIG else "size"
     if BIG:
         K = min(w / W, h / H)
-        cs.W, cs.H, cs.TOP, cs.BOT = w - S(SIDE + 2 * MX), h - S(HEAD + FOOT), 0, h - S(HEAD + FOOT)
+        sw = SIDE if cs.side_on() else 0
+        cs.W = w - S(sw + 2 * MX)
+        if not sw:
+            cs.W = min(cs.W, S(1040))        # a readable line length with the side panel hidden
+        cs.H, cs.TOP, cs.BOT = h - S(HEAD + FOOT), 0, h - S(HEAD + FOOT)
         cs.SIZES, cs.mono, cs.PICW = {k: S(v) for k, v in SIZES.items()}, mono, S(720)
     else:
         cs.W, cs.H, cs.TOP, cs.BOT = w, h, 17, h - 15
@@ -149,7 +153,8 @@ class App(cs.App):
         self.mask_off = True            # no rain: never build a rain mask
         self.serials[cs.look()] = self.serials.get(cs.look(), 0) + 1
         self.solid = []
-        x0, y0, y1 = S(MX + SIDE), S(HEAD), h - S(FOOT)
+        x0 = (w - cs.W) // 2 if not cs.side_on() else S(MX + SIDE)
+        y0, y1 = S(HEAD), h - S(FOOT)
         self.part("gap", 0, (0, 0, w, h), lambda d: None)     # a new theme: everything again
         d = Draw(self.img, mask=None if self.mask_off else self.st["mask"])
         d.clip = (x0, y0, x0 + cs.W, y0 + cs.H)
@@ -167,8 +172,12 @@ class App(cs.App):
         self.part("head", title, (0, 0, w, y0), lambda d: self.head(d, title, x0, y0))
         n = "99+" if self.unread > 99 else str(self.unread or "")
         me = cs.clean(self.me.get("username")) if self.me.get("username") else ""
-        side = (bool(self.views), self.view, n, me, time.strftime("%H:%M"))
-        self.part("side", side, (0, y0, x0 - S(14), y1), lambda d: self.side(d, side, y0, y1))
+        if cs.side_on():
+            side = (bool(self.views), self.view, n, me, time.strftime("%H:%M"))
+            self.part("side", side, (0, y0, x0 - S(14), y1), lambda d: self.side(d, side, y0, y1))
+        else:
+            self.st["parts"].pop("side", None)
+            self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
         foot = (t or tip, bool(t), bool(getattr(p, "err", "")))
@@ -181,8 +190,8 @@ class App(cs.App):
             cnt = self._cnt
         self._cnt, self._cnt_page = cnt, p
         if cnt and not t:
-            self.part("count", cnt, (w - S(MX) - S(240), y1, w, h),
-                      lambda d: d.text((w - S(MX) - d.textlength(cnt, font=UF), y1 + S(12)),
+            self.part("count", cnt, (w - S(MX) - S(240), y1, w - S(MX) - S(120), h),
+                      lambda d: d.text((w - S(MX) - S(120) - d.textlength(cnt, font=UF), y1 + S(12)),
                                        cnt, font=UF, fill=cs.DIM))
         else:
             self.st["parts"].pop("count", None)
@@ -256,7 +265,14 @@ class App(cs.App):
             if k == 2 and n:
                 d.text((x + w - S(12) - UFB.getlength(n), y + S(8)), n, font=UFB, fill=c if k == view else cs.CODE)
         if me:
-            d.text((x, y1 - S(70)), fit("@" + me, UF, w), font=UF, fill=cs.DIM)
+            name, f = "@" + me, mono(False, S(16))
+            per = max(1, int(w / f.getlength("M")))
+            lines = [name[i:i + per] for i in range(0, len(name), per)]
+            if len(lines) > 2:
+                lines = lines[:2]
+                lines[1] = lines[1][:max(1, per - 1)] + "…"
+            for i, ln in enumerate(lines):
+                d.text((x, y1 - S(78) + i * S(18)), ln, font=f, fill=cs.DIM)
         d.text((x, y1 - S(38)), clock, font=UF, fill=cs.DIM)
 
     def foot(self, d, foot, y1):
@@ -266,13 +282,35 @@ class App(cs.App):
             d.rectangle((S(MX) - S(8), y, self.w - S(MX) + S(8), y + S(34)), fill=cs.FG)
         else:
             d.line((S(MX), y1 + S(4), self.w - S(MX), y1 + S(4)), fill=cs.LINE, width=S(2))
-        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF, self.w - 2 * S(MX) - S(240)), font=UF,
+        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF,
+                                      self.w - 2 * S(MX) - S(240) - S(130)), font=UF,
                fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
+        h = "? Help"
+        d.text((self.w - S(MX) - d.textlength(h, font=UF), y + S(4)), h, font=UF,
+               fill=cs.BG if toast else cs.DIM)
 
     def key(self, k, shift=False):
         if k != "esc":
             self.ask = 0
         p = self.page()
+        typing = bool(getattr(p, "typing", False))
+        if not typing and not getattr(p, "rawkeys", False):
+            k = cs.keymap().get(k, k)        # a remapped arrow wins over S / ? / Fn
+        if k == "s" and BIG and not typing:
+            cs.set_side(not cs.side_on())
+            self.buf.clear()
+            self.restyle()
+            self.dirty, self.last = True, time.time()
+            self.say("Side panel " + ("on" if cs.side_on() else "off"))
+            return True
+        if (k == "question" or (k == "slash" and shift)) and not typing \
+                and not getattr(p, "rawkeys", False):
+            from help import Help, open_help
+            if isinstance(p, Help):
+                self.pop(p)
+            else:
+                open_help(self)
+            return True
         # Fn+1/2 change the panel size, Fn+3/4 the HDMI size (the kernel sends f1..f4).
         if k in ("f1", "f2", "f3", "f4"):
             key = "size" if k in ("f1", "f2") else "size_hdmi"
@@ -289,7 +327,8 @@ class App(cs.App):
             return True
         # The Cardputer Zero has no -/= keys: its printed - and + are on the Sym layer and
         # arrive as kp7 and kp8 (the official keymap turns 71/72 into - and +).
-        if k in ("equal", "minus", "kpplus", "kpminus", "kp7", "kp8") and not getattr(p, "typing", False):
+        if k in ("equal", "minus", "kpplus", "kpminus", "kp7", "kp8") and not getattr(p, "typing", False) \
+                and not getattr(p, "zoomkeys", False):
             z = list(cs.SIZES)
             cur = cs.PREF[cs.SIZE_KEY]
             if cur not in z:
@@ -375,6 +414,7 @@ def get_keys():
     import evdev
     sh = {evdev.ecodes.KEY_LEFTSHIFT, evdev.ecodes.KEY_RIGHTSHIFT}
     keys = cz.Keys()
+    keys.no_repeat = {"up", "down", "left", "right"}   # arrows repeat here, at the app's rate
     return keys, lambda: bool(sh & set(keys.dev.active_keys()))
 
 
@@ -444,6 +484,8 @@ def run(screens, keys, shift):
     import rain
     app, active = None, None
     step = minute = 0
+    hold, arrows = [None, 0.0], {"up", "down", "left", "right"}
+    delay, rate = .32, .075      # first repeat, then one step every 75 ms
     try:
         while True:
             t0 = time.monotonic()
@@ -505,7 +547,27 @@ def run(screens, keys, shift):
                         pref()
                     setup(*active, reload=False)
                     app.resize(*active)
-            for k in list(keys.poll(0 if app.dirty else max(.005, min(.02, step - now)) if falls else .02)):
+            page = app.page() if app else None
+            typing = bool(page and getattr(page, "typing", False))
+            raw = bool(page and getattr(page, "rawkeys", False))
+            plain = set(cs.keymap())                 # the four keys chosen in Display > Arrow keys
+            keys.no_repeat = (arrows | plain) if (not typing or raw) else set(arrows)
+            evs = list(keys.poll(0 if app.dirty else max(.005, min(.02, step - now)) if falls else .02))
+            mono = time.monotonic()
+            held = set() if raw else getattr(keys, "held", lambda: set)().intersection(
+                arrows if typing else (arrows | plain))
+            if held:
+                pressed = next((k for k in reversed(evs) if k in held), None)
+                if pressed is not None:          # a fresh arrow: wait before repeating
+                    hold[0], hold[1] = pressed, mono + delay
+                elif hold[0] not in held:        # a different arrow is the one held now
+                    hold[0], hold[1] = next(iter(held)), mono + delay
+                elif mono >= hold[1]:
+                    evs.append(hold[0])          # held arrow: one more step
+                    hold[1] = mono + rate
+            elif hold[0] is not None:
+                hold[0] = None
+            for k in evs:
                 if not app.key(k, shift()):
                     return
             if app.dirty:
@@ -529,6 +591,7 @@ def run(screens, keys, shift):
                 time.sleep(rest)
     finally:
         if app:
+            app.remember()                       # the five views reopen where they were
             app.clear()
             time.sleep(.3)                       # lets "left the room" go out
 
@@ -541,7 +604,7 @@ def main():
     keys, shift = get_keys()
     screens = None
     try:
-        screens = Screens(display.Fb(False))
+        screens = Screens(display.panel())
         run(screens, keys, shift)
     finally:
         keys.close()

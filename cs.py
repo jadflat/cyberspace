@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Cyberspace: a small reader for cyberspace.online on the Cardputer Zero (official API v1, your own account).
-Tab = next view: Feed, Topics, Notices, Saved, More. Enter opens, Esc goes back; at the top, Esc again quits.
+Tab = next view: Feed, Topics, Notices, Saved, More; 1-5 = a view directly. The printed arrows
+(f x z c) work without Fn except while typing. Hold an arrow to keep moving.
+Enter opens, Esc goes back; at the top, Esc again quits.
 Lists: up/down (left/right a page), R refresh, N new entry. Entry: up/down scroll, N/P next/previous reply,
 the -/+ keys (Sym+R / Sym+T) change the text size; Fn+1/2 change the panel size and Fn+3/4 the HDMI size.
 R reply (to the marked one), B save, U author,
@@ -24,6 +26,8 @@ CONF = os.path.expanduser("~/.config/cyberspace/config.json")
 UI = os.path.expanduser("~/.config/cyberspace/ui.json")
 OLD_CONF = os.path.expanduser("~/.config/cardputerzero/cyberspace.json")
 OLD_UI = os.path.expanduser("~/.config/cardputerzero/cyberspace-ui.json")
+CACHE = os.path.expanduser("~/.config/cyberspace/cache")
+READS = os.path.expanduser("~/.config/cyberspace/reads.json")
 
 
 def adopt(new, old):
@@ -77,9 +81,12 @@ THEMES = {
     # terminals of our own
     "VT320 Green": ("00140a", "4dff88", "35c066", "0f5a2c", "a8ffc4"),
     "VT220 Green": ("000a00", "33ff33", "22b822", "0c4d0c", "8cff66"),
-    "VT220 Amber": ("0c0600", "ffb000", "c48700", "573b00", "ffd35c")}
+    "VT220 Amber": ("0c0600", "ffb000", "c48700", "573b00", "ffd35c"),
+    "High contrast": ("000000", "ffffff", "b8b8b8", "404040", "ffd400")}
 SIZES = {"Small": 11, "Small+": 12, "Normal": 13, "Normal+": 14, "Large": 15, "Large+": 16, "Huge": 17}
-PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on"}
+KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
+PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
+        "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT)}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 MAXLEN = 32768
@@ -127,7 +134,9 @@ def set_size(name, key=None):
     if key != SIZE_KEY:
         return
     p = SIZES[name]
-    F, FB, LH = mono(False, p), mono(True, p), p + max(3, p * 27 // 100)
+    gap = {"tight": max(1, p * 15 // 100), "normal": max(3, p * 27 // 100),
+           "loose": max(4, p * 40 // 100)}.get(PREF.get("line", "normal"), max(3, p * 27 // 100))
+    F, FB, LH = mono(False, p), mono(True, p), p + gap
     if H < 300:                          # the small panel: the heavier face reads better
         F = mono(True, p)
     COLS = int((W - EDGE) / F.getlength("M"))
@@ -139,6 +148,90 @@ def set_size(name, key=None):
 def look():
     """What a wrapped layout depends on: two screens keep one layout each."""
     return (W, H, COLS, LH, PREF["theme"])
+
+
+DRAFT = os.path.expanduser("~/.cache/cyberspace/drafts.json")
+
+
+def _drafts():
+    try:
+        with open(DRAFT) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def draft_get(key):
+    return str(_drafts().get(key) or "")
+
+
+def draft_set(key, text):
+    d = _drafts()
+    if text.strip():
+        d[key] = text
+    else:
+        d.pop(key, None)
+    try:
+        os.makedirs(os.path.dirname(DRAFT), exist_ok=True)
+        write_json(DRAFT, d)
+    except OSError:
+        pass
+
+
+def draft_clear(key):
+    d = _drafts()
+    if key in d:
+        d.pop(key)
+        try:
+            os.makedirs(os.path.dirname(DRAFT), exist_ok=True)
+            write_json(DRAFT, d)
+        except OSError:
+            pass
+
+
+def side_on():
+    """Whether the HDMI view shows its left tab panel."""
+    return PREF.get("side", "on") != "off"
+
+
+def set_side(on):
+    PREF["side"] = "on" if on else "off"
+    save_ui()
+
+
+def keys_now():
+    """The four arrow keys, cleaned: unique, each action with a key ('' = none)."""
+    m = PREF.get("keys") if isinstance(PREF.get("keys"), dict) else {}
+    out, used = {}, set()
+    for a, d in KEYS_DEFAULT.items():
+        v = m.get(a) if isinstance(m, dict) else None
+        if not isinstance(v, str) or not v or v in used:
+            v = d if d not in used else ""
+        out[a] = v
+        if v:
+            used.add(v)
+    return out
+
+
+def keymap():
+    """Physical key name -> direction, from the four choices in Settings > Display."""
+    return {v: a for a, v in keys_now().items() if v}
+
+
+def set_key(action, key):
+    """Assign one physical key to a direction; the key's old owner takes the old key."""
+    if action not in KEYS_DEFAULT or not isinstance(key, str) or not key:
+        return
+    m = keys_now()
+    old = m.get(action, "")
+    for a, v in list(m.items()):
+        if a != action and v == key:
+            m[a] = old
+            break
+    m[action] = key
+    PREF["keys"] = m
+    save_ui()
 
 
 def save_ui():
@@ -154,7 +247,12 @@ def load_ui():
     try:
         with open(adopt(UI, OLD_UI)) as f:
             d = json.load(f)
-        PREF.update({k: str(d[k]) for k in PREF if k in d})
+        PREF.update({k: str(d[k]) for k in PREF if k in d and k not in ("keys", "pos")})
+        if isinstance(d.get("keys"), dict):
+            PREF["keys"] = d["keys"]
+        if isinstance(d.get("pos"), dict):
+            PREF["pos"] = d["pos"]
+        PREF["keys"] = keys_now()                # drop missing/duplicate entries
         if "size_hdmi" not in d:                 # first run after the split: inherit the panel's size
             PREF["size_hdmi"] = PREF["size"]
     except (OSError, ValueError, TypeError):
@@ -415,6 +513,11 @@ class Err(Exception):
     def __init__(self, msg, status=0):
         super().__init__(msg)
         self.status = status
+
+
+import cache                                    # after Err: cache imports it
+import unread
+import threads
 
 
 class Api:
@@ -720,6 +823,10 @@ class List:
                 self.items += [x for x in new if x not in self.items]
             else:
                 self.items, self.sel, self.top = new, 0, 0
+            if not more and self.path == "/posts" and getattr(self.app, "reads_fresh", False):
+                self.app.reads.mark_all("feed", [str(x.get("postId") or x.get("id"))
+                                                 for x in self.items])
+                self.app.reads_fresh = False
             self.rcache.clear()
             self.tops.clear()
             new = r.get("cursor")
@@ -778,8 +885,13 @@ class List:
         if self.path == "/notifications":
             return "Enter open  A all read  O only new  U user"
         if self.path == "/bookmarks":
-            return "Enter open  X remove  R refresh"
+            return "Enter open  Del remove  R refresh"
         return "Enter open  N write  R refresh"
+
+    def jump(self, k):
+        self.sel = 0 if k == "home" else max(0, len(self.items) - 1)
+        self.err = ""
+        return True
 
     def key(self, k):
         n = len(self.items)
@@ -791,6 +903,9 @@ class List:
             self.gen += 1                # an older answer no longer counts
             self.busy = False
             self.load()
+        elif k == "slash":
+            import more
+            self.app.push(more.FilterPage(self.app, self))
         elif k in self.keys:
             self.keys[k](self.items[self.sel] if n else None)
         elif k == "o" and self.path == "/notifications":
@@ -806,7 +921,7 @@ class List:
         elif k == "u" and n:
             it = self.items[self.sel]
             self.app.user(it.get("authorUsername") or it.get("actorUsername"))
-        elif k == "x" and n and self.path == "/bookmarks":
+        elif k == "delete" and n and self.path == "/bookmarks":
             it = self.items[self.sel]
             i = it.get("id") or it.get("bookmarkId")
 
@@ -888,10 +1003,12 @@ class Entry:
             self.rows.append((y, h) + r)
             y += h
         names = {r.get("replyId") or r.get("id"): clean(r.get("authorUsername")) for r in self.replies}
+        pf = threads.prefixes(self.replies, id_key=("replyId", "id"))
         for n, e in enumerate([self.e] + self.replies):
             self.starts.append(y)
             to = names.get(e.get("parentReplyId")) if n else None
-            who = "@" + clean(e.get("authorUsername") or "?") + "  " + ago(e.get("createdAt"))
+            pre = "" if n == 0 else pf.get(e.get("replyId") or e.get("id"), "")
+            who = pre + "@" + clean(e.get("authorUsername") or "?") + "  " + ago(e.get("createdAt"))
             add(LH, "h", who + (f"  > @{to}" if to else ""), n)
             if hidden(e) and n not in self.shown:
                 add(LH, "t", warn(e)[:COLS - 12] + " (C shows it)", BAD, False)
@@ -921,18 +1038,43 @@ class Entry:
             add(LH, "t", "loading replies..." if self.busy else "no replies", DIM, False)
         self.total = y
 
+    def _page(self):
+        """The body height in whole text lines: the footer never cuts a line."""
+        return max(LH, ((BOT - TOP) // LH) * LH)
+
+    def _view(self):
+        """(scroll, starts, last): a row-start scroll that shows the end whole."""
+        starts = [r[0] for r in self.rows] or [0]
+        page = self._page()
+        i = 0
+        for j, s in enumerate(starts):
+            if s <= self.scroll:
+                i = j
+            else:
+                break
+        last = len(starts) - 1
+        for j, s in enumerate(starts):
+            if self.total - s <= page:       # this row's remainder fits the page
+                last = j
+                break
+        return starts[min(i, last)], starts, last
+
     def draw(self, d):
         if self.e is None:
             self.app.center(d, self.err or "loading...", BAD if self.err else DIM)
             return
         self.layout()
-        page = BOT - TOP
-        scroll = max(0, min(self.scroll, self.total - page))
+        page = self._page()
+        end = TOP + page
+        scroll, _, _ = self._view()
+        self.scroll = scroll
         for r in self.rows:
             y = TOP + r[0] - scroll
-            if y + r[1] <= TOP:
+            if y < TOP:
                 continue
-            if y >= BOT:
+            if y >= end:
+                break
+            if r[1] <= page and y + r[1] > end:      # a text row must fit whole
                 break
             if r[2] == "t":
                 d.text((5, y), r[3], font=FB if r[5] else F, fill=r[4])
@@ -953,6 +1095,16 @@ class Entry:
         if self.cursor and not self.busy and not self.err and self.scroll > self.total - 2 * page:
             self.load(True)
 
+    def jump(self, k):
+        self.layout()
+        scroll, starts, last = self._view()
+        if k == "home":
+            self.scroll, self.mark = 0, 0
+        else:
+            self.scroll = starts[last]
+            self.mark = len(self.starts) - 1 if self.starts else 0
+        return True
+
     def hint(self):
         return self.err or "N/P replies  R reply  I pics  Enter menu"
 
@@ -961,9 +1113,16 @@ class Entry:
             return False
         self.layout()
         self.err = "" if k != "esc" else self.err
-        step = {"up": -2 * LH, "down": 2 * LH, "left": -9 * LH, "right": 9 * LH, "space": 9 * LH}.get(k)
+        step = {"up": -2, "down": 2, "left": -9, "right": 9, "space": 9}.get(k)
         if step:
-            self.scroll = max(0, min(self.scroll + step, self.total - (BOT - TOP)))
+            scroll, starts, last = self._view()
+            i = 0
+            for j, s in enumerate(starts):
+                if s <= scroll:
+                    i = j
+                else:
+                    break
+            self.scroll = starts[max(0, min(last, i + step))]
             # the mark follows what is on the screen
             self.mark = max([n for n, y in enumerate(self.starts) if y <= self.scroll + 20] or [0])
             return True
@@ -989,17 +1148,22 @@ class Entry:
         elif k == "enter":
             import more
             more.entry_menu(self, cur, rid)
-        elif k == "c":
+        elif k in ("c", "h"):
             self.shown ^= {self.mark}
             self.layouts.clear()
         elif k == "i":
             if hidden(cur) and self.mark not in self.shown:
-                self.app.say("Hidden: C shows it")
+                self.app.say("Hidden: H shows it")
                 return True
             src = [x[1] for x in md(cur.get("content")) if x[0] == "p"] + pics(cur)
             todo = [s for s in src if not isinstance(self.imgs.get(s), Image.Image)][:4]
             if not todo:
-                self.app.say("Shown already" if src else "No pictures here")
+                got = [self.imgs[s] for s in src if isinstance(self.imgs.get(s), Image.Image)]
+                if got:
+                    import viewer
+                    viewer.open_viewer(self.app, got)
+                else:
+                    self.app.say("Shown already" if src else "No pictures here")
                 return True
             if len(self.imgs) > 6:       # little memory
                 self.imgs.clear()
@@ -1062,6 +1226,11 @@ class Compose:
 
     def __init__(self, app, title, send, after=None, text="", limit=MAXLEN, nxt=None):
         self.app, self.title, self.send, self.after, self.limit, self.nxt = app, title, send, after, limit, nxt
+        self.dkey = "compose:" + title
+        if not text:
+            text = draft_get(self.dkey)
+            if text:
+                app.say("Draft restored")
         self.text, self.start, self.pos, self.busy, self.ask, self.err = text, text, len(text), False, False, ""
 
     def draw(self, d):
@@ -1083,6 +1252,7 @@ class Compose:
             self.text = self.text[:self.pos] + c + self.text[self.pos:]
             self.pos += 1
             self.ask, self.err = False, ""
+            draft_set(self.dkey, self.text)
 
     def key(self, k):
         if self.busy:
@@ -1092,8 +1262,10 @@ class Compose:
         elif k == "backspace" and self.pos:
             self.text, self.ask = self.text[:self.pos - 1] + self.text[self.pos:], False
             self.pos -= 1
+            draft_set(self.dkey, self.text)
         elif k == "delete":
             self.text = self.text[:self.pos] + self.text[self.pos + 1:]
+            draft_set(self.dkey, self.text)
         elif k in ("left", "right", "up", "down"):
             self.pos = max(0, min(len(self.text), self.pos + {"left": -1, "right": 1, "up": -COLS, "down": COLS}[k]))
         elif k == "tab" and self.text.strip():
@@ -1106,6 +1278,8 @@ class Compose:
             if self.text != self.start and self.text.strip() and not self.ask:
                 self.ask = True
             else:
+                if self.ask:
+                    draft_clear(self.dkey)
                 self.app.pop(self)
         return True
 
@@ -1122,6 +1296,7 @@ class Compose:
             if form:
                 self.app.pop(form)
             self.app.pop(self)
+            draft_clear(self.dkey)
             self.app.say("Sent")
             if self.after:
                 self.after()
@@ -1185,6 +1360,9 @@ NOTE = {"reply": "replied to you", "thread_reply": "replied in a thread", "new_f
 class App:
     def __init__(self):
         self.api = Api()
+        self.cache = cache.install(self.api, path=CACHE) if CACHE else None
+        self.reads = unread.ReadStore(READS)
+        self.reads_fresh = not os.path.exists(READS)
         self.todo, self.done = queue.Queue(), queue.Queue()
         self.stack, self.views, self.view, self.dirty, self.toast = [], None, 0, True, ("", 0)
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
@@ -1224,6 +1402,8 @@ class App:
             except queue.Empty:
                 return
             self.dirty = True
+            if isinstance(r, dict) and r.get("_offline"):
+                self.say("Offline: showing cached")
             done(r, err)
             if st == 401 and not self.api.ref and self.views:
                 self.clear()
@@ -1242,6 +1422,18 @@ class App:
                       more.more_menu(self)]
         self.me, self.opts, self.unread = {}, {}, 0
         self.polled = 0
+        pos = PREF.get("pos") if isinstance(PREF.get("pos"), dict) else {}
+        for i, v in enumerate(self.views[:len(VIEWS)]):
+            p = pos.get(str(i))
+            if isinstance(p, list) and len(p) == 2:
+                try:
+                    v.sel, v.top = max(0, int(p[0])), max(0, int(p[1]))
+                except (TypeError, ValueError):
+                    pass
+        try:
+            self.view = max(0, min(len(self.views) - 1, int(PREF.get("view", 0))))
+        except (TypeError, ValueError):
+            self.view = 0
 
         def me(r, err):
             self.me = r["data"] if not err and isinstance(r.get("data"), dict) else {}
@@ -1251,6 +1443,15 @@ class App:
             self.restyle()
         self.job(lambda a: a.call("GET", "/users/me"), me)
         self.job(lambda a: a.call("GET", "/settings"), opts)
+
+    def remember(self):
+        """Save the five view positions for the next launch."""
+        if not self.views:
+            return
+        PREF["pos"] = {str(i): [int(getattr(v, "sel", 0)), int(getattr(v, "top", 0))]
+                       for i, v in enumerate(self.views)}
+        PREF["view"] = self.view
+        save_ui()
 
     def page(self):
         return self.stack[-1] if self.stack else self.views[self.view]
@@ -1271,6 +1472,8 @@ class App:
 
     def logout(self):
         self.job(lambda a: a.logout(), lambda r, err: None)
+        if getattr(self, "cache", None):
+            self.cache.prune(0)
         self.clear()
         self.stack, self.views = [Login(self)], None
 
@@ -1337,13 +1540,25 @@ class App:
         t = clean(e.get("title")) if e.get("title") and not hidden(e) else ""
         a, b = (t, w[0]) if t else (w[0], w[1] if len(w) > 1 else "")
         n = e.get("repliesCount") or 0
-        return "@" + clean(e.get("authorUsername") or "?"), \
+        pid = e.get("postId") or e.get("id")
+        pre = unread.prefix("feed", str(pid), self.reads) if pid else ""
+        return pre + "@" + clean(e.get("authorUsername") or "?"), \
             (f"{n} repl{'y' if n == 1 else 'ies'}  " if n else "") + ago(e.get("createdAt")), a, b
 
     def open_post(self, e):
         pid = e.get("postId") or e.get("id")
         if pid:
+            self.seen(pid)
             self.push(Entry(self, str(pid), e))
+
+    def seen(self, pid):
+        """Mark a post read and drop the cached row strings so its dot goes away now."""
+        if not pid:
+            return
+        self.reads.mark("feed", str(pid))
+        for v in (self.views or []):
+            if hasattr(v, "rcache"):
+                v.rcache.clear()
 
     def topic_row(self, t):
         n = next((t[k] for k in ("postsCount", "postCount", "count", "entriesCount") if isinstance(t.get(k), int)), None)
@@ -1391,6 +1606,7 @@ class App:
         def done(r, err):
             d = r.get("data") if r else None
             if isinstance(d, dict) and d.get("postId"):
+                self.seen(d["postId"])
                 self.push(Entry(self, str(d["postId"])))
             else:
                 self.say(err or "Not found")
@@ -1400,10 +1616,11 @@ class App:
         e = b.get("post") or b.get("reply") or b
         if isinstance(e, dict) and (e.get("content") or e.get("title") or e.get("authorUsername")):
             return self.post_row(e)
-        return "Saved " + clean(b.get("type") or "entry"), ago(b.get("createdAt")), "Enter opens it, X removes it", ""
+        return "Saved " + clean(b.get("type") or "entry"), ago(b.get("createdAt")), "Enter opens it, Del removes it", ""
 
     def open_saved(self, b):
         if b.get("postId"):
+            self.seen(b["postId"])
             self.push(Entry(self, str(b["postId"])))
         elif b.get("replyId"):
             self.open_reply(b["replyId"])
@@ -1460,17 +1677,20 @@ class App:
             n0 = len(d.ops)
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
-            d.text((5, BOT + 1), (t or tip)[:UCOLS + 2], font=UF,
+            d.text((5, BOT + 1), (t or tip)[:max(8, UCOLS - 9)], font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
+            h = "? Help"
+            d.text((W - 5 - d.textlength(h, font=UF), BOT + 1), h, font=UF, fill=DIM)
             sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
             sig["count"] = None                       # the foot fill covered the counter
         else:
             d.ops.extend(sig["foot_ops"])
         if sig.get("count") != cnt:
             n0 = len(d.ops)
-            d.rectangle((W - 60, BOT, W, H), fill=BG)
+            cx = W - 62
+            d.rectangle((cx - 70, BOT, cx + 5, H), fill=BG)
             if cnt:
-                d.text((W - 5 - d.textlength(cnt, font=UF), BOT + 1), cnt, font=UF, fill=DIM)
+                d.text((cx - 4 - d.textlength(cnt, font=UF), BOT + 1), cnt, font=UF, fill=DIM)
             sig["count"], sig["count_ops"] = cnt, d.ops[n0:]
         else:
             d.ops.extend(sig.get("count_ops") or ())
@@ -1495,6 +1715,19 @@ class App:
                 p.char(c)
                 return True
             return p.key(k)
+        if not getattr(p, "rawkeys", False):
+            k = keymap().get(k, k)       # the configured arrow keys; typing keeps them as text
+        if k == "esc" and getattr(p, "rawkeys", False):
+            p.key(k)                     # a remap capture can cancel with Esc
+            return True
+        if k in ("home", "end") and hasattr(p, "jump"):
+            p.jump(k)
+            return True
+        if not self.stack and len(k) == 1 and k.isdigit():
+            i = int(k) - 1
+            if 0 <= i < len(VIEWS):          # 1..5 pick a view; typing pages never get here
+                self.view = i
+                return True
         if k == "tab" and not self.stack:
             self.view = (self.view + (-1 if shift else 1)) % len(VIEWS)
         elif k in ("esc", "backspace"):
