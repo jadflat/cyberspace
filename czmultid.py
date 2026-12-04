@@ -218,6 +218,8 @@ class Broker:
             self.focus = next((x for x in self.order if x in self.clients), None)
             if self.focus is not None:
                 self._send(self.focus, {"t": "focus", "on": True})
+        if not self.clients and not self.guests:
+            self._launcher(False)               # nobody left: the launcher takes the panel back
         self._push()
 
     def _send(self, fd, d):
@@ -271,6 +273,21 @@ class Broker:
                 continue
             self._message(fd, msg)
 
+    def _launcher(self, stop):
+        """Pause/resume the M5 launcher.  The broker owns it for the whole two-app
+        session, so orphaned app wrappers cannot leave it stopped (2026-12-04 freeze)."""
+        try:
+            out = subprocess.run(
+                ["pgrep", "-f", "^/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch$"],
+                capture_output=True, text=True, timeout=2).stdout.split()
+        except (OSError, ValueError):
+            return
+        for pid in out:
+            try:
+                os.kill(int(pid), signal.SIGSTOP if stop else signal.SIGCONT)
+            except (OSError, ValueError):
+                pass
+
     def _message(self, fd, m):
         c = self.clients.get(fd)
         if not c:
@@ -290,6 +307,8 @@ class Broker:
                             "screen": c["want"] if self.owners.get(c["want"], (0,))[0] == c["app"] else None})
             if first:
                 self._broadcast({"t": "focus", "on": True}, skip=fd)
+            if len(self.clients) == 1:
+                self._launcher(True)            # the first app in: the launcher yields the panel
             self._push()
             log("hello", c["app"], "focus" if first else "waiting")
         elif t == "who":
@@ -561,6 +580,7 @@ class Broker:
         self.close()
 
     def close(self):
+        self._launcher(False)               # the broker is leaving: the launcher takes over
         for fd in list(self.clients):
             self._send(fd, {"t": "bye"})
             self._drop(fd)

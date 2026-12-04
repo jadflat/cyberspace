@@ -1,0 +1,11 @@
+[Unit]
+Description=Keep the tca8418 keypad-enable register set (r19 revive)
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/cz-kbd-watch.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
