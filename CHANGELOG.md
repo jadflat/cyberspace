@@ -9,6 +9,7 @@ Manifest `packaging/app-builder.json`, version `0.7.4`, `python tools/check-mani
 
 ## 0.7.4
 
+- **The HDMI header reads cyberspace.online.**
 - **The panel is driven through KMS when it can be:** a dumb buffer plus damage
   rects. The kernel's fbdev path batches damage in a 50 ms workqueue (about 20
   updates/s, ~50 ms late); direct KMS sends a two-row strip in 0.5 ms and a whole

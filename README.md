@@ -6,6 +6,12 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 
 ![Feed on the Cardputer Zero](screenshots/feed.png)
 
+The HDMI header reads **cyberspace.online**.
+
+![Feed on HDMI](screenshots/hdmi-feed.png)
+
+![Cyberspace on HDMI](screenshots/cyberspace.gif)
+
 ## Features
 
 - Feed, topics, notices, saved posts, user profiles and long entries (markdown,
