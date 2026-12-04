@@ -7,7 +7,7 @@ key(): cs.App.key pops the stack for it first. Open it with open_help(app)."""
 import cs
 
 ARROWS = (("up", "\u2191"), ("down", "\u2193"), ("left", "\u2190"), ("right", "\u2192"))
-COL = 10                             # the key column: "Home/End" (8) + two spaces
+COL = 11                             # the key column: "Home/End" (8) + two spaces
 
 
 def arrow_keys():
@@ -23,30 +23,31 @@ def arrow_keys():
 def shortcut_rows():
     """(key, what it does, is a heading) for every shortcut the app has."""
     rows = [("Reading", "", True),
-            ("Arrows", "move, scroll  " + arrow_keys(), False),
-            ("4-7", "panel text size", False),
-            ("8", "side panel (HDMI)", False),
-            ("Ctrl+Tab", "switch apps (two-app)", False),
-            ("Tab", "next view, Shift+Tab back", False),
-            ("Enter", "open", False),
-            ("Esc", "back (twice quits at top)", False),
-            ("N", "write a post", False),
-            ("R", "refresh", False),
-            ("P", "profile", False),
-            ("M", "menu", False),
-            ("S", "side panel", False),
-            ("/", "filter this list", False),
-            ("Home/End", "top / bottom", False),
-            ("I", "pictures, again: viewer", False),
-            ("Sym+R/T", "text size / zoom", False),
-            ("Fn+1/2", "panel text size", False),
+            ("Arrow Keys", "Move, scroll  " + arrow_keys(), False),
+            ("1-2", "Panel text size", False),
+            ("3-4", "HDMI text size", False),
+            ("5", "Side panel (HDMI)", False),
+            ("Ctrl+Tab", "Switch apps (two-app)", False),
+            ("Tab", "Next view, Shift+Tab back", False),
+            ("Enter", "Open", False),
+            ("Esc", "Back (twice quits at top)", False),
+            ("N", "Write a post", False),
+            ("R", "Refresh", False),
+            ("P", "Profile", False),
+            ("M", "Menu", False),
+            ("S", "Side panel", False),
+            ("/", "Filter this list", False),
+            ("Home / End", "Top / bottom", False),
+            ("I", "Pictures, again: viewer", False),
+            ("Sym+R/T", "Text size / zoom", False),
+            ("Fn+1/2", "Panel text size", False),
             ("Fn+3/4", "HDMI text size", False),
-            ("Del", "remove in Saved", False),
-            ("H", "show / hide hidden text", False),
+            ("Del", "Remove in Saved", False),
+            ("H", "Show / hide hidden text", False),
             ("Writing", "", True),
-            ("Enter", "new line", False),
-            ("Tab", "send", False),
-            ("Esc", "cancel", False)]
+            ("Enter", "New line", False),
+            ("Tab", "Send", False),
+            ("Esc", "Cancel", False)]
     return rows
 
 
