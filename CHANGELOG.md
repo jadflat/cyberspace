@@ -29,11 +29,13 @@
 - **The HDMI side menu is yours:** eight entries out of the box (the five
   views plus Mail, Chat and Notes) and up to eight chosen from all of them, in
   any order (Display → Side menu; arrows move, Left/Right reorder, Enter
-  removes, A adds, R resets; the list ends with **+ Add an app**). `1`–`8` open
-  the entries in that order, and the number row works without Fn at the top
-  level (Fn+1..4 still change text size while a page is open).
-- **The footer shows the short keys everywhere:** `Sym+R/T` (text size / picture
-  zoom), `S side` on HDMI and
+  removes, A adds, R resets; the list ends with **+ Add an app**). `1`–`5`
+  always open the five views, hide the side panel so the view gets the full
+  width (S brings it back), and work without Fn; `6`–`8` open the menu's
+  6th–8th entries. A **Side panel** entry can be added to the menu
+  so a digit hides/shows the panel.
+- **The footer shows the short keys everywhere:** `-/+ zoom` (the printed −/+
+  keys), `S side` on HDMI and
   `? Help` sit on the right of the hint line on both screens, and the list,
   entry, filter and viewer hints name their own keys.
 - **Unread feed dots:** the first launch marks the current feed as read; new posts
