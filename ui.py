@@ -173,14 +173,19 @@ class App(cs.App):
         n = "99+" if self.unread > 99 else str(self.unread or "")
         me = cs.clean(self.me.get("username")) if self.me.get("username") else ""
         if cs.side_on():
-            side = (bool(self.views), self.view, n, me, time.strftime("%H:%M"))
+            side = (bool(self.views), self.view, n, me, time.strftime("%H:%M"),
+                    tuple(cs.menu_keys()))
             self.part("side", side, (0, y0, x0 - S(14), y1), lambda d: self.side(d, side, y0, y1))
         else:
             self.st["parts"].pop("side", None)
             self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        foot = (t or tip, bool(t), bool(getattr(p, "err", "")))
+        segs = ("\u00b1 zoom",) + (() if getattr(p, "typing", False) else ("S side",)) + ("? Help",)
+        self._foot_x = w - S(MX)
+        for lab in reversed(segs):
+            self._foot_x -= UF.getlength(lab) + S(16)
+        foot = (t or tip, bool(t), bool(getattr(p, "err", "")), segs)
         self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
         # The list's "4/20" would keep the damage box full-screen while scrolling, so it is
         # a part of its own and holds still during a key burst (it updates when the burst ends).
@@ -190,9 +195,10 @@ class App(cs.App):
             cnt = self._cnt
         self._cnt, self._cnt_page = cnt, p
         if cnt and not t:
-            self.part("count", cnt, (w - S(MX) - S(240), y1, w - S(MX) - S(120), h),
-                      lambda d: d.text((w - S(MX) - S(120) - d.textlength(cnt, font=UF), y1 + S(12)),
-                                       cnt, font=UF, fill=cs.DIM))
+            cx = self._foot_x - S(8)
+            self.part("count", (cnt, cx), (cx - S(200), y1, cx, h),
+                      lambda d: d.text((cx - d.textlength(cnt, font=UF), y1 + S(12)), cnt,
+                                       font=UF, fill=cs.DIM))
         else:
             self.st["parts"].pop("count", None)
             self.sigs.pop("count", None)
@@ -254,16 +260,20 @@ class App(cs.App):
         d.line((S(MX), y0 - S(8), self.w - S(MX), y0 - S(8)), fill=cs.LINE, width=S(2))
 
     def side(self, d, side, y0, y1):
-        views, view, n, me, clock = side
+        views, view, n, me, clock, keys = side
         x, w = S(MX), S(SIDE - 24)
-        for k, v in enumerate(cs.VIEWS) if views else ():
+        tab = more.menu_table()
+        cur = cs.VIEW_KEYS[view] if views and 0 <= view < len(cs.VIEW_KEYS) else None
+        for k, key in enumerate(keys if views else ()):
+            lab = tab.get(key, (key.title(), None))[0]
             y = y0 + S(6) + k * S(58)
-            if k == view:
+            if key == cur:
                 d.rectangle((x, y, x + w, y + S(46)), fill=cs.FG)
-            c = cs.BG if k == view else cs.FG
-            d.text((x + S(14), y + S(8)), v, font=UFB, fill=c)
-            if k == 2 and n:
-                d.text((x + w - S(12) - UFB.getlength(n), y + S(8)), n, font=UFB, fill=c if k == view else cs.CODE)
+            c = cs.BG if key == cur else cs.FG
+            d.text((x + S(14), y + S(8)), fit(lab, UFB, w - S(22)), font=UFB, fill=c)
+            if key == "notices" and n:
+                d.text((x + w - S(12) - UFB.getlength(n), y + S(8)), n, font=UFB,
+                       fill=c if key == cur else cs.CODE)
         if me:
             name, f = "@" + me, mono(False, S(16))
             per = max(1, int(w / f.getlength("M")))
@@ -276,18 +286,19 @@ class App(cs.App):
         d.text((x, y1 - S(38)), clock, font=UF, fill=cs.DIM)
 
     def foot(self, d, foot, y1):
-        t, toast, bad = foot
+        t, toast, bad, segs = foot
         y = y1 + S(8)
         if toast:
             d.rectangle((S(MX) - S(8), y, self.w - S(MX) + S(8), y + S(34)), fill=cs.FG)
         else:
             d.line((S(MX), y1 + S(4), self.w - S(MX), y1 + S(4)), fill=cs.LINE, width=S(2))
-        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF,
-                                      self.w - 2 * S(MX) - S(240) - S(130)), font=UF,
-               fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
-        h = "? Help"
-        d.text((self.w - S(MX) - d.textlength(h, font=UF), y + S(4)), h, font=UF,
-               fill=cs.BG if toast else cs.DIM)
+        x = self.w - S(MX)
+        for lab in reversed(segs):
+            d.text((x - d.textlength(lab, font=UF), y + S(4)), lab, font=UF,
+                   fill=cs.BG if toast else cs.DIM)
+            x -= d.textlength(lab, font=UF) + S(16)
+        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF, x - S(MX) - S(8)),
+               font=UF, fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
 
     def key(self, k, shift=False):
         if k != "esc":

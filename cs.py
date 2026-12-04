@@ -84,13 +84,21 @@ THEMES = {
     "VT220 Amber": ("0c0600", "ffb000", "c48700", "573b00", "ffd35c"),
     "High contrast": ("000000", "ffffff", "b8b8b8", "404040", "ffd400")}
 SIZES = {"Small": 11, "Small+": 12, "Normal": 13, "Normal+": 14, "Large": 15, "Large+": 16, "Huge": 17}
+VIEWS = ["Feed", "Topics", "Notices", "Saved", "More"]
+VIEW_KEYS = ["feed", "topics", "notices", "saved", "more"]
+# What the side menu may list: the five views, then the More sections.
+MENU_KEYS = tuple(VIEW_KEYS + ["forums", "following", "friends", "watching", "mail", "chat",
+                               "guilds", "notes", "programs", "new", "me", "search", "display",
+                               "settings"])
+MENU_DEFAULT = list(VIEW_KEYS)
+MENU_MAX = 8                              # the HDMI side panel fits eight entries
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
-        "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT)}
+        "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
+        "menu": list(MENU_DEFAULT)}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 MAXLEN = 32768
-VIEWS = ["Feed", "Topics", "Notices", "Saved", "More"]
 SHIFT = {"1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
          "minus": "_", "equal": "+", "comma": "<", "dot": ">", "slash": "?", "semicolon": ":",
          "apostrophe": '"', "leftbrace": "{", "rightbrace": "}", "backslash": "|", "grave": "~"}
@@ -234,6 +242,24 @@ def set_key(action, key):
     save_ui()
 
 
+def menu_keys():
+    """The side menu's entries in order: valid keys only, no duplicates, at most MENU_MAX."""
+    m = PREF.get("menu")
+    if not isinstance(m, list):
+        return list(MENU_DEFAULT)
+    out = []
+    for k in m:
+        if isinstance(k, str) and k in MENU_KEYS and k not in out and len(out) < MENU_MAX:
+            out.append(k)
+    return out
+
+
+def set_menu(keys):
+    """Save the side menu's entries and their order."""
+    PREF["menu"] = [k for k in keys if k in MENU_KEYS][:MENU_MAX]
+    save_ui()
+
+
 def save_ui():
     for path in (UI, OLD_UI):                 # the legacy path is a fallback, not the default
         try:
@@ -247,11 +273,13 @@ def load_ui():
     try:
         with open(adopt(UI, OLD_UI)) as f:
             d = json.load(f)
-        PREF.update({k: str(d[k]) for k in PREF if k in d and k not in ("keys", "pos")})
+        PREF.update({k: str(d[k]) for k in PREF if k in d and k not in ("keys", "pos", "menu")})
         if isinstance(d.get("keys"), dict):
             PREF["keys"] = d["keys"]
         if isinstance(d.get("pos"), dict):
             PREF["pos"] = d["pos"]
+        if isinstance(d.get("menu"), list):
+            PREF["menu"] = d["menu"]
         PREF["keys"] = keys_now()                # drop missing/duplicate entries
         if "size_hdmi" not in d:                 # first run after the split: inherit the panel's size
             PREF["size_hdmi"] = PREF["size"]
@@ -883,10 +911,10 @@ class List:
         if self.tip:
             return self.tip
         if self.path == "/notifications":
-            return "Enter open  A all read  O only new  U user"
+            return "Enter open  A all read  O only new  / filter"
         if self.path == "/bookmarks":
-            return "Enter open  Del remove  R refresh"
-        return "Enter open  N write  R refresh"
+            return "Enter open  Del remove  / filter  R refresh"
+        return "Enter open  N write  / filter  R refresh"
 
     def jump(self, k):
         self.sel = 0 if k == "home" else max(0, len(self.items) - 1)
@@ -1106,7 +1134,7 @@ class Entry:
         return True
 
     def hint(self):
-        return self.err or "N/P replies  R reply  I pics  Enter menu"
+        return self.err or "N/P replies  R reply  I viewer  H hidden  Enter menu"
 
     def key(self, k):
         if self.e is None:
@@ -1677,17 +1705,21 @@ class App:
             n0 = len(d.ops)
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
-            d.text((5, BOT + 1), (t or tip)[:max(8, UCOLS - 9)], font=UF,
+            xr = W - 5
+            for lab in ("? Help", "\u00b1 zoom"):
+                tw = d.textlength(lab, font=UF)
+                d.text((xr - tw, BOT + 1), lab, font=UF, fill=DIM)
+                xr -= tw + 8
+            n = max(8, int((xr - 6) / UF.getlength("M")))
+            d.text((5, BOT + 1), (t or tip)[:n], font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
-            h = "? Help"
-            d.text((W - 5 - d.textlength(h, font=UF), BOT + 1), h, font=UF, fill=DIM)
-            sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
+            sig["foot"], sig["foot_ops"], sig["fx"] = foot, d.ops[n0:], xr
             sig["count"] = None                       # the foot fill covered the counter
         else:
             d.ops.extend(sig["foot_ops"])
         if sig.get("count") != cnt:
             n0 = len(d.ops)
-            cx = W - 62
+            cx = (sig.get("fx") or W - 62) - 6
             d.rectangle((cx - 70, BOT, cx + 5, H), fill=BG)
             if cnt:
                 d.text((cx - 4 - d.textlength(cnt, font=UF), BOT + 1), cnt, font=UF, fill=DIM)
@@ -1724,9 +1756,10 @@ class App:
             p.jump(k)
             return True
         if not self.stack and len(k) == 1 and k.isdigit():
+            import more
+            keys = menu_keys()
             i = int(k) - 1
-            if 0 <= i < len(VIEWS):          # 1..5 pick a view; typing pages never get here
-                self.view = i
+            if 0 <= i < len(keys) and more.menu_open(self, keys[i]):
                 return True
         if k == "tab" and not self.stack:
             self.view = (self.view + (-1 if shift else 1)) % len(VIEWS)
