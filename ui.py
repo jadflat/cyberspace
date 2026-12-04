@@ -319,7 +319,7 @@ class App(cs.App):
                font=UF, fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
 
     def launch_guest(self, name, screen):
-        """Yield one screen and ask the broker to start a czmulti-aware app there."""
+        """Yield one screen and ask the broker to start an app there (any app)."""
         c, scr = getattr(self, "multi", None), getattr(self, "screens", None)
         if c is None or scr is None:
             self.say("Two-app mode is off")
@@ -334,12 +334,12 @@ class App(cs.App):
             self.say("Could not start " + name)
             return False
         self.guest_running = screen
-        self.say(name + " on the " + screen.title() + "; Ctrl+Tab switches")
+        self.say(name + " on the " + screen.title() + "; Alt+Tab switches")
         return True
 
     def quit_key(self):
         if getattr(self, "guest_running", None):
-            self.say("Close the guest first: Ctrl+Tab, then Esc twice")
+            self.say("Close the guest first: Alt+Tab, then Esc twice")
             return True
         return super().quit_key()
 
@@ -565,6 +565,40 @@ class Screens:
             return self.sync(time.time() if now is None else now)
         return False
 
+    def swap_yielded(self, now=None):
+        """Alt+Delete: swap screens with the guest. We take back `cur`, release `other`,
+        then remember the guest now owns `other`."""
+        cur = self.yielded
+        if cur not in ("panel", "hdmi"):
+            return False
+        other = "hdmi" if cur == "panel" else "panel"
+        now = time.time() if now is None else now
+        # release our screen on `other` first so the guest can open it
+        if other == "panel":
+            if self.panel is not None:
+                try:
+                    self.panel.close(restore=True)
+                except (OSError, ValueError):
+                    pass
+                self.panel = None
+        else:
+            self.drop(restore=False)
+        # take back `cur`, which the guest is leaving
+        if cur == "panel":
+            try:
+                self.panel = display.Screen(self.panel_factory())
+                self.panel.old = None
+            except Exception:
+                self.panel = None
+                return False
+        else:
+            self.next = 0
+            if not self.sync(now):
+                self.yielded = other
+                return False
+        self.yielded = other
+        return True
+
     def drop(self, restore=True):
         s, self.big = self.big, None
         if s:
@@ -725,6 +759,18 @@ def run(screens, keys, shift, client=None):
                 app.multi = client = None
                 app.dirty = True
                 app.say("Multi-app stopped; keyboard is local again")
+            if client is not None:
+                sw = int(getattr(client, "swapped", 0) or 0)
+                if sw != getattr(app, "_multi_swapped", 0):
+                    app._multi_swapped = sw
+                    app._pending_swap = True
+                    app._swap_retry_at = now
+                if getattr(app, "_pending_swap", False) and now >= getattr(app, "_swap_retry_at", 0):
+                    if screens.swap_yielded(now):
+                        app._pending_swap = False
+                    else:
+                        app._swap_retry_at = now + 0.5
+                    app.dirty = True
             if client is not None and bool(client.focused) != getattr(app, "_multi_focus", None):
                 app._multi_focus = bool(client.focused)
                 app.dirty = True

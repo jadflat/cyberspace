@@ -350,11 +350,10 @@
 - Run the broker as the user (DBUS/XDG set): `python3 -B czmultid.py`.
   Cyberspace detects its socket at start and takes keys from it; with no
   broker it grabs the keyboard exactly as before.
-- `Ctrl+Tab` moves the controls between apps. The header's version shows
+- `Alt+Tab` moves the controls between apps; `Alt+Delete` swaps screens. The header's version shows
   `◉ v0.7.4` when Cyberspace has them, `○ v0.7.4` when the other app does.
-- A guest app must use the same client (`czmulti.py`) or it gets no keys while
-  the broker runs; the broker only lists apps whose `.desktop` has
-  `X-CzMulti=true`. `czguest.py` is a tiny test guest: install
+- Any app can be a guest; a guest app must use the same client (`czmulti.py`) to
+  get keys while the broker runs. `czguest.py` is a tiny test guest: install
   `packaging/czguest.desktop` into `~/.local/share/applications/`, start the
   broker, then Display → Apps → Guest → On the Panel/HDMI. It yields the
   screen, launches the guest, and reclaims the screen when the guest exits.

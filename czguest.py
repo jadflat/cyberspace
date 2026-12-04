@@ -34,6 +34,32 @@ def font(px, bold=False):
     return ImageFont.load_default()
 
 
+class Swap(Exception):
+    """Raised inside run() when the broker swaps screens; main() reopens on `args[0]`."""
+
+def other(screen):
+    return "hdmi" if screen == "panel" else "panel"
+
+def _open(screen, tries=20, delay=.25):
+    """Open a screen, retrying while the other app is still letting go."""
+    for _ in range(tries):
+        try:
+            return D.hdmi()[0] if screen == "hdmi" else D.panel()
+        except (D.NoScreen, OSError):
+            time.sleep(delay)
+    raise SystemExit("cannot open " + screen)
+
+def _close(out, restore=False):
+    try:
+        out.close(restore=restore)
+    except TypeError:
+        try:
+            out.close()
+        except Exception:
+            pass
+    except Exception:
+        pass
+
 def _bbox(d, xy, text, f):
     """Pixel box of `text` at `xy` (textbbox on new Pillow, textsize on old)."""
     if hasattr(d, "textbbox"):
@@ -148,7 +174,10 @@ def run(out, name="Guest", screen="panel", client=None,
     g = Guest(out, name, screen, client)
     g.draw_all()
     esc = float("-inf")                     # the first Esc always arms the double-Esc quit
+    start_swapped = int(getattr(client, "swapped", 0) or 0) if client is not None else 0
     while True:
+        if client is not None and int(getattr(client, "swapped", 0) or 0) != start_swapped:
+            raise Swap(other(screen))       # Alt+Delete: reopen on the other screen
         if client is not None:
             for k in client.poll():
                 now = clock()
@@ -169,12 +198,21 @@ def run(out, name="Guest", screen="panel", client=None,
 def main():
     screen = os.environ.get("CZ_SCREEN", "panel")
     name = os.environ.get("CZ_GUEST_NAME", "Guest")
-    out = D.hdmi()[0] if screen == "hdmi" else D.panel()
     client = M.connect(name, want=screen if screen in M.SCREENS else None)
     try:
-        run(out, name, screen, client)
+        while True:
+            out = _open(screen)
+            try:
+                try:
+                    run(out, name, screen, client)
+                finally:
+                    _close(out, restore=False)
+                break
+            except Swap as sw:
+                screen = sw.args[0] or other(screen)
+                time.sleep(.3)
+                continue
     finally:
-        out.close()
         if client is not None:
             client.close()
 
