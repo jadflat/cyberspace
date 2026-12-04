@@ -1710,7 +1710,7 @@ class App:
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
             # The panel's header already lists the views; keep the hint readable here.
-            segs = ["? Help", "-/+ zoom"]
+            segs = ["? Help", "1-4 zoom"]
             while len(segs) > 1 and (W - 5 - sum(UF.getlength(x) + 8 for x in segs) - 10) < 110:
                 segs.pop(1)                       # the panel keeps the hint readable
             xr = W - 5
@@ -1765,14 +1765,23 @@ class App:
             return True
         if not self.stack and len(k) == 1 and k.isdigit():
             i = int(k) - 1
-            if i < len(VIEWS):
-                self.view = i                    # 1-5 are always the five views
-                if W >= 640 and side_on():       # the view gets the full width
-                    set_side(False)
+            if i < 4:                            # 1-4: four text sizes on this screen
+                level = ("Small", "Normal", "Large", "Huge")[i]
+                set_size(level, SIZE_KEY)
+                save_ui()
+                self.restyle()
+                self.say("Text size: " + level)
+                return True
+            if i == 4:                           # 5: the HDMI side panel
+                if W >= 640:
+                    set_side(not side_on())
                     b = getattr(self, "buf", None)
                     if b:
                         b.clear()
                     self.restyle()
+                    self.say("Side panel " + ("on" if side_on() else "off"))
+                else:
+                    self.say("The side panel is on the HDMI screen")
                 return True
             import more
             keys = menu_keys()

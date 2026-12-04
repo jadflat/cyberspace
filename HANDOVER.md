@@ -73,9 +73,11 @@
   receive the letters. `Display > Arrow keys` remaps the four directions
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
-- **`1`–`5` always select the five views** at the top level, with or without
-  Fn, and close the side panel so the view gets the full width (S reopens it);
-  Tab still walks the views. `6`–`8` open the side menu's 6th–8th entries. The side
+- **The number keys** set the text size (`1`–`4`: Small, Normal, Large, Huge on
+  the current screen), `5` hides/shows the HDMI side panel, and `6`–`8` open the
+  side menu's 6th–8th entries. Views are on Tab/Shift+Tab. Fn+1..4 still
+  changes text size. The footer shows a keycap legend: `[1-4] zoom`, `[5] panel`,
+  `[?] Help`. The side
   menu is configurable (`Display → Side menu`): eight entries by default (the
   five views plus Search, New entry, Help), up to eight from the views and More
   sections, in any order; the editor's first five rows have no number because

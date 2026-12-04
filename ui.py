@@ -181,10 +181,12 @@ class App(cs.App):
             self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        segs = ("1-5 views", "-/+ zoom") + (() if getattr(p, "typing", False) else ("S side",)) + ("? Help",)
+        segs = () if (t or getattr(p, "typing", False)) else (
+            ("1-4", "zoom"), ("5", "panel"), ("?", "Help"))
         self._foot_x = w - S(MX)
-        for lab in reversed(segs):
-            self._foot_x -= UF.getlength(lab) + S(16)
+        for key, lab in reversed(segs):
+            cw = UF.getlength(key) + S(20)
+            self._foot_x -= S(20) + cw + S(8) + UF.getlength(lab)
         foot = (t or tip, bool(t), bool(getattr(p, "err", "")), segs)
         self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
         # The list's "4/20" would keep the damage box full-screen while scrolling, so it is
@@ -295,12 +297,16 @@ class App(cs.App):
             d.rectangle((S(MX) - S(8), y, self.w - S(MX) + S(8), y + S(34)), fill=cs.FG)
         else:
             d.line((S(MX), y1 + S(4), self.w - S(MX), y1 + S(4)), fill=cs.LINE, width=S(2))
-        x = self.w - S(MX)
-        for lab in reversed(segs):
-            d.text((x - d.textlength(lab, font=UF), y + S(4)), lab, font=UF,
-                   fill=cs.BG if toast else cs.DIM)
-            x -= d.textlength(lab, font=UF) + S(16)
-        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF, x - S(MX) - S(8)),
+        x = self._foot_x
+        fill = cs.mix(cs.BG, cs.FG, .12)
+        for key, lab in segs:
+            cw = d.textlength(key, font=UF) + S(20)
+            d.rectangle((x, y, x + cw - 1, y + S(26)), fill=fill, outline=cs.LINE)
+            d.text((x + S(10), y + S(4)), key, font=UF, fill=cs.FG)
+            d.text((x + cw + S(8), y + S(4)), lab, font=UF, fill=cs.DIM)
+            x += cw + S(8) + d.textlength(lab, font=UF) + S(20)
+        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF,
+                                      self._foot_x - S(MX) - S(10)),
                font=UF, fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
 
     def key(self, k, shift=False):

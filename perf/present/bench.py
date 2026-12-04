@@ -246,7 +246,7 @@ def _show(self, im, solid=(), box=None, mask=None, rain_ok=True):
     t = time.perf_counter()
     r = _old_show(self, im, solid, box, mask, rain_ok=rain_ok)
     k = "big" if self.w == 1280 else "panel"
-    SHOWT[k], SENT[k], BOX[k] = time.perf_counter() - t, (r or 0), box
+    SHOWT[k], SENT[k], BOX[k] = (time.perf_counter() - t) * 1000.0, (r or 0), box
     return r
 
 
@@ -296,7 +296,11 @@ def activate(page):
 
 
 def reset(page):
-    """The start state of a page, identical for the present-on and present-off pass."""
+    """The start state of a page, identical for the present-on and present-off pass.
+
+    The row-tile books go too: pass 1 builds a tile the first time a row scrolls into
+    view, and pass 2 must build it at the same key or the two passes would take
+    different draw paths (scroll-shift vs full paint) for the same frame."""
     activate(page)
     if page is feed:
         feed.sel = feed.top = 0
@@ -307,6 +311,10 @@ def reset(page):
         entry.shown = set()
     else:
         compose.pos, compose.ask, compose.err = 0, False, ""
+    for p in (feed, entry):
+        for attr in ("_rc", "_prevs"):
+            if hasattr(p, attr):
+                delattr(p, attr)
     for scr in (big, panel):
         scr.old = None                           # one full frame over the previous page
 
@@ -327,7 +335,9 @@ def frame(press):
     a.resize(1280, 720)
     t4 = time.perf_counter()
     return {
-        "key": t1 - t0, "hdmi": t2 - t1, "panel": t3 - t2, "tail": t4 - t3, "wall": t4 - t0,
+        "key": (t1 - t0) * 1000.0, "hdmi": (t2 - t1) * 1000.0,
+        "panel": (t3 - t2) * 1000.0, "tail": (t4 - t3) * 1000.0,
+        "wall": (t4 - t0) * 1000.0,
         "send_hdmi": SHOWT["big"], "send_panel": SHOWT["panel"],
         "present": P_MS[0], "ppx": P_PX[0], "hpx": SENT["big"],
         "box_hdmi": BOX["big"], "box_panel": BOX["panel"],
