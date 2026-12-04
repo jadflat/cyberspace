@@ -92,6 +92,12 @@ class Keys:
     def poll(self, timeout):
         return list(self.k.poll(timeout))
 
+    def grab(self):
+        self.k.grab()
+
+    def ungrab(self):
+        self.k.ungrab()
+
     def held(self):
         return self.k.held()
 
