@@ -293,10 +293,10 @@ a.key("f2"); assert C.PREF["size"] == zs[i + 1], C.PREF
 a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
 a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
 a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
-# 1-4 set four text sizes on both screens; 5 toggles the HDMI side panel
+# 1-4 set four panel text sizes; HDMI keeps its own; 5 toggles the side panel
 C.set_size("Normal", "size"); C.set_size("Normal", "size_hdmi")
-a.key("1"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Small", "Small"), C.PREF
-a.key("4"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Huge", "Huge"), C.PREF
+a.key("1"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Small", "Normal"), C.PREF
+a.key("4"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Huge", "Normal"), C.PREF
 a.key("2"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Normal", "Normal"), C.PREF
 before = C.side_on()
 a.key("5")
