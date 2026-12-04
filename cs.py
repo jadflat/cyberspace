@@ -149,9 +149,9 @@ def set_size(name, key=None):
     if H < 300:                          # the small panel: the heavier face reads better
         F = mono(True, p)
     COLS = int((W - EDGE) / F.getlength("M"))
-    if H < 300:                          # the panel's own bars grow with the chosen size
+    if H < 300:                          # the panel's bars: hint line + the 4-8 labels
         TOP = max(17, LH + 3)
-        BOT = H - max(15, LH + 2)
+        BOT = H - max(36, LH + 24)
 
 
 def look():
@@ -1708,31 +1708,30 @@ class App:
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
         cnt = p.count() if hasattr(p, "count") else ""
-        foot = (k, t, bool(t), bool(getattr(p, "err", "")), tip)
+        foot = (k, t, bool(t), bool(getattr(p, "err", "")), tip, PREF["size"])
         if sig.get("foot") != foot:
             n0 = len(d.ops)
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
-            # The panel's header already lists the views; keep the hint readable here.
-            segs = ["? Help", "1-4 zoom"]
-            while len(segs) > 1 and (W - 5 - sum(UF.getlength(x) + 8 for x in segs) - 10) < 110:
-                segs.pop(1)                       # the panel keeps the hint readable
-            xr = W - 5
-            for lab in segs:
-                tw = d.textlength(lab, font=UF)
-                d.text((xr - tw, BOT + 1), lab, font=UF, fill=DIM)
-                xr -= tw + 8
-            n = max(8, int((xr - 6) / UF.getlength("M")))
+            n = max(8, int((W - 70) / UF.getlength("M")))
             d.text((5, BOT + 1), (t or tip)[:n], font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
-            sig["foot"], sig["foot_ops"], sig["fx"] = foot, d.ops[n0:], xr
+            # The five keys under the display (4-8): label each one where it sits.
+            labf = mono(False, 9)
+            for lab, x in zip(("Small", "Normal", "Large", "Huge", "Panel"),
+                              (49, 105, 161, 217, 273)):
+                tw = d.textlength(lab, font=labf)
+                d.text((x - tw / 2, H - 14), lab, font=labf,
+                       fill=CODE if lab == PREF["size"] else DIM)
+                d.line((x, H - 4, x, H - 2), fill=LINE)
+            sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
             sig["count"] = None                       # the foot fill covered the counter
         else:
             d.ops.extend(sig["foot_ops"])
         if sig.get("count") != cnt:
             n0 = len(d.ops)
             cx = (sig.get("fx") or W - 62) - 6
-            d.rectangle((cx - 70, BOT, cx + 5, H), fill=BG)
+            d.rectangle((cx - 70, BOT, cx + 5, min(H, BOT + LH + 3)), fill=BG)
             if cnt:
                 d.text((cx - 4 - d.textlength(cnt, font=UF), BOT + 1), cnt, font=UF, fill=DIM)
             sig["count"], sig["count_ops"] = cnt, d.ops[n0:]
@@ -1768,15 +1767,15 @@ class App:
             p.jump(k)
             return True
         if not self.stack and len(k) == 1 and k.isdigit():
-            i = int(k) - 1
-            if i < 4:                            # 1-4: four panel text sizes
-                level = ("Small", "Normal", "Large", "Huge")[i]
+            i = int(k) - 1                       # keys 4-8 sit under the display
+            if 3 <= i <= 6:                      # 4-7: the four panel text sizes
+                level = ("Small", "Normal", "Large", "Huge")[i - 3]
                 set_size(level, "size")
                 save_ui()
                 self.restyle()
                 self.say("Panel text size: " + level)
                 return True
-            if i == 4:                           # 5: the HDMI side panel
+            if i == 7:                           # 8: the HDMI side panel
                 if W >= 640 and hasattr(self, "toggle_side"):
                     self.toggle_side()
                 elif W >= 640:
@@ -1788,10 +1787,6 @@ class App:
                 else:
                     self.say("The side panel is on the HDMI screen")
                 return True
-            import more
-            keys = menu_keys()
-            if 5 <= i < len(keys) and more.menu_open(self, keys[i]):
-                return True                      # 6-8 are the menu's 6th-8th entries
         if k == "tab" and not self.stack:
             self.view = (self.view + (-1 if shift else 1)) % len(VIEWS)
         elif k in ("esc", "backspace"):

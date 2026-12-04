@@ -288,18 +288,24 @@ go("kp8"); assert C.PREF[SKEY] == zs[i + 1], C.PREF
 go("kp7"); assert C.PREF[SKEY] == "Normal", C.PREF
 go("equal"); assert C.PREF[SKEY] == zs[i + 1]
 go("minus"); assert C.PREF[SKEY] == "Normal"
-# Fn+1/2 change the panel, Fn+3/4 the HDMI, regardless of which screen is current
+# Fn+1/2 change the panel, Fn+3/4 the HDMI while a page is open (at the top level
+# the number row is the 1-4 panel zoom, even when it arrives as f1-f4)
+a.push(C.List(a, "Size", "/x", lambda it: ("x", "", "", ""), lambda it: None))
 a.key("f2"); assert C.PREF["size"] == zs[i + 1], C.PREF
 a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
 a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
 a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
-# 1-4 set four panel text sizes; HDMI keeps its own; 5 toggles the side panel
+a.pop()
+a.key("f4"); assert C.PREF["size"] == "Small", C.PREF     # f4 at top level = digit 4
+a.key("f5"); assert C.PREF["size"] == "Normal", C.PREF
+# 4-7 set four panel text sizes (the keys under the display); 8 is the side panel
 C.set_size("Normal", "size"); C.set_size("Normal", "size_hdmi")
-a.key("1"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Small", "Normal"), C.PREF
-a.key("4"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Huge", "Normal"), C.PREF
-a.key("2"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Normal", "Normal"), C.PREF
+a.key("4"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Small", "Normal"), C.PREF
+a.key("7"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Huge", "Normal"), C.PREF
+a.key("5"); assert (C.PREF["size"], C.PREF["size_hdmi"]) == ("Normal", "Normal"), C.PREF
+a.key("1"); assert C.PREF["size"] == "Normal", C.PREF
 before = C.side_on()
-a.key("5")
+a.key("8")
 if HD:
     assert C.side_on() != before, C.side_on()
 else:
@@ -549,26 +555,11 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
-# 6-8 are the side menu's 6th-8th entries
-C.set_menu(["feed", "topics", "notices", "saved", "more", "notes", "mail", "chat"])
-row = lambda it: ("x", "", "", "")
-views = [f4] + [C.List(a, v, "/x", row, lambda it: None) for v in C.VIEWS[1:]]
-a.views, a.stack, a.view = views, [], 3
-a.key("6")
-assert isinstance(a.page(), M.List) and "Notes" in a.page().title, type(a.page())
-a.pop()
 e = M.SideMenu(a)                          # left/right reorders and saves
 e.key("down"); e.key("left")
 assert C.menu_keys()[:2] == ["topics", "feed"], C.menu_keys()
 C.set_menu(C.MENU_DEFAULT)
 assert C.menu_keys() == C.MENU_DEFAULT
-# the Side panel entry is a menu action, so it can be given a digit
-C.set_menu(["feed", "topics", "notices", "saved", "more", "side"])
-a.views, a.stack, a.view = views, [], 0
-before = C.side_on()
-a.key("6")
-assert C.side_on() != before, (before, C.side_on())
-C.set_side(True); a.buf.clear(); a.restyle()
 C.set_menu(C.MENU_DEFAULT)
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))

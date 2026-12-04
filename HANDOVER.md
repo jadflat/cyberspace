@@ -74,14 +74,14 @@
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
 - **The number keys** set the panel text size (`1`–`4`: Small, Normal, Large, Huge;
-  HDMI keeps Fn+3/4), `5` hides/shows the HDMI side panel, and `6`–`8` open the
-  side menu's 6th–8th entries. Views are on Tab/Shift+Tab. Fn+1..4 still
-  changes text size. The footer shows a keycap legend: `[1-4] zoom`, `[5] panel`,
+  HDMI keeps Fn+3/4), `8` hides/shows the HDMI side panel; the labels for the
+  five keys sit under the display. Views are on Tab/Shift+Tab. Fn+1..4 still
+  changes text size. The footer shows a keycap legend: `[4-7] zoom`, `[8] panel`,
   `[?] Help`. The side
   menu is configurable (`Display → Side Menu`): eight entries by default (the
   five views plus Search, New entry, Help), up to eight from the views and More
   sections, in any order; the editor's first five rows have no number because
-  `1`–`5` are fixed to the views, and the last three rows are the `6`–`8` keys.
+  the dock is display-only (the digits are the 4–8 keys under the screen).
   A **Side Panel** entry is in the picker, so a slot can hide/show the panel.
 - **The footer's key strip** shows `-/+ zoom` (the printed −/+ keys), `S side`
   (HDMI) and `? Help` on
@@ -183,7 +183,7 @@
 - **The live Entry renderer is `tiles.entry_draw`, not `cs.Entry.draw`:** `tiles.py`
   monkey-patches the class at import; the whole-line `_page`/`_view` logic must stay
   in both copies or the footer will cut a line again.
-- **`1`–`5` select a view** at the top level; typing pages receive the digits.
+- **`4`–`8` are the on-screen keys**: 4–7 panel text size, 8 side panel.
 - **Page turns are strip sends:** the output buffer rows shift in C
   (`cz_shift_buf`), the body image shifts by rotating Pillow's row pointers
   (`cz_rotate4`, no pixel copy), and only the repainted rows are sent; `test.py`

@@ -44,9 +44,8 @@ Manual install without the package manager: copy the folder to
 | Key | What |
 |---|---|
 | `Tab` / `Shift+Tab` | next / previous view (Feed, Topics, Notices, Saved, More) |
-| `1`–`4` | panel text size (Small, Normal, Large, Huge); HDMI has Fn+3/4 |
-| `5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
-| `6`–`8` | open the side menu's 6th–8th entries |
+| `4`–`7` | panel text size (Small, Normal, Large, Huge), labelled under the keys |
+| `8` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
 | `S` | show / hide the HDMI side panel (also Display → Side Panel) |
 | `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
