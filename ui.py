@@ -340,7 +340,7 @@ class App(cs.App):
 
     def quit_key(self):
         if getattr(self, "guest_running", None):
-            self.say("Close the guest first: Alt+Tab, then Esc twice")
+            self.say("Alt+Tab, Esc twice")
             return True
         return super().quit_key()
 

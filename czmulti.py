@@ -79,12 +79,16 @@ def state_path():
 
 def read_state():
     """The last status the broker wrote, or {}."""
-    try:
-        with open(state_path()) as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    for _ in range(4):                   # Windows: the broker may be replacing it; retry
+        try:
+            with open(state_path()) as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except OSError:
+            time.sleep(.003)
+        except ValueError:
+            return {}
+    return {}
 
 
 def badge(name, focused):
@@ -199,6 +203,10 @@ class Client:
 
     def request_focus(self):
         return self._send({"t": "focus"})
+
+    def keyboard(self, on):
+        """Release the real keyboard to a child (e.g. a game) or take it back."""
+        return self._send({"t": "keys", "on": bool(on)})
 
     def claim(self, screen):
         if screen not in SCREENS:

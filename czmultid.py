@@ -118,6 +118,7 @@ class Broker:
         self.guests = {}                  # pid -> dict(app, screen, proc)
         self.mirror = False
         self._keys_on = True              # a guest running a game can take the keyboard
+        self._keys_client = None          # the client that took it
         self._held = set()
         self._tab = False
         self._swaptab = False
@@ -171,16 +172,25 @@ class Broker:
             return
         c.setblocking(False)
         fd = c.fileno()
-        self.clients[fd] = {"sock": c, "app": "?", "pid": 0, "want": None, "buf": b""}
+        self.clients[fd] = {"sock": c, "app": "?", "pid": 0, "want": None, "buf": b"",
+                            "out": b"", "fd": fd}
         self.order.append(fd)
         self.sel.register(c, selectors.EVENT_READ)
         log("connect", fd)
 
-    def _drop(self, fd, tell=True):
+    def _drop(self, fd, tell=True, why=""):
         c = self.clients.pop(fd, None)
         if not c:
             return
-        log("drop", c["app"], "pid", c["pid"])
+        log("drop", c["app"], "pid", c["pid"], why)
+        if not self._keys_on and self._keys_client == fd:
+            self._keys_client, self._keys_on = None, True
+            if self.keys is not None:
+                try:
+                    self.keys.grab()
+                except (OSError, AttributeError):
+                    pass
+            log("keys back to the broker")
         try:
             self.sel.unregister(c["sock"])
         except (KeyError, ValueError):
@@ -194,6 +204,10 @@ class Broker:
         for s, own in self.owners.items():
             if own and own[1] == c["pid"] and own[0] == c["app"]:
                 self.owners[s] = None
+        g = self.guests.pop(c["pid"], None)
+        if g:                        # a guest whose connection died: tell the apps
+            self._broadcast({"t": "guest", "name": g["app"], "pid": c["pid"],
+                             "screen": g["screen"], "exit": True})
         if self.focus == fd:
             self.focus = next((x for x in self.order if x in self.clients), None)
             if self.focus is not None:
@@ -204,11 +218,28 @@ class Broker:
         c = self.clients.get(fd)
         if not c:
             return False
+        data = (json.dumps(d, separators=(",", ":")) + "\n").encode()
+        return self._flush(c, data)
+
+    def _flush(self, c, data=None):
+        """Send `data` and anything queued.  An app that is not reading right now
+        (a guest waiting on its game) gets a queue instead of a drop; only a
+        genuinely stuck (queue over a quarter megabyte) or dead socket is dropped."""
+        buf = c["out"] + data if data else c["out"]
+        c["out"] = b""
         try:
-            c["sock"].sendall((json.dumps(d, separators=(",", ":")) + "\n").encode())
+            while buf:
+                buf = buf[c["sock"].send(buf):]
             return True
-        except OSError:
-            self._drop(fd)
+        except (BlockingIOError, InterruptedError):
+            c["out"] = buf
+            if len(buf) > 262144:
+                c["out"] = b""
+                self._drop(c["fd"], why="queue full")
+                return False
+            return True
+        except OSError as e:
+            self._drop(c["fd"], why=f"send: {e}")
             return False
 
     def _broadcast(self, d, skip=None):
@@ -223,7 +254,7 @@ class Broker:
         except (BlockingIOError, OSError):
             return
         if not chunk:
-            self._drop(fd)
+            self._drop(fd, why="eof")
             return
         c["buf"] += chunk
         while b"\n" in c["buf"]:
@@ -276,19 +307,20 @@ class Broker:
         elif t == "apps":
             table = desktop_apps(self.apps_dirs)
             self._send(fd, {"t": "apps",
-                            "items": sorted(table)})
+                            "items": sorted(n for n, a in table.items() if a[2])})
         elif t == "mirror":
             self._mirror(bool(m.get("on")))
         elif t == "keys":
-            self._keys(bool(m.get("on", True)))
+            self._keys(fd, bool(m.get("on", True)))
         elif t == "bye":
-            self._drop(fd)
+            self._drop(fd, why="bye")
 
-    def _keys(self, on):
+    def _keys(self, fd, on):
         """Let a guest take the real keyboard (grab/ungrab) and stop routing it here."""
         if on == self._keys_on:
             return
         self._keys_on = on
+        self._keys_client = None if on else fd
         if self.keys is None:
             return
         try:
@@ -503,6 +535,10 @@ class Broker:
                         self._key(evs)
                 else:
                     self._read(sk.fileobj.fileno())
+            for fd in list(self.clients):        # retry queued output to busy apps
+                c = self.clients.get(fd)
+                if c and c["out"]:
+                    self._flush(c)
             self._reap()
             if not self.clients:
                 if idle_from is None:
