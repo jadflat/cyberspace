@@ -448,13 +448,17 @@ def get_keys():
 
 
 class Screens:
-    """The panel always, and HDMI too when it is connected and wanted. Both show the same app."""
-    def __init__(self, panel):
+    """The panel and HDMI; one of them can be yielded to another app."""
+    def __init__(self, panel, panel_factory=None):
         self.panel = display.Screen(panel)
+        self.panel_factory = panel_factory or display.panel
         self.big, self.next, self.why, self.said = None, 0, "", ""
+        self.yielded = None                  # "panel"/"hdmi" while a guest owns it
 
     def sync(self, now):
         """Opens or drops HDMI. True when the set of screens changed."""
+        if self.yielded == "hdmi":           # the guest owns it; do not take it back
+            return False
         if not (now >= self.next or now < self.next - 120):
             return False
         self.next = now + 3
@@ -475,10 +479,57 @@ class Screens:
         return False
 
     def all(self):
-        return ([self.big] if self.big else []) + [self.panel]
+        return [s for s in (self.big, self.panel) if s]
 
     def primary(self):
         return self.big or self.panel
+
+    def yield_screen(self, name):
+        """Hands the panel or HDMI to another app; never yields the only screen."""
+        if name == "panel":
+            if self.panel is None or self.big is None:
+                return False
+            s, self.panel = self.panel, None
+            try:
+                if getattr(s.out, "mirror", False):
+                    s.out.mirror = False     # a guest owns it now: do not restart the mirror
+            except Exception:
+                pass
+            try:
+                s.close()
+            except (OSError, ValueError):
+                pass
+            self.yielded = "panel"
+            return True
+        if name == "hdmi":
+            if self.big is None or self.panel is None:
+                return False
+            self.drop()
+            self.yielded = "hdmi"
+            return True
+        return False
+
+    def reclaim_screen(self, name, now=None):
+        """Takes a yielded screen back after the guest exits."""
+        if name == "panel":
+            if self.panel is not None:
+                return True
+            try:
+                self.panel = display.Screen(self.panel_factory())
+            except Exception:
+                return False
+            self.panel.old = None
+            if self.yielded == "panel":
+                self.yielded = None
+            return True
+        if name == "hdmi":
+            if self.big is not None:
+                return True
+            if self.yielded == "hdmi":
+                self.yielded = None
+            self.next = 0
+            return self.sync(time.time() if now is None else now)
+        return False
 
     def drop(self):
         s, self.big = self.big, None
@@ -490,7 +541,9 @@ class Screens:
 
     def close(self):
         self.drop()
-        self.panel.close()
+        if self.panel is not None:
+            self.panel.close()
+            self.panel = None
 
 
 def show(app, screens, scr):
@@ -542,6 +595,9 @@ def run(screens, keys, shift, client=None):
             now = time.time()
             changed = screens.sync(now)
             s = screens.primary()
+            if s is None:
+                time.sleep(.02)
+                continue
             if active != (s.w, s.h):
                 active = (s.w, s.h)
                 setup(*active, reload=False)
