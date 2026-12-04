@@ -117,6 +117,7 @@ class Broker:
         self.owners = {s: None for s in M.SCREENS}   # screen -> (app, pid)
         self.guests = {}                  # pid -> dict(app, screen, proc)
         self.mirror = False
+        self._keys_on = True              # a guest running a game can take the keyboard
         self._held = set()
         self._tab = False
         self._swaptab = False
@@ -179,6 +180,7 @@ class Broker:
         c = self.clients.pop(fd, None)
         if not c:
             return
+        log("drop", c["app"], "pid", c["pid"])
         try:
             self.sel.unregister(c["sock"])
         except (KeyError, ValueError):
@@ -277,8 +279,22 @@ class Broker:
                             "items": sorted(table)})
         elif t == "mirror":
             self._mirror(bool(m.get("on")))
+        elif t == "keys":
+            self._keys(bool(m.get("on", True)))
         elif t == "bye":
             self._drop(fd)
+
+    def _keys(self, on):
+        """Let a guest take the real keyboard (grab/ungrab) and stop routing it here."""
+        if on == self._keys_on:
+            return
+        self._keys_on = on
+        if self.keys is None:
+            return
+        try:
+            (self.keys.grab if on else self.keys.ungrab)()
+        except (OSError, AttributeError):
+            pass
 
     def _set_focus(self, fd):
         if fd not in self.clients:
@@ -445,7 +461,12 @@ class Broker:
             tmp = self.state_path + ".tmp"
             with open(tmp, "w") as f:
                 json.dump(d, f)
-            os.replace(tmp, self.state_path)
+            for _ in range(25):          # Windows: a reader may hold the target; retry
+                try:
+                    os.replace(tmp, self.state_path)
+                    break
+                except OSError:
+                    time.sleep(.004)
         except OSError:
             pass
 
@@ -459,7 +480,7 @@ class Broker:
         while not self._stop:
             timeout = .05
             try:
-                events = self.keys.poll(timeout) if self.keys else []
+                events = self.keys.poll(timeout) if self.keys and self._keys_on else []
             except OSError:
                 events = []
             if events:
@@ -473,6 +494,13 @@ class Broker:
             for sk, _ in self.sel.select(0):
                 if sk.fileobj is self.srv:
                     self._accept()
+                elif sk.fileobj == self.kfd:
+                    try:                    # keys that landed between poll() and select()
+                        evs = self.keys.poll(0) if self.keys else []
+                    except OSError:
+                        evs = []
+                    if evs:
+                        self._key(evs)
                 else:
                     self._read(sk.fileobj.fileno())
             self._reap()
