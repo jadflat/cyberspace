@@ -97,6 +97,9 @@ class Client:
     def __init__(self, app, screens=SCREENS, want=None, timeout=2.0):
         self.app, self.focused, self.screen = app, False, None
         self.shift_down = False
+        self.lease_ok = None
+        self.app_list = None
+        self.guest = None
         self._keys = []
         self.screens, self.error, self._buf = tuple(screens), "", b""
         self.socks = []
@@ -157,8 +160,13 @@ class Client:
         if t == "focus":
             self.focused = bool(ev.get("on"))
         elif t == "lease":
+            self.lease_ok = bool(ev.get("ok"))
             if ev.get("ok"):
                 self.screen = ev.get("screen")
+        elif t == "apps":
+            self.app_list = [str(x) for x in (ev.get("items") or [])]
+        elif t == "guest":
+            self.guest = ev
         elif t == "welcome":
             self.focused = bool(ev.get("focus"))
             self.screen = ev.get("screen")
