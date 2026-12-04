@@ -183,7 +183,7 @@ class Broker:
         if not c:
             return
         log("drop", c["app"], "pid", c["pid"], why)
-        if not self._keys_on and self._keys_client == fd:
+        if not self._keys_on and self._keys_client == fd and c["pid"]:
             self._keys_client, self._keys_on = None, True
             if self.keys is not None:
                 try:
@@ -320,6 +320,8 @@ class Broker:
         if on == self._keys_on:
             return
         self._keys_on = on
+        who = (self.clients.get(fd) or {}).get("app", "?")
+        log("keys", "to" if not on else "from", who)
         self._keys_client = None if on else fd
         if self.keys is None:
             return
