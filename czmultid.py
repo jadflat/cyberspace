@@ -226,6 +226,7 @@ class Broker:
                 self._send(self.focus, {"t": "focus", "on": True})
                 self._follow_focus()
         if not self.clients and not self.guests:
+            self._clear_panel()
             self._launcher(False)               # nobody left: the launcher takes the panel back
             try:
                 self.keys.ungrab()              # and its keys: a deaf launcher never redraws
@@ -283,6 +284,16 @@ class Broker:
             except ValueError:
                 continue
             self._message(fd, msg)
+
+    def _clear_panel(self):
+        """The launcher draws over what is on the panel, not under it: wipe the guest's
+        last frame so its art does not ghost through the menu."""
+        try:
+            with open("/dev/fb1", "r+b") as f:
+                f.seek(0)
+                f.write(b"\0" * (320 * 170 * 2))
+        except OSError:
+            pass
 
     def _launcher(self, stop):
         """Pause/resume the M5 launcher.  The broker owns it for the whole two-app
@@ -609,6 +620,7 @@ class Broker:
         self.close()
 
     def close(self):
+        self._clear_panel()
         self._launcher(False)               # the broker is leaving: the launcher takes over
         for fd in list(self.clients):
             self._send(fd, {"t": "bye"})
