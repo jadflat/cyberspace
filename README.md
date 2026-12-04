@@ -44,7 +44,7 @@ Manual install without the package manager: copy the folder to
 | `1`–`4` | text size on the current screen (Small, Normal, Large, Huge) |
 | `5` | hide / show the HDMI side panel (also `S`) |
 | `6`–`8` | open the side menu's 6th–8th entries |
-| `S` | show / hide the HDMI side panel (also Display → Side panel) |
+| `S` | show / hide the HDMI side panel (also Display → Side Panel) |
 | `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
 | `/` | filter the current list by any words in its rows (Esc clears, then closes) |
