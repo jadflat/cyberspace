@@ -125,6 +125,7 @@ class Broker:
         self.mirror = False
         self._keys_on = True              # a guest running a game can take the keyboard
         self._keys_client = None          # the client that took it
+        self._game_client = None          # whose game holds the keys, across focus moves
         self._held = set()
         self._tab = False
         self._swaptab = False
