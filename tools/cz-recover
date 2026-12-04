@@ -4,7 +4,15 @@
 # restores the launcher's CRTC, wakes the launcher, restarts the mirror.
 # Safe to run any time; the launcher ends up with the keys and both screens live.
 echo "== cz-recover"
-# 1. stray apps (anything that owns a screen or the keyboard)
+# the panic watcher runs us as root; talk to the user session's bus regardless
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/1000}
+export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
+# root cannot connect to the user bus: run the user-level commands as pi
+if [ "$(id -u)" = 0 ]; then
+    U="sudo -u pi env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
+else
+    U=""
+fi
 for pat in cyberspace.py abgames.py retroplay czdj czdj_launch cz-dj; do
     pkill -TERM -f "$pat" 2>/dev/null
 done
@@ -13,7 +21,7 @@ for pat in cyberspace.py abgames.py retroplay czdj czdj_launch cz-dj; do
     pkill -KILL -f "$pat" 2>/dev/null
 done
 # 2. the broker: restart the service so it holds no stale state or grab
-systemctl --user restart czmulti 2>/dev/null
+$U systemctl --user restart czmulti 2>/dev/null
 # 3. the panel: wipe the guest's last frame, restore the launcher's CRTC
 python3 -B -c 'f = open("/dev/fb1", "r+b")
 try:
@@ -27,7 +35,7 @@ for p in $(pgrep -f '^/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch$'); do
     kill -CONT "$p" 2>/dev/null
 done
 # 5. the mirror: back on for the HDMI copy
-systemctl --user start cz-hdmi-mirror 2>/dev/null
+$U systemctl --user start cz-hdmi-mirror 2>/dev/null
 # 6. the launcher repaints its full menu only on a state change: after the wipe,
 #    nudge it with two arrow taps so the menu is drawn over the clean panel
 sleep 2
@@ -44,8 +52,8 @@ sleep 1
 # 6. report
 echo "== state"
 pgrep -af 'czmultid|czdj|abgames|retroplay|cyberspace.py' | grep -v grep || echo "apps: none"
-echo "broker:  $(systemctl --user is-active czmulti)"
-echo "mirror:  $(systemctl --user is-active cz-hdmi-mirror)"
+echo "broker:  $($U systemctl --user is-active czmulti)"
+echo "mirror:  $($U systemctl --user is-active cz-hdmi-mirror)"
 for p in $(pgrep -f '^/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch$'); do
     echo "launcher: $(ps -o stat= -p "$p" 2>/dev/null)"
 done
