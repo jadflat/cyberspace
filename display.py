@@ -264,13 +264,13 @@ class Drm:
             o = (y + k) * self.stride + x * 4
             self.mm[o:o + n] = b[k * n:k * n + n]
 
-    def close(self):
+    def close(self, restore=True):
         def quiet(fn):
             try:
                 fn()
             except (OSError, ValueError):
                 pass
-        if self.old and self.old[3] and self.fb:          # the picture that was there before
+        if restore and self.old and self.old[3] and self.fb:   # the picture that was there before
             o, one = self.old, (ctypes.c_uint32 * 1)(self.con)
             quiet(lambda: call(self.fd, 0xA2, CRTC, addr(one), 1, *o[2:6], 0, o[7], o[8]))
         if self.mm:
@@ -504,14 +504,14 @@ class PanelDrm:
             o = (y + k) * self.stride + x * 2
             self.mm[o:o + n] = b[k * n:k * n + n]
 
-    def close(self):
+    def close(self, restore=True):
         def quiet(fn):
             try:
                 fn()
             except (OSError, ValueError):
                 pass
         restored = False
-        if self.old and self.old[3] and self.fb and self.crtc:
+        if restore and self.old and self.old[3] and self.fb and self.crtc:
             o, one = self.old, (ctypes.c_uint32 * 1)(self.con)
             try:
                 call(self.fd, 0xA2, CRTC, addr(one), 1, *o[2:6], 0, o[7], o[8])
@@ -791,8 +791,10 @@ class Screen:
                 n += got
         return n
 
-    def close(self):
+    def close(self, restore=True):
         try:
+            self.out.close(restore=restore)
+        except TypeError:
             self.out.close()
         finally:
             unmirror(self.mirror)

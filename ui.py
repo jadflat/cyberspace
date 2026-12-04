@@ -523,7 +523,7 @@ class Screens:
             except Exception:
                 pass
             try:
-                s.close()
+                s.close()                    # restore the launcher behind the guest
             except (OSError, ValueError):
                 pass
             self.yielded = "panel"
@@ -531,7 +531,7 @@ class Screens:
         if name == "hdmi":
             if self.big is None or self.panel is None:
                 return False
-            self.drop()
+            self.drop(restore=False)
             self.yielded = "hdmi"
             return True
         return False
@@ -558,11 +558,11 @@ class Screens:
             return self.sync(time.time() if now is None else now)
         return False
 
-    def drop(self):
+    def drop(self, restore=True):
         s, self.big = self.big, None
         if s:
             try:
-                s.close()
+                s.close(restore=restore)
             except (OSError, ValueError):
                 pass
 

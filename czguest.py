@@ -8,7 +8,7 @@ The screen is drawn once; a key or focus event patches one line and presents onl
 box (a full present costs ~25 ms on the 320x170 panel).  Importing this module opens no
 screen: everything runs from main(), under the usual __main__ guard.
 """
-import os, sys, time
+import os, signal, sys, time
 
 APP = "/home/pi/czapps/cyberspace"
 sys.path.insert(0, APP)
