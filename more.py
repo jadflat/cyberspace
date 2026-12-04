@@ -1061,6 +1061,81 @@ class KeyMap:
         return True
 
 
+class SideMenu(Menu):
+    """Display > Side menu: the HDMI side panel's entries and their order.
+
+    Up/Down picks an entry, Left/Right moves it, Enter removes it, A adds one from
+    the views and More sections, R restores the default five views. The menu is
+    also the 1-8 shortcut list, in the same order."""
+    def __init__(self, app):
+        super().__init__(app, "Side menu", [],
+                         tip="\u2191\u2193 pick  \u2190\u2192 order  Enter remove  A add  R reset")
+        self.refresh()
+
+    def refresh(self):
+        tab = menu_table()
+        self.keys = cs.menu_keys()
+        self.items = [(f"{i + 1}  {tab[k][0] if k in tab else k}", None)
+                      for i, k in enumerate(self.keys)]
+        self.sel = max(0, min(self.sel, len(self.items) - 1))
+        self.app.restyle()
+
+    def draw(self, d):
+        if not self.items:
+            self.app.center(d, "Empty: A adds an app", cs.DIM)
+            return
+        super().draw(d)
+
+    def key(self, k):
+        n = len(self.items)
+        if k in ("up", "down") and n:
+            self.sel = (self.sel + (-1 if k == "up" else 1)) % n
+            return True
+        if k in ("left", "right") and n:
+            j = self.sel + (-1 if k == "left" else 1)
+            if 0 <= j < n:
+                ks = list(self.keys)
+                ks[self.sel], ks[j] = ks[j], ks[self.sel]
+                self.sel = j
+                cs.set_menu(ks)
+                self.refresh()
+            return True
+        if k == "enter" and n:
+            ks = list(self.keys)
+            ks.pop(self.sel)
+            cs.set_menu(ks)
+            self.refresh()
+            return True
+        if k == "a":
+            self.app.push(SideMenuAdd(self.app, self))
+            return True
+        if k == "r":
+            cs.set_menu(cs.MENU_DEFAULT)
+            self.sel = 0
+            self.refresh()
+            self.app.say("Side menu reset")
+            return True
+        return super().key(k)
+
+
+class SideMenuAdd(Menu):
+    """The entries not on the side menu yet; Enter appends one."""
+    def __init__(self, app, parent):
+        self.parent = parent
+        tab, have = menu_table(), set(parent.keys)
+        self.keys = [k for k in cs.MENU_KEYS if k not in have and k in tab]
+        super().__init__(app, "Add to side menu",
+                         [(tab[k][0], (lambda k=k: self.take(k))) for k in self.keys],
+                         tip="Enter adds  Esc back")
+
+    def take(self, k):
+        if len(cs.menu_keys()) >= cs.MENU_MAX:
+            self.app.say(f"Up to {cs.MENU_MAX} entries")
+            return
+        cs.set_menu(cs.menu_keys() + [k])
+        self.parent.refresh()
+
+
 class FilterPage:
     """The / filter over the current list; Esc clears, then closes and restores."""
     typing = True
@@ -1077,7 +1152,7 @@ class FilterPage:
         self.p.draw(d)
 
     def hint(self):
-        return "Type to filter  Enter open  Esc back" + ("  /" + self.q if self.q else "")
+        return "Type to filter  Enter open  Esc clears/back" + ("  /" + self.q if self.q else "")
 
     def count(self):
         return self.f.count()
@@ -1146,6 +1221,7 @@ def display_menu(app):
         ("Text size (HDMI)", lambda: sizes(app, "size_hdmi")),
         ("Line spacing", lambda: app.push(line_menu(app))),
         ("Side panel", lambda: toggle_side(app)),
+        ("Side menu", lambda: app.push(SideMenu(app))),
         ("Arrow keys", lambda: app.push(KeyMap(app))),
         ("Help", lambda: helpmod.open_help(app)),
         ("HDMI screen", lambda: choice(app, "HDMI screen", "hdmi",
@@ -1172,16 +1248,48 @@ def me_menu(app):
         ("Edit my profile", lambda: profile(app))], tip="Enter picks  Esc back")
 
 
-def more_menu(app):
-    def go(i):
-        return lambda: setattr(app, "view", i)
+def _view(i):
+    return lambda app: setattr(app, "view", i)
 
-    return Grid(app, "Sections", [
-        ("Discussions", go(0)), ("Interests", go(1)), ("Notices", go(2)),
-        ("Saved", go(3)), ("Forums", lambda: guilds(app)), ("Following", lambda: follows(app, "following")),
-        ("Friends", lambda: follows(app, "followers")), ("Watching", lambda: watched(app)),
-        ("Mail", lambda: cmail(app)), ("Chat", lambda: rooms(app)), ("My guilds", lambda: user_guilds(app, "me")),
-        ("Notes", lambda: notes(app)), ("Programs", lambda: programs(app)), ("New entry", lambda: app.push(new_entry(app))),
-        ("Me", lambda: app.push(me_menu(app))), ("Search", lambda: search(app)),
-        ("Display", lambda: app.push(display_menu(app))),
-        ("Settings", lambda: settings(app))], tip="Enter opens  Arrows move  Tab view")
+
+# The five views and the More sections, in one table: the More grid, the side menu and
+# the numeric shortcuts all read it, so a section exists once.
+VIEW_ITEMS = [("feed", "Feed", _view(0)), ("topics", "Topics", _view(1)),
+              ("notices", "Notices", _view(2)), ("saved", "Saved", _view(3)),
+              ("more", "More", _view(4))]
+SECTIONS = [
+    ("forums", "Forums", lambda app: guilds(app)),
+    ("following", "Following", lambda app: follows(app, "following")),
+    ("friends", "Friends", lambda app: follows(app, "followers")),
+    ("watching", "Watching", lambda app: watched(app)),
+    ("mail", "Mail", lambda app: cmail(app)),
+    ("chat", "Chat", lambda app: rooms(app)),
+    ("guilds", "My guilds", lambda app: user_guilds(app, "me")),
+    ("notes", "Notes", lambda app: notes(app)),
+    ("programs", "Programs", lambda app: programs(app)),
+    ("new", "New entry", lambda app: app.push(new_entry(app))),
+    ("me", "Me", lambda app: app.push(me_menu(app))),
+    ("search", "Search", lambda app: search(app)),
+    ("display", "Display", lambda app: app.push(display_menu(app))),
+    ("settings", "Settings", lambda app: settings(app))]
+
+
+def menu_table():
+    """key -> (label, function that opens it)."""
+    return {k: (lab, fn) for k, lab, fn in VIEW_ITEMS + SECTIONS}
+
+
+def menu_open(app, key):
+    """Opens one side-menu entry; False for an unknown key."""
+    it = menu_table().get(key)
+    if it is None:
+        return False
+    it[1](app)
+    return True
+
+
+def more_menu(app):
+    items = [(lab, (lambda i=i: setattr(app, "view", i)))
+             for i, (k, lab, fn) in enumerate(VIEW_ITEMS[:4])]
+    items += [(lab, (lambda fn=fn: fn(app))) for k, lab, fn in SECTIONS]
+    return Grid(app, "Sections", items, tip="Enter opens  Arrows move  Tab view")

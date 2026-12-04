@@ -41,7 +41,7 @@ Manual install without the package manager: copy the folder to
 | Key | What |
 |---|---|
 | `Tab` / `Shift+Tab` | next / previous view (Feed, Topics, Notices, Saved, More) |
-| `1`–`5` | jump to a view when not typing (Feed, Topics, Notices, Saved, More) |
+| `1`–`8` | open the side menu's entries in their saved order (the five views by default) |
 | `S` | show / hide the HDMI side panel (also Display → Side panel) |
 | `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |

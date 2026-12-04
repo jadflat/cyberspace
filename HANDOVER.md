@@ -73,7 +73,11 @@
   receive the letters. `Display > Arrow keys` remaps the four directions
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
-- **`1`–`5` select a view** at the top level; Tab still walks them.
+- **`1`–`5` select a view** at the top level; Tab still walks them. The side
+  menu is configurable (`Display → Side menu`): up to eight entries from the
+  views and More sections, in any order, and `1`–`8` open them in that order.
+- **The footer's key strip** shows `± zoom`, `S side` (HDMI) and `? Help` on
+  every page; the page hints name their own keys, including `/` filter.
 - **`S` hides the HDMI side panel** (also Display → Side panel), remembered; the
   text column widens and is capped at 1040 px so lines do not get too long.
 - **Whole-line scrolling:** Entry, Text and Chat use a whole number of `LH`

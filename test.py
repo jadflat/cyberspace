@@ -229,7 +229,8 @@ def more(label):
     p = P()
     GROUPS = {"Me": {"My entries", "My replies", "Followers", "Following", "Profile", "Edit my profile"},
               "Display": {"Theme", "Text size (panel)", "Text size (HDMI)", "Line spacing", "Side panel",
-                          "Arrow keys", "Help", "HDMI screen", "Edit my profile", "Log out on this device"}}
+                          "Side menu", "Arrow keys", "Help", "HDMI screen", "Edit my profile",
+                          "Log out on this device"}}
     if isinstance(p, M.Grid):
         names = [x[0] for x in p.items]
         if label in names:
@@ -535,6 +536,20 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
+# the side menu is the 1-8 shortcut list, in its saved order
+C.set_menu(["notes", "feed"])
+assert C.menu_keys() == ["notes", "feed"], C.menu_keys()
+a.views, a.stack, a.view = [f4], [], 0
+a.key("1")
+assert isinstance(a.page(), M.List) and "Notes" in a.page().title, type(a.page())
+a.pop()
+a.key("2")
+assert a.page() is f4 and a.view == 0, (a.page(), a.view)
+e = M.SideMenu(a)                          # left/right reorders and saves
+e.key("down"); e.key("left")
+assert C.menu_keys() == ["feed", "notes"], C.menu_keys()
+C.set_menu(C.MENU_DEFAULT)
+assert C.menu_keys() == C.MENU_DEFAULT
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))
 assert C.Api().tok == "stale"
