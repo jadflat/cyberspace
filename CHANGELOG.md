@@ -1,3 +1,10 @@
+## no-second-app build
+
+Single-app variant for store submission: second-app loading is disabled
+(`czmultid` `_launch` refuses; Display → Apps hidden). Two-app key routing
+(Alt+Tab / Alt+Delete) remains in `czmulti`, but no second app can be loaded.
+Manifest `packaging/app-builder.json`, version `0.7.4`, `python tools/check-manifest.py`.
+
 # Changelog
 
 ## 0.7.4

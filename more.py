@@ -1278,7 +1278,6 @@ def display_menu(app):
         ("Text Size (HDMI)", lambda: sizes(app, "size_hdmi")),
         ("Line Spacing", lambda: app.push(line_menu(app))),
         ("Side Panel", lambda: toggle_side(app)),
-        ("Apps", lambda: apps(app)),
         ("Side Menu", lambda: app.push(SideMenu(app))),
         ("Arrow Keys", lambda: app.push(KeyMap(app))),
         ("Help", lambda: helpmod.open_help(app)),

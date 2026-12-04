@@ -366,6 +366,9 @@ class Broker:
 
     # ---- launching and the mirror
     def _launch(self, fd, m):
+        # no-second-app build: loading a second app is disabled
+        self._send(fd, {"t": "error", "msg": "second-app loading is disabled in this build"})
+        return
         c = self.clients.get(fd)
         screen = m.get("screen")
         if screen not in (None,) + M.SCREENS:
