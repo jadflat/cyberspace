@@ -13,6 +13,9 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 - Reply, write a post, C-Mail and cIRC chat; replies are threaded, unread feed
   posts get a dot, and `/` filters any list.
 - Works offline for ten minutes on the last answers, and autosaves drafts.
+- Two-app mode: with the `czmulti` broker running, another app can share the
+  two screens; `Ctrl+Tab` moves the keyboard and the version dot shows who has
+  it. Without the broker nothing changes.
 - Both screens live at once: the panel keeps the text UI, HDMI gets the wide
   layout with a side bar. Each screen has its own text size (seven steps).
 - The **More** tab is a section grid (Discussions, Interests, Notices, Saved,
@@ -59,6 +62,7 @@ Manual install without the package manager: copy the folder to
 | `M` | menu |
 | `Fn+1` / `Fn+2` | panel text size down / up |
 | `Fn+3` / `Fn+4` | HDMI text size down / up |
+| `Ctrl+Tab` | switch the keyboard between the two apps (two-app mode) |
 | `Esc` | back; at the top level, `Esc` twice quits |
 
 The HDMI screen is detected at start; plugging it in later switches to it

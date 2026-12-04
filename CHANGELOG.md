@@ -40,6 +40,10 @@
   keys), `S side` on HDMI and
   `? Help` sit on the right of the hint line on both screens, and the list,
   entry, filter and viewer hints name their own keys.
+- **Two-app mode (body only so far):** Cyberspace can take its keyboard from
+  the `czmulti` broker, share the two screens with another app, and shows a
+  filled/hollow dot beside the version when it has / has not got the controls.
+  Without a broker it behaves exactly as before.
 - **Unread feed dots:** the first launch marks the current feed as read; new posts
   get a `•` in front of the author, and opening an entry clears it.
 - **Replies are threaded:** the author header is indented by reply depth (the body
