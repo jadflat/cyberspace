@@ -1075,25 +1075,28 @@ class SideMenu(Menu):
     def refresh(self):
         tab = menu_table()
         self.keys = cs.menu_keys()
+        self.title = f"Side menu {len(self.keys)}/{cs.MENU_MAX}"
         self.items = [(f"{i + 1}  {tab[k][0] if k in tab else k}", None)
                       for i, k in enumerate(self.keys)]
+        if len(self.keys) < cs.MENU_MAX:
+            self.items.append(("+ Add an app", None))
         self.sel = max(0, min(self.sel, len(self.items) - 1))
         self.app.restyle()
 
     def draw(self, d):
-        if not self.items:
+        if not self.keys:
             self.app.center(d, "Empty: A adds an app", cs.DIM)
             return
         super().draw(d)
 
     def key(self, k):
-        n = len(self.items)
+        n, m = len(self.items), len(self.keys)
         if k in ("up", "down") and n:
             self.sel = (self.sel + (-1 if k == "up" else 1)) % n
             return True
-        if k in ("left", "right") and n:
+        if k in ("left", "right") and self.sel < m:
             j = self.sel + (-1 if k == "left" else 1)
-            if 0 <= j < n:
+            if 0 <= j < m:
                 ks = list(self.keys)
                 ks[self.sel], ks[j] = ks[j], ks[self.sel]
                 self.sel = j
@@ -1101,6 +1104,9 @@ class SideMenu(Menu):
                 self.refresh()
             return True
         if k == "enter" and n:
+            if self.sel >= m:                      # the Add row
+                self.app.push(SideMenuAdd(self.app, self))
+                return True
             ks = list(self.keys)
             ks.pop(self.sel)
             cs.set_menu(ks)
@@ -1119,14 +1125,17 @@ class SideMenu(Menu):
 
 
 class SideMenuAdd(Menu):
-    """The entries not on the side menu yet; Enter appends one."""
+    """The entries not on the side menu yet; Enter appends one and keeps the list open."""
     def __init__(self, app, parent):
         self.parent = parent
-        tab, have = menu_table(), set(parent.keys)
+        super().__init__(app, "Add to side menu", [], keep=True, tip="Enter adds  Esc done")
+        self.fill()
+
+    def fill(self):
+        tab, have = menu_table(), set(cs.menu_keys())
         self.keys = [k for k in cs.MENU_KEYS if k not in have and k in tab]
-        super().__init__(app, "Add to side menu",
-                         [(tab[k][0], (lambda k=k: self.take(k))) for k in self.keys],
-                         tip="Enter adds  Esc back")
+        self.items = [(tab[k][0], (lambda k=k: self.take(k))) for k in self.keys]
+        self.sel = max(0, min(self.sel, len(self.items) - 1))
 
     def take(self, k):
         if len(cs.menu_keys()) >= cs.MENU_MAX:
@@ -1134,6 +1143,10 @@ class SideMenuAdd(Menu):
             return
         cs.set_menu(cs.menu_keys() + [k])
         self.parent.refresh()
+        self.fill()
+        if not self.items:
+            self.app.pop(self)
+            self.app.say("Side menu full" if len(cs.menu_keys()) >= cs.MENU_MAX else "No more apps")
 
 
 class FilterPage:

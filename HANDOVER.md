@@ -74,9 +74,13 @@
   (`cs.set_key`), and Help shows the current map. Saved/watched remove moved from
   `X` (now down) to `Del`.
 - **`1`–`5` select a view** at the top level; Tab still walks them. The side
-  menu is configurable (`Display → Side menu`): up to eight entries from the
-  views and More sections, in any order, and `1`–`8` open them in that order.
-- **The footer's key strip** shows `± zoom`, `S side` (HDMI) and `? Help` on
+  menu is configurable (`Display → Side menu`): eight entries by default (the
+  five views plus Mail, Chat, Notes), up to eight from the views and More
+  sections, in any order, and `1`–`8` open them in that order. The number row
+  sends `f1`..`f8` on the base layer, so the app treats those as digits 1–8 at
+  the top level; on a page Fn+1..4 still change the text size.
+- **The footer's key strip** shows `Sym+R/T` (text size / picture zoom), `S side`
+  (HDMI) and `? Help` on
   every page; the page hints name their own keys, including `/` filter.
 - **`S` hides the HDMI side panel** (also Display → Side panel), remembered; the
   text column widens and is capped at 1040 px so lines do not get too long.

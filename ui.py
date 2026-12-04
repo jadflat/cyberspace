@@ -181,7 +181,7 @@ class App(cs.App):
             self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        segs = ("\u00b1 zoom",) + (() if getattr(p, "typing", False) else ("S side",)) + ("? Help",)
+        segs = ("Sym+R/T",) + (() if getattr(p, "typing", False) else ("S side",)) + ("? Help",)
         self._foot_x = w - S(MX)
         for lab in reversed(segs):
             self._foot_x -= UF.getlength(lab) + S(16)
@@ -322,6 +322,11 @@ class App(cs.App):
             else:
                 open_help(self)
             return True
+        # The number row can arrive as f1..f8 (the keyboard's base layer is the function
+        # keys). At the top level those are the 1-8 side-menu shortcuts; on a page they
+        # keep Fn+1..4 = text size.
+        if not typing and not self.stack and k in ("f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"):
+            k = k[1:]
         # Fn+1/2 change the panel size, Fn+3/4 the HDMI size (the kernel sends f1..f4).
         if k in ("f1", "f2", "f3", "f4"):
             key = "size" if k in ("f1", "f2") else "size_hdmi"

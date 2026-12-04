@@ -26,11 +26,14 @@
 - **`/` filters the current list:** type words to narrow a list by any text in its
   rows (case-insensitive, any order); Enter opens the selected row, Esc clears the
   query and then closes and restores the full list and its cursor.
-- **The HDMI side menu is yours:** up to eight entries chosen from the five
-  views and the More sections, in any order (Display → Side menu; arrows move,
-  Left/Right reorder, Enter removes, A adds, R resets). `1`–`8` open the entries
-  in that order, so the side panel is a configurable dock as well as an index.
-- **The footer shows the short keys everywhere:** `± zoom`, `S side` on HDMI and
+- **The HDMI side menu is yours:** eight entries out of the box (the five
+  views plus Mail, Chat and Notes) and up to eight chosen from all of them, in
+  any order (Display → Side menu; arrows move, Left/Right reorder, Enter
+  removes, A adds, R resets; the list ends with **+ Add an app**). `1`–`8` open
+  the entries in that order, and the number row works without Fn at the top
+  level (Fn+1..4 still change text size while a page is open).
+- **The footer shows the short keys everywhere:** `Sym+R/T` (text size / picture
+  zoom), `S side` on HDMI and
   `? Help` sit on the right of the hint line on both screens, and the list,
   entry, filter and viewer hints name their own keys.
 - **Unread feed dots:** the first launch marks the current feed as read; new posts
