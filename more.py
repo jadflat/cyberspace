@@ -238,7 +238,7 @@ def sizes(app, key="size"):
         cs.save_ui()
         app.restyle()
     cur = cs.PREF.get(key, "Normal")
-    label = "Text size (" + ("HDMI" if key == "size_hdmi" else "panel") + ")"
+    label = "Text Size (" + ("HDMI" if key == "size_hdmi" else "Panel") + ")"
     app.push(Menu(app, label, [(s + (" *" if s == cur else ""), lambda s=s: pick(s)) for s in cs.SIZES],
                   tip="Fn+1/2 panel  Fn+3/4 HDMI"))
 
@@ -259,9 +259,9 @@ def new_entry(app, guild=None):
         if not guild:
             o = app.opts
             fields += [["contentWarning", "Warning", 60, ""], ["isPublic", "Public", "b", bool(o.get("defaultPublicPost"))],
-                       ["isNSFW", "NSFW", "b", False], ["repliesDisabled", "No replies", "b", False],
-                       ["src", "Song: YouTube URL", 200, ""], ["artist", "Song artist", 100, ""],
-                       ["stitle", "Song title", 150, ""], ["genre", "Song genre", 50, ""]]
+                       ["isNSFW", "NSFW", "b", False], ["repliesDisabled", "No Replies", "b", False],
+                       ["src", "Song: YouTube URL", 200, ""], ["artist", "Song Artist", 100, ""],
+                       ["stitle", "Song Title", 150, ""], ["genre", "Song Genre", 50, ""]]
 
         def go(form):
             v = form.values()
@@ -282,15 +282,15 @@ def new_entry(app, guild=None):
                                      "title": song["stitle"], "genre": song["genre"].lower()}]
             form.busy = True
             comp.go(lambda a: a.call("POST", path, b), form)
-        app.push(Form(app, "Entry: options, then Tab", fields, go, "Tab posts it"))
-    return Compose(app, "New thread" if guild else "New entry", None, nxt=nxt)
+        app.push(Form(app, "Entry Options", fields, go, "Tab posts it"))
+    return Compose(app, "New Thread" if guild else "New Entry", None, nxt=nxt)
 
 
 def flag(app, path):
     def go(form):
         r = form.values()["reason"]
         form.send("POST", path, {"reason": r} if r else {}, "Reported")
-    app.push(Form(app, "Report to the moderators", [["reason", "Why", 500, ""]], go))
+    app.push(Form(app, "Report to the Moderators", [["reason", "Why", 500, ""]], go))
 
 
 def entry_menu(pg, cur, rid):
@@ -298,14 +298,14 @@ def entry_menu(pg, cur, rid):
     path = f"/replies/{Q(rid)}" if rid else f"/posts/{Q(pg.pid)}"
     who = cur.get("authorUsername")
     mine = who and who == app.me.get("username")
-    it = [("Reply", lambda: pg.key("r")), ("Save (bookmark)", lambda: pg.key("b")), (f"@{clean(who)}", lambda: app.user(who)),
-          ("Pictures", lambda: pg.key("i")), ("Show / hide warned text", lambda: pg.key("h")),
-          ("Watch this thread", lambda: app.do("POST", f"/posts/{Q(pg.pid)}/watch", msg="Watching")),
-          ("Stop watching", lambda: app.do("DELETE", f"/posts/{Q(pg.pid)}/watch", msg="Not watching")),
+    it = [("Reply", lambda: pg.key("r")), ("Save (Bookmark)", lambda: pg.key("b")), (f"@{clean(who)}", lambda: app.user(who)),
+          ("Pictures", lambda: pg.key("i")), ("Show / Hide Warned Text", lambda: pg.key("h")),
+          ("Watch This Thread", lambda: app.do("POST", f"/posts/{Q(pg.pid)}/watch", msg="Watching")),
+          ("Stop Watching", lambda: app.do("DELETE", f"/posts/{Q(pg.pid)}/watch", msg="Not watching")),
           ("Links", lambda: links(app, cur)), ("Refresh", lambda: reload_(pg))]
     if mine:
         def edit_reply():
-            app.push(Compose(app, "Edit reply", lambda a, t: a.call("PATCH", path, {"content": t}), lambda: reload_(pg), text=cur.get("content") or ""))
+            app.push(Compose(app, "Edit Reply", lambda a, t: a.call("PATCH", path, {"content": t}), lambda: reload_(pg), text=cur.get("content") or ""))
 
         def edit_entry():
             f = [["title", "Title", 100, cur.get("title") or ""], ["topics", "Topics (3)", 120, " ".join(cur.get("topics") or [])],
@@ -320,18 +320,18 @@ def entry_menu(pg, cur, rid):
                         v["topics"] = tags(v["topics"])
                     form.busy = True
                     comp.go(lambda a: a.call("PATCH", path, dict(v, content=text)), form)
-                app.push(Form(app, "Edit: options, then Tab", [list(x) for x in f], go, "Tab saves it"))
-            app.push(Compose(app, "Edit entry", None, lambda: reload_(pg), text=cur.get("content") or "", nxt=nxt))
+                app.push(Form(app, "Edit Options", [list(x) for x in f], go, "Tab saves it"))
+            app.push(Compose(app, "Edit Entry", None, lambda: reload_(pg), text=cur.get("content") or "", nxt=nxt))
 
         def gone(r):
             if rid:
                 reload_(pg)
             else:
                 app.pop(pg)
-        it += [("Edit (supporters, 5 minutes)", edit_reply if rid else edit_entry),
+        it += [("Edit (Supporters, 5 Minutes)", edit_reply if rid else edit_entry),
                ("Delete", lambda: sure(app, "Delete it for good?", lambda: app.do("DELETE", path, msg="Deleted", after=gone)))]
         if not rid:
-            it.append(("Pin to my profile", lambda: app.do("PATCH", "/users/me", {"pinnedPostId": pg.pid}, "Pinned")))
+            it.append(("Pin to My Profile", lambda: app.do("PATCH", "/users/me", {"pinnedPostId": pg.pid}, "Pinned")))
     else:
         it.append(("Report", lambda: flag(app, path + "/flag")))
     app.push(Menu(app, f"@{clean(who)}", it))
@@ -420,7 +420,7 @@ def user_menu(app, name, p):
                ("Following", lambda: follows(app, "following", uid, "of @" + clean(name)))]
     it.append(("Guilds", lambda: user_guilds(app, name)))
     if p.get("pinnedPostId"):
-        it.append(("Pinned entry", lambda: app.push(Entry(app, str(p["pinnedPostId"])))))
+        it.append(("Pinned Entry", lambda: app.push(Entry(app, str(p["pinnedPostId"])))))
     app.push(Menu(app, "@" + clean(name), it))
 
 
@@ -430,7 +430,7 @@ def profile(app):
         app.say("Profile not loaded yet")
         return
     f = [["displayName", "Name", 64, p.get("displayName") or ""], ["bio", "Bio", 640, p.get("bio") or ""],
-         ["websiteUrl", "Website", 2048, p.get("websiteUrl") or ""], ["websiteName", "Website name", 64, p.get("websiteName") or ""],
+         ["websiteUrl", "Website", 2048, p.get("websiteUrl") or ""], ["websiteName", "Website Name", 64, p.get("websiteName") or ""],
          ["locationName", "Location", 64, p.get("locationName") or ""]]
     was = {x[0]: x[3] for x in f}
 
@@ -440,15 +440,15 @@ def profile(app):
             app.pop(form)
             return
         form.send("PATCH", "/users/me", v, "Saved", lambda r: app.me.update(v))
-    app.push(Form(app, "My profile", f, go, "Tab saves"))
+    app.push(Form(app, "My Profile", f, go, "Tab saves"))
 
 
 # ---- settings
-BOOLS = [("filterNSFW", "Hide NSFW entries", False), ("imageColor", "Pictures in colour", False),
-         ("hideImagesInFeed", "Hide pictures in feed", False), ("hideAudioInFeed", "Hide songs in feed", False),
-         ("showFollowerCount", "Show follower count", False), ("autoWatchOnReply", "Watch threads I reply to", True),
-         ("defaultPublicPost", "Entries public by default", False), ("showGuildPostsInFeed", "Guild threads in feed", True),
-         ("colorNicknames", "Coloured names in chat", False)]
+BOOLS = [("filterNSFW", "Hide NSFW Entries", False), ("imageColor", "Pictures in Colour", False),
+         ("hideImagesInFeed", "Hide Pictures in Feed", False), ("hideAudioInFeed", "Hide Songs in Feed", False),
+         ("showFollowerCount", "Show Follower Count", False), ("autoWatchOnReply", "Watch Threads I Reply To", True),
+         ("defaultPublicPost", "Entries Public by Default", False), ("showGuildPostsInFeed", "Guild Threads in Feed", True),
+         ("colorNicknames", "Coloured Names in Chat", False)]
 
 
 def settings(app):
@@ -459,15 +459,15 @@ def settings(app):
             return
         app.opts = o
         f = [[k, lab, "b", bool(o.get(k, d))] for k, lab, d in BOOLS]
-        f.insert(2, ["imagePixelSize", "Picture detail", ["rough", "medium", "sharp", "crisp"], o.get("imagePixelSize") or "sharp"])
-        for k, lab in (("followedTopics", "Followed topics"), ("mutedTopics", "Muted topics")):
+        f.insert(2, ["imagePixelSize", "Picture Detail", ["rough", "medium", "sharp", "crisp"], o.get("imagePixelSize") or "sharp"])
+        for k, lab in (("followedTopics", "Followed Topics"), ("mutedTopics", "Muted Topics")):
             v = o.get(k)
             if v is None or (isinstance(v, list) and all(isinstance(x, str) for x in v)):
                 f.append([k, lab, 400, " ".join(v or [])])
         nt = o.get("notifications")
         for k, v in (nt.items() if isinstance(nt, dict) else ()):
             if isinstance(v, bool):
-                f.append(["n:" + k, "Notify: " + k.replace("_", " "), "b", v])
+                f.append(["n:" + k, "Notify: " + k.replace("_", " ").title(), "b", v])
         was = {x[0]: x[3] for x in f}
 
         def go(form):
@@ -486,7 +486,7 @@ def settings(app):
                 app.opts.update(v)
                 app.restyle()
             form.send("PATCH", "/settings", v, "Saved", after)
-        app.push(Form(app, "Settings (2 saves a minute)", f, go, "Tab saves"))
+        app.push(Form(app, "Settings", f, go, "Tab saves"))
     app.job(lambda a: a.call("GET", "/settings"), loaded)
 
 
@@ -728,11 +728,11 @@ class Chat:
                     self.text = self.text or t
             self.app.job(lambda a: a.call("POST", self.base, {"content": t}), done)
         elif k == "tab":
-            it = [("New line in the message", lambda: self.char("\n")), ("Commands", lambda: self.app.push(Text(self.app, "Commands", CMDS, True)))]
+            it = [("New Line in the Message", lambda: self.char("\n")), ("Commands", lambda: self.app.push(Text(self.app, "Commands", CMDS, True)))]
             if self.kind == "circ":
-                it = [("Who is here", lambda: self.app.push(List(self.app, "In " + self.title, self.base + "/users", who_row,
+                it = [("Who Is Here", lambda: self.app.push(List(self.app, "In " + self.title, self.base + "/users", who_row,
                                                                  lambda u: self.app.user(u.get("username")), tip="Enter opens the profile")))] + it
-            it += [("Messages: author, delete, report", self.choose)]
+            it += [("Messages: Author, Delete, Report", self.choose)]
             self.app.push(Menu(self.app, self.title, it))
         return True
 
@@ -744,14 +744,14 @@ class Chat:
             who = m.get("username") or m.get("senderUsername")
             it.append((f"{clean(who)}: {flat(m.get('content'))}", lambda k=k, w=who: self.act(k, w, me)))
         if it:
-            self.app.push(Menu(self.app, "Pick a message", it))
+            self.app.push(Menu(self.app, "Pick a Message", it))
 
     def act(self, k, who, me):
         app, p = self.app, f"{self.base}/messages/{Q(k)}"
         it = [("@" + clean(who), lambda: app.user(who))]
         if self.kind == "circ":
-            it.append(("Delete it", lambda: sure(app, "Delete the message?", lambda: app.do("DELETE", p, msg="Deleted"))) if who == me
-                      else ("Report it", lambda: flag(app, p + "/flag")))
+            it.append(("Delete It", lambda: sure(app, "Delete the message?", lambda: app.do("DELETE", p, msg="Deleted"))) if who == me
+                      else ("Report It", lambda: flag(app, p + "/flag")))
         app.push(Menu(app, clean(who), it))
 
 
@@ -784,7 +784,7 @@ def who_row(u):
 
 
 def rooms(app):
-    app.push(List(app, "Chat rooms (cIRC)", "/circ", lambda r: ("#" + clean(r.get("name") or r.get("slug")), ms(r.get("lastMessageAt")),
+    app.push(List(app, "Chat Rooms (cIRC)", "/circ", lambda r: ("#" + clean(r.get("name") or r.get("slug")), ms(r.get("lastMessageAt")),
                   f"{r.get('onlineCount') or 0} here now", ""),
                   lambda r: app.push(Chat(app, "circ", str(r.get("id") or r.get("slug")), clean(r.get("name") or r.get("slug")))),
                   tip="Enter joins  R refresh"))
@@ -806,7 +806,7 @@ def cmail(app):
             if n:
                 app.pop(form)
                 cmail_to(app, n)
-        app.push(Form(app, "C-Mail to", [["u", "Username", 64, ""]], go, "Enter opens"))
+        app.push(Form(app, "New C-Mail", [["u", "Username", 64, ""]], go, "Enter opens"))
     app.push(List(app, "C-Mail", "/cmail", row, lambda c: app.push(Chat(app, "cmail", str(c.get("conversationId")), clean(other(c).get("username")))),
                   keys={"n": new}, tip="Enter opens  N write to someone  R refresh"))
 
@@ -853,9 +853,9 @@ def guild(app, g):
                           clean(m.get("displayName"))), lambda m: app.user(m.get("username")), tip="Enter opens the profile"))
         app.push(Menu(app, clean(g.get("name")), [
             ("About", lambda: app.push(Text(app, clean(g.get("name")), about))), ("Members", members),
-            ("New thread", lambda: app.push(new_entry(app, s))),
+            ("New Thread", lambda: app.push(new_entry(app, s))),
             ("Join", lambda: sure(app, "Join this guild?", lambda: app.do("POST", p + "/join", msg="Joined"))),
-            ("Make it my badge", lambda: sure(app, "Make it your guild badge?", lambda: app.do("POST", p + "/promote", msg="Done"))),
+            ("Make It My Badge", lambda: sure(app, "Make it your guild badge?", lambda: app.do("POST", p + "/promote", msg="Done"))),
             ("Leave", lambda: sure(app, "Leave this guild?", lambda: app.do("POST", p + "/leave", msg="Left")))]))
     return List(app, clean(g.get("name")), p + "/posts", app.post_row, app.open_post,
                 keys={"m": menu, "n": lambda _: app.push(new_entry(app, s))}, tip="Enter open  N new thread  M guild menu")
@@ -880,13 +880,13 @@ def notes(app):
                     return
                 form.busy = True
                 comp.go(lambda a: a.call("PATCH" if n else "POST", "/notes" + ("/" + Q(nid(n)) if n else ""), {"content": text, "topics": t}), form)
-            app.push(Form(app, "Note: topics, then Tab", [["topics", "Topics (3)", 120, " ".join((n or {}).get("topics") or [])]], go, "Tab saves it"))
-        app.push(Compose(app, "Edit note" if n else "New note", None, fresh, text=(n or {}).get("content") or "", nxt=nxt))
+            app.push(Form(app, "Note Topics", [["topics", "Topics (3)", 120, " ".join((n or {}).get("topics") or [])]], go, "Tab saves it"))
+        app.push(Compose(app, "Edit Note" if n else "New Note", None, fresh, text=(n or {}).get("content") or "", nxt=nxt))
 
     def open_(n):
         def menu():
             pg = app.page()
-            app.push(Menu(app, "Note", [("Edit", lambda: (app.pop(pg), write(n))), ("Older versions", lambda: app.push(
+            app.push(Menu(app, "Note", [("Edit", lambda: (app.pop(pg), write(n))), ("Older Versions", lambda: app.push(
                 List(app, "Versions", f"/notes/{Q(nid(n))}/revisions", row, lambda v: app.push(Text(app, "Version", v.get("content") or "")), tip="Enter opens"))),
                 ("Delete", lambda: sure(app, "Delete the note?", lambda: app.do("DELETE", "/notes/" + Q(nid(n)), msg="Deleted", after=lambda r: (app.pop(pg), fresh()))))]))
         app.push(Text(app, "Note", n.get("content") or "", keys={"m": menu, "enter": menu}, tip="Enter menu  Esc back"))
@@ -895,7 +895,7 @@ def notes(app):
         w = wrap(flat(n.get("content")))
         t = n.get("topics")
         return " ".join("#" + clean(x) for x in t) if isinstance(t, list) and t else "note", ago(n.get("updatedAt") or n.get("createdAt")), w[0], w[1] if len(w) > 1 else ""
-    lst = List(app, "Notes (private)", "/notes", row, open_, keys={"n": lambda _: write()}, tip="Enter open  N new note  R refresh")
+    lst = List(app, "Notes (Private)", "/notes", row, open_, keys={"n": lambda _: write()}, tip="Enter open  N new note  R refresh")
     app.push(lst)
 
 
@@ -918,7 +918,7 @@ def watched(app):
     def row(w):
         e = got.get(str(w.get("postId")))
         return app.post_row(e) if e else ("Thread", ago(w.get("createdAt")), "", "")
-    lst[0] = List(app, "Watched threads", "/watches", row,
+    lst[0] = List(app, "Watched Threads", "/watches", row,
                   lambda w: app.push(Entry(app, str(w.get("postId")))),
                   keys={"delete": lambda w: w and app.do("DELETE", f"/posts/{Q(w.get('postId'))}/watch", msg="Not watching")},
                   tip="Enter open  Del stop watching", fill=fill)
@@ -1017,7 +1017,7 @@ class KeyMap:
 
     @property
     def title(self):
-        return "Arrow keys"
+        return "Arrow Keys"
 
     @property
     def rawkeys(self):
@@ -1068,14 +1068,14 @@ class SideMenu(Menu):
     the views and More sections, R restores the default five views. The menu is
     also the 1-8 shortcut list, in the same order."""
     def __init__(self, app):
-        super().__init__(app, "Side menu", [],
+        super().__init__(app, "Side Menu", [],
                          tip="\u2191\u2193 pick  \u2190\u2192 order  Enter remove  A add  R reset")
         self.refresh()
 
     def refresh(self):
         tab = menu_table()
         self.keys = cs.menu_keys()
-        self.title = f"Side menu {len(self.keys)}/{cs.MENU_MAX}"
+        self.title = f"Side Menu {len(self.keys)}/{cs.MENU_MAX}"
         self.items = [(f"{i + 1}  {tab[k][0] if k in tab else k}" if i >= len(cs.VIEW_KEYS)
                        else f"   {tab[k][0] if k in tab else k}", None)
                       for i, k in enumerate(self.keys)]
@@ -1129,7 +1129,7 @@ class SideMenuAdd(Menu):
     """The entries not on the side menu yet; Enter appends one and keeps the list open."""
     def __init__(self, app, parent):
         self.parent = parent
-        super().__init__(app, "Add to side menu", [], keep=True, tip="Enter adds  Esc done")
+        super().__init__(app, "Add to Side Menu", [], keep=True, tip="Enter adds  Esc done")
         self.fill()
 
     def fill(self):
@@ -1215,7 +1215,7 @@ def line_menu(app):
             app.restyle()
             app.say("Line spacing: " + v.title())
         return go
-    return Menu(app, "Line spacing", [(v.title(), pick(v)) for v in ("tight", "normal", "loose")],
+    return Menu(app, "Line Spacing", [(v.title(), pick(v)) for v in ("tight", "normal", "loose")],
                 keep=True, tip="Enter picks  Esc back")
 
 
@@ -1231,17 +1231,17 @@ def display_menu(app):
     """App options (not site sections): theme, text size, HDMI, side panel, keys, profile, log out."""
     return Menu(app, "Display", [
         ("Theme", lambda: app.push(Themes(app))),
-        ("Text size (panel)", lambda: sizes(app, "size")),
-        ("Text size (HDMI)", lambda: sizes(app, "size_hdmi")),
-        ("Line spacing", lambda: app.push(line_menu(app))),
-        ("Side panel", lambda: toggle_side(app)),
-        ("Side menu", lambda: app.push(SideMenu(app))),
-        ("Arrow keys", lambda: app.push(KeyMap(app))),
+        ("Text Size (Panel)", lambda: sizes(app, "size")),
+        ("Text Size (HDMI)", lambda: sizes(app, "size_hdmi")),
+        ("Line Spacing", lambda: app.push(line_menu(app))),
+        ("Side Panel", lambda: toggle_side(app)),
+        ("Side Menu", lambda: app.push(SideMenu(app))),
+        ("Arrow Keys", lambda: app.push(KeyMap(app))),
         ("Help", lambda: helpmod.open_help(app)),
-        ("HDMI screen", lambda: choice(app, "HDMI screen", "hdmi",
-                                      [("Used when connected", "on"), ("Always the small screen", "off")])),
-        ("Edit my profile", lambda: profile(app)),
-        ("Log out on this device", lambda: sure(app, "Log out on this device?", app.logout)),
+        ("HDMI Screen", lambda: choice(app, "HDMI Screen", "hdmi",
+                                      [("Used When Connected", "on"), ("Always the Small Screen", "off")])),
+        ("Edit My Profile", lambda: profile(app)),
+        ("Log Out on This Device", lambda: sure(app, "Log Out on This Device?", app.logout)),
         (f"Cyberspace {cs.VERSION}", None)], keep=True, tip="Enter picks  Esc back")
 
 
@@ -1255,11 +1255,11 @@ def me_menu(app):
                 app.say("Profile not loaded yet")
         return go
     return Menu(app, "Me", [
-        ("Profile", mine(app.user)), ("My entries", mine(app.user)),
-        ("My replies", mine(lambda n: replies_of(app, n))),
+        ("Profile", mine(app.user)), ("My Entries", mine(app.user)),
+        ("My Replies", mine(lambda n: replies_of(app, n))),
         ("Followers", lambda: follows(app, "followers")),
         ("Following", lambda: follows(app, "following")),
-        ("Edit my profile", lambda: profile(app))], tip="Enter picks  Esc back")
+        ("Edit My Profile", lambda: profile(app))], tip="Enter picks  Esc back")
 
 
 def _view(i):
@@ -1278,15 +1278,15 @@ SECTIONS = [
     ("watching", "Watching", lambda app: watched(app)),
     ("mail", "Mail", lambda app: cmail(app)),
     ("chat", "Chat", lambda app: rooms(app)),
-    ("guilds", "My guilds", lambda app: user_guilds(app, "me")),
+    ("guilds", "My Guilds", lambda app: user_guilds(app, "me")),
     ("notes", "Notes", lambda app: notes(app)),
     ("programs", "Programs", lambda app: programs(app)),
-    ("new", "New entry", lambda app: app.push(new_entry(app))),
+    ("new", "New Entry", lambda app: app.push(new_entry(app))),
     ("me", "Me", lambda app: app.push(me_menu(app))),
     ("search", "Search", lambda app: search(app)),
     ("display", "Display", lambda app: app.push(display_menu(app))),
     ("settings", "Settings", lambda app: settings(app)),
-    ("side", "Side panel", lambda app: toggle_side(app)),
+    ("side", "Side Panel", lambda app: toggle_side(app)),
     ("help", "Help", lambda app: helpmod.open_help(app))]
 
 
