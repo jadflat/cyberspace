@@ -220,6 +220,10 @@ class Broker:
                 self._send(self.focus, {"t": "focus", "on": True})
         if not self.clients and not self.guests:
             self._launcher(False)               # nobody left: the launcher takes the panel back
+            try:
+                self.keys.ungrab()              # and its keys: a deaf launcher never redraws
+            except (OSError, AttributeError):
+                pass
         self._push()
 
     def _send(self, fd, d):
@@ -309,6 +313,10 @@ class Broker:
                 self._broadcast({"t": "focus", "on": True}, skip=fd)
             if len(self.clients) == 1:
                 self._launcher(True)            # the first app in: the launcher yields the panel
+                try:
+                    self.keys.grab()            # keys come to the broker until the last app leaves
+                except (OSError, AttributeError):
+                    pass
             self._push()
             log("hello", c["app"], "focus" if first else "waiting")
         elif t == "who":
