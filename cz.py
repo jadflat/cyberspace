@@ -76,6 +76,8 @@ class Keys:
         never sees them) and are not passed on; False passes them on (the radio does its own)."""
         self.volume = volume
         self.on_up = None  # opt-in: called with the key name on release
+        self.repeat = True  # pass the kernel's auto-repeat events (value 2) on
+        self.no_repeat = set()  # except these key names (the app repeats them itself)
         self.dev = None
         for p in evdev.list_devices():
             d = evdev.InputDevice(p)
@@ -93,17 +95,33 @@ class Keys:
         except (BlockingIOError, OSError):
             pass
 
+    @staticmethod
+    def name(code):
+        """The key name for an evdev code, e.g. KEY_UP -> 'up'."""
+        n = evdev.ecodes.KEY.get(code, "")
+        if isinstance(n, (list, tuple)):
+            n = n[0]
+        return n.removeprefix("KEY_").lower()
+
+    def held(self):
+        """Names of the keys held now (the kernel's state, not the event queue)."""
+        try:
+            return {self.name(c) for c in self.dev.active_keys()}
+        except OSError:
+            return set()
+
     def poll(self, timeout):
-        """Yields key names (e.g. 'up', 'enter', 'esc', 'a') on press and auto-repeat."""
+        """Yields key names (e.g. 'up', 'enter', 'esc', 'a') on press and auto-repeat
+        (with self.repeat off, or a name in self.no_repeat, the kernel's value-2
+        events are dropped, so an app can do its own hold-to-repeat)."""
         if not select.select([self.dev.fd], [], [], timeout)[0]:
             return
         try:
             for e in self.dev.read():
                 if e.type == evdev.ecodes.EV_KEY and (e.value in (1, 2) or (e.value == 0 and self.on_up)):
-                    n = evdev.ecodes.KEY.get(e.code, "")
-                    if isinstance(n, (list, tuple)):
-                        n = n[0]
-                    n = n.removeprefix("KEY_").lower()
+                    n = self.name(e.code)
+                    if e.value == 2 and (not self.repeat or n in self.no_repeat):
+                        continue
                     if e.value == 0:
                         if not (self.volume and n in VOL_CMDS):
                             self.on_up(n)

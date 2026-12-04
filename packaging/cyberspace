@@ -4,4 +4,10 @@ if ! /usr/bin/python3 -c 'import PIL' 2>/dev/null; then
     echo "Cyberspace needs Pillow: sudo apt install python3-pil" >&2
     exit 1
 fi
-exec /usr/bin/python3 -B /usr/share/cyberspace/cyberspace.py "$@"
+/usr/bin/python3 -B /usr/share/cyberspace/cyberspace.py "$@"
+rc=$?
+# The app puts the launcher's CRTC back on a clean exit; after a crash, do it here.
+if [ -f "$HOME/.cache/cyberspace/panel.json" ]; then
+    (cd /usr/share/cyberspace && /usr/bin/python3 -B -c 'import display; display.panel_restore()') >/dev/null 2>&1 || true
+fi
+exit $rc

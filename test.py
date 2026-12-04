@@ -6,6 +6,9 @@ import more as M
 T = tempfile.mkdtemp()
 C.CONF, C.UI = os.path.join(T, "c.json"), os.path.join(T, "ui.json")
 C.OLD_CONF, C.OLD_UI = os.path.join(T, "c-old.json"), os.path.join(T, "ui-old.json")
+C.DRAFT = os.path.join(T, "drafts.json")
+C.CACHE = None
+C.READS = os.path.join(T, "reads.json")
 import ui as U, display as D
 OUT, HD = sys.argv[1], sys.argv[2:] != ["panel"]
 os.makedirs(OUT, exist_ok=True)
@@ -200,7 +203,7 @@ go("u", "p"); snap("user"); go("esc", "esc")
 assert not a.stack
 go("down", "enter")
 assert "C shows" in str(P().rows)
-snap("cw"); go("c")
+snap("cw"); go("h")
 assert "C shows" not in str(P().rows)
 go("esc", "down", "enter", "esc")
 for _ in range(45):
@@ -214,7 +217,7 @@ go("esc", "tab", "enter")
 assert P().e
 go("esc", "tab", "enter")
 assert P().e
-go("esc", "x")
+go("esc", "delete")
 assert log[-1][0] == "DELETE"
 go("tab")
 
@@ -225,8 +228,8 @@ def more(label):
     a.view = 4
     p = P()
     GROUPS = {"Me": {"My entries", "My replies", "Followers", "Following", "Profile", "Edit my profile"},
-              "Display": {"Theme", "Text size (panel)", "Text size (HDMI)", "HDMI screen",
-                          "Edit my profile", "Log out on this device"}}
+              "Display": {"Theme", "Text size (panel)", "Text size (HDMI)", "Line spacing", "Side panel",
+                          "Arrow keys", "Help", "HDMI screen", "Edit my profile", "Log out on this device"}}
     if isinstance(p, M.Grid):
         names = [x[0] for x in p.items]
         if label in names:
@@ -326,7 +329,7 @@ more("Notes"); go("enter"); go("m"); pick("Older"); go("enter", "esc", "esc", "m
 assert wrote("PATCH", "/notes/n1") == [{"content": "A private note!", "topics": ["todo"]}], log[-1]
 go("n"); ty("new"); go("tab", "tab"); assert wrote("POST", "/notes")
 go("enter", "m"); pick("Delete"); go("down", "enter"); assert wrote("DELETE", "/notes/n1")
-more("Watching"); go("enter"); assert P().e; go("esc", "x"); assert wrote("DELETE", "/posts/p1/watch") == [None]
+more("Watching"); go("enter"); assert P().e; go("esc", "delete"); assert wrote("DELETE", "/posts/p1/watch") == [None]
 more("Programs"); go("enter"); assert P().text == "print(1)"; snap("program")
 for x in ("My entries", "My replies", "Followers", "Following"):
     more(x); assert P().items, x
@@ -505,6 +508,33 @@ if HD:
     assert "count" not in a.st["parts"], a.st["parts"].keys()
     # the profile page draws text only: it must not inherit the body-filling list
     assert not getattr(C.User, "covers_body", True)
+# `/` filters the visible list; Esc clears, then closes and restores the cursor
+f4 = C.List(a, "Filter", "/x", lambda it: (it["name"], "", "", ""), lambda it: None)
+f4.items, f4.loaded = [dict(name=n) for n in ("alpha", "beta", "gamma")], True
+f4.sel = 2
+a.views, a.stack, a.view = [f4], [], 0
+a.key("slash")
+assert isinstance(a.page(), M.FilterPage), type(a.page())
+f4.items = f4.items                        # the page filters in place
+a.key("a"); a.key("m")
+assert [x["name"] for x in f4.items] == ["gamma"], f4.items
+a.key("esc")
+assert [x["name"] for x in f4.items] == ["alpha", "beta", "gamma"], f4.items
+a.key("esc")
+assert a.page() is f4 and f4.sel == 2, (a.page(), f4.sel)
+# an unread post shows a dot until it is opened
+e9 = post(99)
+assert a.post_row(e9)[0].startswith("\u2022"), a.post_row(e9)
+a.seen("p99")
+assert not a.post_row(e9)[0].startswith("\u2022"), a.post_row(e9)
+if HD:
+    # S hides the HDMI side panel and gives the text column the room back
+    old_w = C.W
+    a.stack, a.view, a.toast = [feed], 0, ("", 0)
+    a.key("s"); a.draw()
+    assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
+    a.key("s")
+    assert C.side_on()
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))
 assert C.Api().tok == "stale"

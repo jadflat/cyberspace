@@ -2,6 +2,47 @@
 
 ## 0.7.4
 
+- **The panel is driven through KMS when it can be:** a dumb buffer plus damage
+  rects. The kernel's fbdev path batches damage in a 50 ms workqueue (about 20
+  updates/s, ~50 ms late); direct KMS sends a two-row strip in 0.5 ms and a whole
+  body in ~25 ms, so the panel keeps up with a key burst. Falls back to fbdev.
+- **Holding a direction repeats the move:** after 0.32 s, one step every 75 ms.
+  This covers the arrow keys and, outside typing, the printed `F` `X` `Z` `C`
+  arrows; their kernel auto-repeat is filtered so it cannot double-step.
+- **`1`–`5` jump to a view** at the top level; typing fields still receive the
+  digits. `Tab` still walks the views.
+- **The printed arrow keys work without Fn** (`F` `X` `Z` `C` = up, down, left,
+  right) except while typing, where they still type `f x z c`. The Saved list's
+  remove moves from `X` (now down) to `Del`.
+- **`S` hides the HDMI side panel** (also Display → Side panel); the choice is
+  remembered, and the text column widens to the window.
+- **Long entries scroll in whole lines:** the Entry, Text and Chat bodies are a
+  whole number of lines, the scroll snaps to a row start, and the footer never
+  cuts a line.
+- **Home / End jump to the top / bottom** of a list, entry, text page or chat.
+- **`?` opens a Help page** (also Display → Help) listing every shortcut and the
+  current remapped arrow keys; it scrolls by whole lines on both screens, and every
+  footer shows a `? Help` key.
+- **`/` filters the current list:** type words to narrow a list by any text in its
+  rows (case-insensitive, any order); Enter opens the selected row, Esc clears the
+  query and then closes and restores the full list and its cursor.
+- **Unread feed dots:** the first launch marks the current feed as read; new posts
+  get a `•` in front of the author, and opening an entry clears it.
+- **Replies are threaded:** the author header is indented by reply depth (the body
+  keeps the full width); the `> @parent` marker remains.
+- **Pictures have a viewer:** after `I` loads them, press `I` again (or Enter →
+  Pictures) for arrows, fit/actual and 2×–4× zoom.
+- **Offline cache:** GET answers are cached for 10 minutes and the last answer is
+  shown with an “Offline: showing cached” toast when the network fails.
+- **Long usernames wrap** in the HDMI side panel instead of ending in `…`.
+- **Display gains Line spacing** (tight / normal / loose) and a **High contrast**
+  theme; the themes work on both screens.
+- **The five views remember their selection and scroll**, and the last view is
+  restored on the next launch.
+- **Composers autosave a draft** and restore it next time; sending or discarding
+  the draft clears it.
+- **The HDMI text column is capped at 1040 px** when the side panel is hidden, so
+  hiding the panel does not produce 150-character lines.
 - **Page turns send only the exposed rows:** the destination framebuffer rows are
   shifted natively and the body image/frame follow, so a page step sends two rows
   instead of the whole body. Pixel-identical to a full render (test.py checks it).

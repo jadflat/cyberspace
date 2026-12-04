@@ -1,6 +1,6 @@
 """The HDMI output for Cyberspace HD: a real 1280x720 mode through DRM (one dumb buffer, plain ioctls, no libraries),
 or the framebuffer at its own size when DRM can't be used. No numpy: Pillow does the pixel packing."""
-import ctypes, errno, glob, mmap, os, struct, subprocess
+import ctypes, errno, glob, json, mmap, os, struct, subprocess
 try:
     import fcntl
 except ImportError:                              # PC tests put a stand-in here
@@ -155,6 +155,7 @@ MODE = struct.Struct("=I10H3I32s")
 RES, CONN, ENC = struct.Struct("=4Q8I"), struct.Struct("=4Q12I"), struct.Struct("=5I")
 CRTC = struct.Struct("=Q7I68s")
 FB, DUMB, MAP = struct.Struct("=7I"), struct.Struct("=6IQ"), struct.Struct("=2IQ")
+DIRTY, CLIP = struct.Struct("=4IQ"), struct.Struct("=4H")
 
 
 class NoScreen(Exception):
@@ -205,6 +206,7 @@ def best(modes):
 
 
 class Drm:
+    bpp = 4
     def __init__(self, path):
         self.mm, self.fb, self.handle, self.old, self.con = None, 0, 0, None, 0
         self.fd = os.open(path, os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
@@ -290,6 +292,7 @@ def to565(im):
 
 class Fb:
     """A 16-bit framebuffer: big = the HDMI one, else the panel (fb0 and fb1 can swap)."""
+    bpp = 2
     def __init__(self, big=True):
         for p in sorted(glob.glob("/dev/fb*")):
             try:
@@ -322,6 +325,190 @@ class Fb:
         self.mm[:] = self.keep or bytes(self.stride * self.h)
         self.mm.close()
         self.f.close()
+
+
+class PanelDrm:
+    """The 320x170 panel through KMS.
+
+    The fbdev path batches damage in a 50 ms workqueue; a key burst then reaches the
+    panel late and at ~20 fps.  A dumb buffer plus DRM_IOCTL_MODE_DIRTYFB sends each
+    box now: a two-row strip is 0.5 ms, a whole 320x170 frame 25 ms.
+    """
+    bpp = 2
+    STATE = os.path.join(os.path.expanduser("~"), ".cache", "cyberspace", "panel.json")
+
+    def __init__(self, path="/dev/dri/card1"):
+        self.path = path
+        self.mm = None
+        self.fb = self.handle = 0
+        self.old = None
+        self.con = self.crtc = 0
+        self.master = False
+        self.mirror = subprocess.call(["systemctl", "--user", "is-active", "-q", MIRROR],
+                                      stderr=subprocess.DEVNULL) == 0
+        if self.mirror:
+            subprocess.call(["systemctl", "--user", "stop", MIRROR], stderr=subprocess.DEVNULL)
+        self.fd = -1
+        try:
+            self.fd = os.open(path, os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
+            self.setup()
+        except BaseException:
+            self.close()
+            raise
+
+    def setup(self):
+        fd = self.fd
+        fcntl.ioctl(fd, 0x641E)                  # DRM_IOCTL_SET_MASTER
+        self.master = True
+        r = call(fd, 0xA0, RES, *[0] * 12)
+        nf, nc, nk, ne = r[4:8]
+        a = [ids(n) for n in (nf, nc, nk, ne)]
+        r = call(fd, 0xA0, RES, *map(addr, a), nf, nc, nk, ne, 0, 0, 0, 0)
+        crtcs = words(a[1], min(nc, r[5]))
+        crtc = mode = con = None
+        for cid in words(a[2], min(nk, r[6])):
+            c = call(fd, 0xA7, CONN, *[0] * 8, cid, *[0] * 7)
+            if c[11] != 1 or not c[4]:           # connected, with modes
+                continue
+            nm, np, n = c[4:7]
+            b = [ids(n), ids(nm, MODE.size), ids(np), ids(np, 8)]
+            c = call(fd, 0xA7, CONN, *map(addr, b), nm, np, n, 0, cid, *[0] * 7)
+            modes = [MODE.unpack_from(b[1], k * MODE.size) for k in range(min(nm, c[4]))]
+            # The panel is the 320x170 connector; never take an HDMI card by its first mode.
+            m = next((x for x in modes if (x[1], x[6]) == (320, 170)), None)
+            encs = words(b[0], min(n, c[6]))
+            if not m or not encs:
+                continue
+            e = call(fd, 0xA6, ENC, c[7] or encs[0], 0, 0, 0, 0)
+            cr = e[2] if e[2] in crtcs else next((x for k, x in enumerate(crtcs) if e[3] >> k & 1), 0)
+            if cr:
+                crtc, mode, con = cr, m, cid
+                break
+        if not crtc:
+            raise NoScreen("no panel screen on this device")
+        self.con, self.w, self.h = con, mode[1], mode[6]
+        self.old = call(fd, 0xA1, CRTC, 0, 0, crtc, 0, 0, 0, 0, 0, bytes(68))
+        d = call(fd, 0xB2, DUMB, self.h, self.w, 16, 0, 0, 0, 0)
+        self.handle, self.stride, self.size = d[4], d[5], d[6]
+        self.fb = call(fd, 0xAE, FB, 0, self.w, self.h, self.stride, 16, 16, self.handle)[0]
+        self.mm = mmap.mmap(fd, self.size, offset=call(fd, 0xB3, MAP, self.handle, 0, 0)[2])
+        self.mm[:] = bytes(self.size)
+        self.crtc = crtc
+        self.save()                              # before the switch, so a crash can be undone
+        one = (ctypes.c_uint32 * 1)(con)
+        try:
+            call(fd, 0xA2, CRTC, addr(one), 1, crtc, self.fb, 0, 0, 0, 1, MODE.pack(*mode))
+        except OSError as e:
+            if e.errno in (errno.EACCES, errno.EPERM, errno.EBUSY):
+                raise NoScreen("the panel is in use")
+            raise
+
+    def save(self):
+        """The launcher's CRTC, so panel_restore() can put it back after a crash."""
+        try:
+            os.makedirs(os.path.dirname(self.STATE), exist_ok=True)
+            with open(self.STATE, "w") as f:
+                json.dump({"card": self.path, "crtc": self.crtc, "fb": self.old[3],
+                           "conn": self.con, "mode_valid": self.old[7],
+                           "mode": bytes(self.old[8]).hex()}, f)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def present(self, box):
+        """Send one box to the panel now; the ioctl completes with the SPI transfer."""
+        x0, y0, x1, y1 = (max(0, int(box[0])), max(0, int(box[1])),
+                          min(self.w, int(box[2])), min(self.h, int(box[3])))
+        if x1 <= x0 or y1 <= y0:
+            return
+        clip = bytearray(CLIP.pack(x0, y0, x1, y1))
+        call(self.fd, 0xB1, DIRTY, self.fb, 0, 0, 1,
+             ctypes.addressof(ctypes.c_char.from_buffer(clip)))
+
+    def put(self, x, y, im):
+        b, n = to565(im), im.width * 2
+        for k in range(im.height):
+            o = (y + k) * self.stride + x * 2
+            self.mm[o:o + n] = b[k * n:k * n + n]
+
+    def close(self):
+        def quiet(fn):
+            try:
+                fn()
+            except (OSError, ValueError):
+                pass
+        restored = False
+        if self.old and self.old[3] and self.fb and self.crtc:
+            o, one = self.old, (ctypes.c_uint32 * 1)(self.con)
+            try:
+                call(self.fd, 0xA2, CRTC, addr(one), 1, *o[2:6], 0, o[7], o[8])
+                restored = True
+            except OSError:
+                pass                             # the state file stays for the wrapper
+        if self.mm:
+            quiet(self.mm.close)
+            self.mm = None
+        if self.fb:
+            quiet(lambda: call(self.fd, 0xAF, struct.Struct("=I"), self.fb))
+            self.fb = 0
+        if self.handle:
+            quiet(lambda: call(self.fd, 0xB4, struct.Struct("=I"), self.handle))
+            self.handle = 0
+        if self.master:
+            quiet(lambda: fcntl.ioctl(self.fd, 0x641F))
+            self.master = False
+        if getattr(self, "fd", -1) >= 0:
+            quiet(lambda: os.close(self.fd))
+            self.fd = -1
+        if restored:
+            quiet(lambda: os.remove(self.STATE))
+        if self.mirror:
+            unmirror(True)                       # the mirror reads fb1, which is current again
+            self.mirror = False
+
+
+def panel():
+    """The panel: direct KMS when possible (no 50 ms fbdev batch), else its framebuffer."""
+    if os.path.exists("/dev/dri/card1"):
+        try:
+            return PanelDrm()
+        except Exception:
+            pass
+    return Fb(False)
+
+
+def panel_restore():
+    """After a crash: put the launcher's CRTC back on the panel. True when it did."""
+    try:
+        with open(PanelDrm.STATE) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return False
+    fd, ok = -1, False
+    try:
+        fd = os.open(d["card"], os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
+        fcntl.ioctl(fd, 0x641E)
+        one = (ctypes.c_uint32 * 1)(int(d["conn"]))
+        call(fd, 0xA2, CRTC, addr(one), 1, int(d["crtc"]), int(d["fb"]), 0, 0, 0,
+             int(d["mode_valid"]), bytes.fromhex(d["mode"]))
+        ok = True
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    finally:
+        if fd >= 0:
+            try:
+                fcntl.ioctl(fd, 0x641F)
+            except OSError:
+                pass
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    if ok:
+        try:
+            os.remove(PanelDrm.STATE)
+        except OSError:
+            pass
+    return ok
 
 
 def hdmi():
@@ -373,7 +560,7 @@ class Screen:
                 base = self.out.base = ctypes.addressof(ctypes.c_char.from_buffer(self.out.mm))
             except (TypeError, ValueError):
                 return False
-        bpp = 2 if isinstance(self.out, Fb) else 4
+        bpp = getattr(self.out, "bpp", 4)
         FAST.cz_shift_buf(base, self.out.stride, x, y, w, h, dy, bpp)
         return True
 
@@ -403,7 +590,7 @@ class Screen:
         rows = rows_of(src) if src is not None else None
         if rows is not None and getattr(FAST, "cz_pack4_bgrx", None) is not None:
             w, h = box[2] - box[0], box[3] - box[1]
-            if isinstance(self.out, Fb):
+            if getattr(self.out, "bpp", 4) == 2:
                 f, stride = FAST.cz_pack4_565, self.out.stride // 2
             else:
                 f, stride = FAST.cz_pack4_bgrx, self.out.stride // 4
@@ -413,7 +600,7 @@ class Screen:
             return None
         w, h = part.size
         pb = part.tobytes()
-        if isinstance(self.out, Fb):
+        if getattr(self.out, "bpp", 4) == 2:
             f, stride = FAST.cz_pack_565, self.out.stride // 2
         else:
             f, stride = FAST.cz_pack_bgrx, self.out.stride // 4
@@ -439,7 +626,7 @@ class Screen:
         w, h = part.size
         pb, gb, mb = part.tobytes(), self.rainbg.crop(box).tobytes(), self.mask.crop(box).tobytes()
         vp = ctypes.c_void_p
-        if isinstance(self.out, Fb):
+        if getattr(self.out, "bpp", 4) == 2:
             f, stride = FAST.cz_compose_565, self.out.stride // 2
         else:
             f, stride = FAST.cz_compose_bgrx, self.out.stride // 4
@@ -509,6 +696,9 @@ class Screen:
                 part = self.mixed(b, part)
             self.out.put(b[0], b[1], part)
             n = part.width * part.height
+        pres = getattr(self.out, "present", None)
+        if pres is not None:
+            pres(b)                       # panel KMS sends the box now; fbdev/HDMI need nothing
         return n
 
     def step(self):

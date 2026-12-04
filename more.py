@@ -3,6 +3,8 @@ import base64, http.client, json, re, socket, ssl, threading, time
 from datetime import datetime
 from urllib.parse import quote, urlencode, urlsplit
 import cs
+import find
+import help as helpmod
 from cs import Compose, Entry, List, User, ago, clean, md, rows_of, wrap
 
 RTDB = "cyberspace-cyberspace-default-rtdb.europe-west1.firebasedatabase.app"
@@ -133,6 +135,11 @@ class Form:
         self.app.job(lambda a: a.call(method, path, body), done)
 
 
+def fit_lines(top, bottom, gap=0):
+    """Whole text lines that fit between top and bottom, leaving gap pixels."""
+    return max(1, (bottom - top - gap) // cs.LH)
+
+
 class Text:
     """A page of text (or markdown), loaded by get(api) -> text."""
     def __init__(self, app, title, get, plain=False, keys=None, tip="Up/Down scroll  Esc back"):
@@ -162,7 +169,7 @@ class Text:
             self.app.center(d, self.err or "loading...", cs.BAD if self.err else cs.DIM)
             return
         self.layout()
-        n = (cs.BOT - cs.TOP) // cs.LH
+        n = fit_lines(cs.TOP, cs.BOT, 1)          # keep the 1 px top margin, fit the last line
         key = cs.look()
         y = max(0, min(self.ys.get(key, self.y), len(self.rows) - n))
         self.ys[key] = y
@@ -173,6 +180,13 @@ class Text:
 
     def hint(self):
         return self.err or self.tip
+
+    def jump(self, k):
+        self.layout()
+        n = fit_lines(cs.TOP, cs.BOT, 1)
+        kk = cs.look()
+        self.y = self.ys[kk] = 0 if k == "home" else max(0, len(self.rows) - n)
+        return True
 
     def key(self, k):
         step = {"up": -2, "down": 2, "left": -9, "right": 9, "space": 9}.get(k)
@@ -285,7 +299,7 @@ def entry_menu(pg, cur, rid):
     who = cur.get("authorUsername")
     mine = who and who == app.me.get("username")
     it = [("Reply", lambda: pg.key("r")), ("Save (bookmark)", lambda: pg.key("b")), (f"@{clean(who)}", lambda: app.user(who)),
-          ("Pictures", lambda: pg.key("i")), ("Show / hide warned text", lambda: pg.key("c")),
+          ("Pictures", lambda: pg.key("i")), ("Show / hide warned text", lambda: pg.key("h")),
           ("Watch this thread", lambda: app.do("POST", f"/posts/{Q(pg.pid)}/watch", msg="Watching")),
           ("Stop watching", lambda: app.do("DELETE", f"/posts/{Q(pg.pid)}/watch", msg="Not watching")),
           ("Links", lambda: links(app, cur)), ("Refresh", lambda: reload_(pg))]
@@ -659,7 +673,7 @@ class Chat:
     def draw(self, d):
         self.layout()
         bot = cs.BOT - cs.LH - 3
-        n = (bot - cs.TOP) // cs.LH
+        n = fit_lines(cs.TOP, bot)
         key = cs.look()
         up = max(0, min(self.ups.get(key, self.up), len(self.rows) - n))
         self.ups[key] = up
@@ -674,6 +688,13 @@ class Chat:
             self.app.center(d, "loading..." if self.busy else self.err or "nothing here", cs.DIM)
         d.line((0, bot, cs.W, bot), fill=cs.LINE)
         d.text((5, bot + 1), ("> " + self.text.replace("\n", "↵") + cs.CUR)[-cs.COLS:], font=cs.F, fill=cs.FG)
+
+    def jump(self, k):
+        self.layout()
+        n = fit_lines(cs.TOP, cs.BOT - cs.LH - 3)
+        kk = cs.look()
+        self.up = self.ups[kk] = max(0, len(self.rows) - n) if k == "home" else 0
+        return True
 
     def hint(self):
         return self.err or "Enter send  Up/Down scroll  Tab menu  Esc leave"
@@ -690,7 +711,7 @@ class Chat:
         elif k == "backspace":
             self.text = self.text[:-1]
         elif k in ("up", "down", "left", "right"):
-            n = max(1, (cs.BOT - cs.LH - 3 - cs.TOP) // cs.LH)
+            n = fit_lines(cs.TOP, cs.BOT - cs.LH - 3)
             kk = cs.look()
             up = self.ups.get(kk, self.up)
             if k in ("up", "left") and self.rows is not None and up >= len(self.rows) - n and self.cursor and not self.busy:
@@ -899,8 +920,8 @@ def watched(app):
         return app.post_row(e) if e else ("Thread", ago(w.get("createdAt")), "", "")
     lst[0] = List(app, "Watched threads", "/watches", row,
                   lambda w: app.push(Entry(app, str(w.get("postId")))),
-                  keys={"x": lambda w: w and app.do("DELETE", f"/posts/{Q(w.get('postId'))}/watch", msg="Not watching")},
-                  tip="Enter open  X stop watching", fill=fill)
+                  keys={"delete": lambda w: w and app.do("DELETE", f"/posts/{Q(w.get('postId'))}/watch", msg="Not watching")},
+                  tip="Enter open  Del stop watching", fill=fill)
     app.push(lst[0])
 
 
@@ -980,12 +1001,153 @@ class Grid:
         return True
 
 
+ARROWS = (("up", "Up"), ("down", "Down"), ("left", "Left"), ("right", "Right"))
+
+
+def key_name(k):
+    return {"up": "\u2191", "down": "\u2193", "left": "\u2190", "right": "\u2192",
+            "space": "Space", "delete": "Del", "backspace": "Back",
+            "tab": "Tab", "enter": "Enter"}.get(k, k.upper() if len(k) == 1 else k.title()) if k else "(none)"
+
+
+class KeyMap:
+    """Display > Arrow keys: pick a direction, then press the key that should move it."""
+    def __init__(self, app):
+        self.app, self.sel, self.wait = app, 0, None
+
+    @property
+    def title(self):
+        return "Arrow keys"
+
+    @property
+    def rawkeys(self):
+        return self.wait is not None
+
+    def draw(self, d):
+        cur = cs.keys_now()
+        rh = cs.LH + 3
+        for i, (a, lab) in enumerate(ARROWS):
+            y = cs.TOP + i * rh
+            if i == self.sel:
+                d.rectangle((0, y, cs.W - 1, y + rh - 1), fill=cs.SEL)
+            d.text((7, y + 1), lab, font=cs.F, fill=cs.CODE if i == self.sel else cs.FG)
+            t = "press..." if self.wait == i else key_name(cur.get(a, ""))
+            d.text((cs.W - 7 - d.textlength(t, font=cs.F), y + 1), t, font=cs.F,
+                   fill=cs.CODE if i == self.sel else cs.DIM)
+        d.text((7, cs.TOP + len(ARROWS) * rh + 5), "Fn arrows still work.",
+               font=cs.F, fill=cs.DIM)
+
+    def hint(self):
+        return "Press the new key  Esc cancels" if self.wait is not None else "Enter change  Esc back"
+
+    def key(self, k):
+        if self.wait is not None:
+            if k == "esc":
+                self.wait = None
+            elif k in ("enter", "tab"):
+                self.app.say("Pick another key")
+            else:
+                a, lab = ARROWS[self.wait]
+                cs.set_key(a, k)
+                self.app.say(f"{lab}: {key_name(k)}")
+                self.wait = None
+            return True
+        if k in ("up", "down", "left", "right"):
+            self.sel = (self.sel + {"up": -1, "down": 1, "left": -1, "right": 1}[k]) % len(ARROWS)
+        elif k == "enter":
+            self.wait = self.sel
+        else:
+            return False
+        return True
+
+
+class FilterPage:
+    """The / filter over the current list; Esc clears, then closes and restores."""
+    typing = True
+
+    def __init__(self, app, lst):
+        self.app, self.p = app, lst
+        self.saved = lst.items
+        self.saved_sel, self.saved_top, self.saved_cursor = lst.sel, lst.top, lst.cursor
+        self.q, self.title = "", "Filter"
+        self.f = find.Filter(self.saved, lst.rowof, "")
+        lst.cursor = None
+
+    def draw(self, d):
+        self.p.draw(d)
+
+    def hint(self):
+        return "Type to filter  Enter open  Esc back" + ("  /" + self.q if self.q else "")
+
+    def count(self):
+        return self.f.count()
+
+    def char(self, c):
+        self.q += c
+        self.apply()
+
+    def apply(self):
+        self.p.items = self.f.set(self.q)
+        self.p.sel = self.p.top = 0
+        self.p.tops.clear()
+        self.p.rcache.clear()
+        self.app.dirty = True
+
+    def key(self, k):
+        if k == "esc":
+            if self.q:
+                self.q = ""
+                self.apply()
+            else:
+                self.app.pop(self)
+            return True
+        if k == "backspace":
+            if self.q:
+                self.q = self.q[:-1]
+                self.apply()
+            return True
+        if k in ("up", "down", "left", "right", "enter"):
+            self.p.key(k)
+            return True
+        return False
+
+    def leave(self):
+        self.p.items = self.saved
+        self.p.sel, self.p.top, self.p.cursor = self.saved_sel, self.saved_top, self.saved_cursor
+        self.p.tops.clear()
+        self.p.rcache.clear()
+
+
+def line_menu(app):
+    def pick(v):
+        def go():
+            cs.PREF["line"] = v
+            cs.save_ui()
+            app.restyle()
+            app.say("Line spacing: " + v.title())
+        return go
+    return Menu(app, "Line spacing", [(v.title(), pick(v)) for v in ("tight", "normal", "loose")],
+                keep=True, tip="Enter picks  Esc back")
+
+
+def toggle_side(app):
+    cs.set_side(not cs.side_on())
+    app.buf.clear()
+    app.restyle()
+    app.dirty = True
+    app.say("Side panel " + ("on" if cs.side_on() else "off"))
+
+
 def display_menu(app):
-    """App options (not site sections): theme, text size, HDMI, profile edit, log out."""
+    """App options (not site sections): theme, text size, HDMI, side panel, keys, profile, log out."""
     return Menu(app, "Display", [
         ("Theme", lambda: app.push(Themes(app))),
         ("Text size (panel)", lambda: sizes(app, "size")),
         ("Text size (HDMI)", lambda: sizes(app, "size_hdmi")),
+        ("Line spacing", lambda: app.push(line_menu(app))),
+        ("Side panel", lambda: toggle_side(app)),
+        ("Arrow keys", lambda: app.push(KeyMap(app))),
+        ("Help", lambda: helpmod.open_help(app)),
         ("HDMI screen", lambda: choice(app, "HDMI screen", "hdmi",
                                       [("Used when connected", "on"), ("Always the small screen", "off")])),
         ("Edit my profile", lambda: profile(app)),

@@ -260,13 +260,17 @@ def entry_draw(self, d):
         self.app.center(d, self.err or "loading...", cs.BAD if self.err else cs.DIM)
         return
     self.layout()
-    page = cs.BOT - cs.TOP
-    scroll = max(0, min(self.scroll, self.total - page))
+    page = self._page()
+    end = cs.TOP + page
+    scroll, _, _ = self._view()
+    self.scroll = scroll
     for r in self.rows:
         y = cs.TOP + r[0] - scroll
-        if y + r[1] <= cs.TOP:
+        if y < cs.TOP:
             continue
-        if y >= cs.BOT:
+        if y >= end:
+            break
+        if r[1] <= page and y + r[1] > end:      # a text row must fit whole
             break
         if r[2] == "t":
             key = ("t", r[1], r[3], r[4], bool(r[5]))

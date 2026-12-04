@@ -9,14 +9,17 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 ## Features
 
 - Feed, topics, notices, saved posts, user profiles and long entries (markdown,
-  code blocks, pictures).
-- Reply, write a post, C-Mail and cIRC chat.
+  code blocks, pictures, a picture viewer).
+- Reply, write a post, C-Mail and cIRC chat; replies are threaded, unread feed
+  posts get a dot, and `/` filters any list.
+- Works offline for ten minutes on the last answers, and autosaves drafts.
 - Both screens live at once: the panel keeps the text UI, HDMI gets the wide
   layout with a side bar. Each screen has its own text size (seven steps).
 - The **More** tab is a section grid (Discussions, Interests, Notices, Saved,
   Forums, Following, Friends, Watching, Mail, Chat, My guilds, Notes, Programs,
   New entry, Me, Search, Display, Settings) so the whole site is one key away.
-- Remembers the account, the theme (15) and the text sizes.
+- Remembers the account, the theme (16), the text sizes, the last view and the
+  arrow-key remap.
 
 ## Install
 
@@ -38,8 +41,15 @@ Manual install without the package manager: copy the folder to
 | Key | What |
 |---|---|
 | `Tab` / `Shift+Tab` | next / previous view (Feed, Topics, Notices, Saved, More) |
+| `1`–`5` | jump to a view when not typing (Feed, Topics, Notices, Saved, More) |
+| `S` | show / hide the HDMI side panel (also Display → Side panel) |
+| `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
+| `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
+| `/` | filter the current list by any words in its rows (Esc clears, then closes) |
+| `I` | load pictures in an entry; press again for the viewer (arrows, ± zoom) |
 | arrows + `Enter` | move around the More section grid and open a section |
-| `Up` `Down` `Left` `Right` | move, page, scroll |
+| `Up` `Down` `Left` `Right` | move, page, scroll; hold to repeat |
+| `F` `X` `Z` `C` | the printed arrow keys, without Fn, hold to repeat; they type normally while writing |
 | `Enter` | open / choose |
 | `N` | write a post (in the Feed) |
 | `R` | refresh |
@@ -69,8 +79,8 @@ built as a DLL by `native/build-pc.sh` for the tests.
 ## Tests
 
 ```sh
-python test.py /tmp/cztest hd        # ok hd 115
-python test.py /tmp/cztest panel     # ok panel 114
+python test.py /tmp/cztest hd        # ok hd 116
+python test.py /tmp/cztest panel     # ok panel 115
 python native/test_czfast.py         # 15/15 (PC DLL)
 python perf/runloop/test_run.py      # headless ui.run smoke
 ```
@@ -85,9 +95,15 @@ the scroll shift and the per-screen view state.
 |---|---|
 | `cs.py` | API client, models, Lists/Entries/Compose, `FastDraw`, text composer |
 | `ui.py` | the dual-screen loop, layout, keys, rain transitions |
-| `more.py` | chat, C-Mail, menus, themes, settings |
-| `display.py` | DRM/fbdev output, damage send, in-place packers |
+| `more.py` | chat, C-Mail, menus, themes, settings, `/` filter, arrow-key remap |
+| `display.py` | DRM/fbdev output (KMS panel + HDMI), damage send, in-place packers |
 | `tiles.py` | row-tile cache and the one-row scroll shift |
+| `cache.py` | 10-minute GET cache + offline stale fallback |
+| `unread.py` | read store behind the feed dots |
+| `threads.py` | reply indentation |
+| `viewer.py` | the picture viewer |
+| `find.py` | the local list filter |
+| `help.py` | the `?` shortcut page |
 | `native/czfast.c` | compose / pack / copy / recolour helpers |
 | `perf/` | prototypes and benchmarks (not imported by the app) |
 | `reports/`, `research_notes/` | the 60 fps study |
