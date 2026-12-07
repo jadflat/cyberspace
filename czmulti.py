@@ -20,10 +20,12 @@ and which owns HDMI.  The Alt+Tab hotkey (configurable) moves focus and every ap
 a `focus` event so it can show "◉ <name>" while it has the controls.
 
 Protocol: one JSON object per line over SOCK_STREAM.
-    app -> broker   hello {app, pid, screens, want} | key? no | focus | launch {name|cmd,
-                    screen} | claim {screen} | release {screen} | mirror {on} | bye
+    app -> broker   hello {app, pid, screens, want} | key? no | focus | focus_pid {pid} |
+                    assign {slots: [{pid, screen}]} | launch {name|cmd, screen} |
+                    claim {screen} | release {screen} | mirror {on} | bye
     broker -> app   welcome {focus, screen} | key {name} | focus {on} | lease {screen, ok}
-                    | guest {name, pid, screen} | apps {items} | error {msg} | bye
+                    | guest {name, pid, screen} | apps {items} | assigned {ok}
+                    | error {msg} | bye
 """
 import json, os, socket, threading, time
 
@@ -98,13 +100,23 @@ def badge(name, focused):
 
 class Client:
     """The app end of the broker.  Thread-safe enough for one reader (the app loop)."""
-    def __init__(self, app, screens=SCREENS, want=None, timeout=2.0):
+    def __init__(self, app, screens=SCREENS, want=None, timeout=2.0, role=None):
         self.app, self.focused, self.screen = app, False, None
+        self.pid = os.getpid()
         self.shift_down = False
         self.lease_ok = None
+        self.assigned = None             # the picker's assign answer
         self.app_list = None
         self.guest = None
         self.swapped = 0                 # bumps on every t=='swap' broadcast
+        self.speed = {"preset": "5 fps", "bg_fps": 5}
+        self.quit = False
+        self.yield_req = False
+        self.unyield_req = None
+        self.running = []                # the apps the broker lists as running
+        self.stopped = []                # pids the broker has confirmed stopped
+        self.lender = None               # who lent us the screen on a lease
+        self.actions = []                # one-shot actions from the broker (Alt+F: "fps")
         self._keys = []
         self.screens, self.error, self._buf = tuple(screens), "", b""
         self.socks = []
@@ -114,8 +126,11 @@ class Client:
             raise NotAvailable(str(e)) from e
         self.sock.settimeout(None)
         self.socks = [self.sock]
-        self._send({"t": "hello", "app": app, "pid": os.getpid(),
-                    "screens": list(self.screens), "want": want})
+        hello = {"t": "hello", "app": app, "pid": os.getpid(),
+                 "screens": list(self.screens), "want": want}
+        if role is not None:
+            hello["role"] = role
+        self._send(hello)
         self.sock.settimeout(timeout)
         for ev in self._events(need="welcome"):
             pass
@@ -166,10 +181,14 @@ class Client:
             self.focused = bool(ev.get("on"))
         elif t == "lease":
             self.lease_ok = bool(ev.get("ok"))
+            self.lender = ev.get("lender")
             if ev.get("ok"):
                 self.screen = ev.get("screen")
+        elif t == "assigned":
+            self.assigned = bool(ev.get("ok"))
         elif t == "apps":
             self.app_list = [str(x) for x in (ev.get("items") or [])]
+            self.running = ev.get("running") or []
         elif t == "guest":
             self.guest = ev
         elif t == "swap":
@@ -177,6 +196,20 @@ class Client:
         elif t == "welcome":
             self.focused = bool(ev.get("focus"))
             self.screen = ev.get("screen")
+            if "speed" in ev:
+                self.speed = ev["speed"]
+        elif t == "speed":
+            self.speed = {"preset": ev.get("preset"), "bg_fps": ev.get("bg_fps")}
+        elif t == "quit":
+            self.quit = True
+        elif t == "yield":
+            self.yield_req = True
+        elif t == "unyield":
+            self.unyield_req = ev.get("screen")
+        elif t == "stopped":
+            self.stopped.append(int(ev.get("pid")))
+        elif t == "action":
+            self.actions.append(str(ev.get("name")))
         elif t == "error":
             self.error = str(ev.get("msg") or "error")
 
@@ -204,6 +237,16 @@ class Client:
     def request_focus(self):
         return self._send({"t": "focus"})
 
+    def focus_pid(self, pid):
+        """Picker only: give the keyboard to the app with this pid."""
+        return self._send({"t": "focus_pid", "pid": int(pid)})
+
+    def assign(self, slots):
+        """Picker only: put running apps on screens: [{"pid": p, "screen": s}, ...].
+        A moved app gets a `swap` event so it can reopen its picture on the other screen."""
+        return self._send({"t": "assign",
+                           "slots": [{"pid": int(s["pid"]), "screen": s["screen"]} for s in slots]})
+
     def keyboard(self, on):
         """Release the real keyboard to a child (e.g. a game) or take it back."""
         return self._send({"t": "keys", "on": bool(on)})
@@ -228,6 +271,20 @@ class Client:
 
     def apps(self):
         return self._send({"t": "apps"})
+
+    def stop(self, pid):
+        """Stop another app by pid; the broker confirms with a `stopped` event."""
+        return self._send({"t": "stop", "pid": int(pid)})
+
+    def borrow(self):
+        """The picker asks for a screen; the answer arrives as `lease`."""
+        return self._send({"t": "borrow"})
+
+    def set_speed(self, preset):
+        return self._send({"t": "speed", "preset": str(preset)})
+
+    def yielded(self, screen, ok):
+        return self._send({"t": "yielded", "screen": screen, "ok": bool(ok)})
 
     def mirror(self, on=True):
         return self._send({"t": "mirror", "on": bool(on)})

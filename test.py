@@ -180,9 +180,13 @@ def snap(n):
 
 
 P = lambda: a.page()
+go("enter")
+assert P().err == "Type your email" and P().f == 0, P().err
 ty("Me_x@example.com")
 assert P().v[0] == "Me_x@example.com"
-go("enter"); ty("wrong"); go("enter")
+go("enter"); go("enter")
+assert P().err == "Type your password", P().err
+ty("wrong"); go("enter")
 assert P().err and not P().v[1]
 snap("login")
 ty("Pw_1"); go("enter")
@@ -209,17 +213,23 @@ go("esc", "down", "enter", "esc")
 for _ in range(45):
     go("down")
 assert len(P().items) == 40
-for n in ("topics", "notices", "saved", "more"):
-    go("tab"); snap(n)
-go("tab", "tab", "enter")
+for n, i in (("topics", 1), ("notices", 2), ("saved", 3), ("more", 4)):
+    a.view = i
+    snap(n)
+a.view = 1
+go("enter")
 assert P().items
-go("esc", "tab", "enter")
+go("esc")
+a.view = 2
+go("enter")
 assert P().e
-go("esc", "tab", "enter")
+go("esc")
+a.view = 3
+go("enter")
 assert P().e
 go("esc", "delete")
 assert log[-1][0] == "DELETE"
-go("tab")
+a.view = 4
 
 
 def more(label):
@@ -288,8 +298,8 @@ go("kp8"); assert C.PREF[SKEY] == zs[i + 1], C.PREF
 go("kp7"); assert C.PREF[SKEY] == "Normal", C.PREF
 go("equal"); assert C.PREF[SKEY] == zs[i + 1]
 go("minus"); assert C.PREF[SKEY] == "Normal"
-# 1-2 step the panel size, 3-4 the HDMI size, 5 is the side panel; the same
-# codes arriving as f1-f5 at the top level do the same (Fn may be locked)
+# plain 1-8 open side menu entries; Fn+1-2 step the panel size, Fn+3-4 the HDMI
+# size and Fn+5 is the side panel (the codes arrive as f1-f5)
 C.set_size("Normal", "size"); C.set_size("Normal", "size_hdmi")
 a.key("2"); assert C.PREF["size"] == zs[i + 1], C.PREF
 a.key("1"); assert C.PREF["size"] == "Normal", C.PREF
@@ -300,7 +310,7 @@ a.key("f1"); assert C.PREF["size"] == "Normal", C.PREF
 a.key("f4"); assert C.PREF["size_hdmi"] == zs[i + 1], C.PREF
 a.key("f3"); assert C.PREF["size_hdmi"] == "Normal", C.PREF
 before = C.side_on()
-a.key("5")
+a.key("f5")
 if HD:
     assert C.side_on() != before, C.side_on()
 else:
@@ -477,6 +487,12 @@ C.COLS = 60
 r2 = ls3.rowof(ls3.items[0])
 C.COLS = old
 assert r1 != r2, (r1, r2)
+# Display > Feed Lines sets how many preview lines a row draws (the tiles path too)
+import tiles
+for v, n in ((2, 2), (4, 4), ("1", 1), (99, 4)):
+    C.PREF["preview"] = v
+    assert len(tiles._preview("a", "word " * 40)) == n, v
+C.PREF["preview"] = 2
 # a one-row page step moves the body image; it must equal a full repaint
 feed = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
 feed.items = [post(n) for n in range(20)]
@@ -550,6 +566,17 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
+# HTML entities from the API are decoded; emoji become the box the font has
+assert C.clean("a &gt; b &lt; c &amp; d &#9733;") == "a > b < c & d \u2605", C.clean("a &gt; b &lt; c &amp; d &#9733;")
+assert C.clean("&#128512; ok") == "\u25ab ok", C.clean("&#128512; ok")
+# a reply notification opens by metadata.replyId (targetId is the post)
+calls = []
+old_open = a.open_reply
+a.open_reply = lambda rid: calls.append(rid)
+a.open_note({"type": "reply", "read": True, "targetType": "reply", "targetId": "POST1",
+             "metadata": {"replyId": "REPLY1"}})
+a.open_reply = old_open
+assert calls == ["REPLY1"], calls
 e = M.SideMenu(a)                          # left/right reorders and saves
 e.key("down"); e.key("left")
 assert C.menu_keys()[:2] == ["topics", "feed"], C.menu_keys()

@@ -13,6 +13,18 @@ if [ "$(id -u)" = 0 ]; then
 else
     U=""
 fi
+# the repaint nudge needs a merged uinput device (the merge daemon scans every 2 s):
+# create it FIRST, in the background, so it is ready the moment the launcher wakes
+python3 -B - <<'EOF' 2>/dev/null &
+import evdev, time
+ui = evdev.UInput({1: sorted(range(1, 249))}, name="tca8418c", bustype=0x05)
+time.sleep(7)                       # stays merged while the recovery runs
+for code in (105, 106):             # left, right: the launcher repaints its full menu
+    ui.write(1, code, 1); ui.syn(); time.sleep(.08)
+    ui.write(1, code, 0); ui.syn(); time.sleep(.12)
+ui.close()
+EOF
+NUDGER=$!
 for pat in cyberspace.py abgames.py retroplay czdj czdj_launch cz-dj; do
     pkill -TERM -f "$pat" 2>/dev/null
 done
@@ -36,18 +48,9 @@ for p in $(pgrep -f '^/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch$'); do
 done
 # 5. the mirror: back on for the HDMI copy
 $U systemctl --user start cz-hdmi-mirror 2>/dev/null
-# 6. the launcher repaints its full menu only on a state change: after the wipe,
-#    nudge it with two arrow taps so the menu is drawn over the clean panel
-sleep 2
-python3 -B - <<'EOF' 2>/dev/null
-import evdev, time
-ui = evdev.UInput({1: sorted(range(1, 249))}, name="tca8418c", bustype=0x05)
-time.sleep(2.5)
-for code in (105, 106):
-    ui.write(1, code, 1); ui.syn(); time.sleep(.08)
-    ui.write(1, code, 0); ui.syn(); time.sleep(.12)
-ui.close()
-EOF
+# 6. the launcher repaints its full menu only on a state change: the background
+#    nudger fires its arrows now, right after the CONT, so the menu is drawn at once
+wait $NUDGER 2>/dev/null
 sleep 1
 # 6. report
 echo "== state"

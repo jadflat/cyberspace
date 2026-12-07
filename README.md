@@ -43,10 +43,10 @@ Manual install without the package manager: copy the folder to
 
 | Key | What |
 |---|---|
-| `Tab` / `Shift+Tab` | next / previous view (Feed, Topics, Notices, Saved, More) |
-| `1`–`2` | panel text size down / up |
-| `3`–`4` | HDMI text size down / up |
+| `Tab` | the side menu takes up/down; `Tab` again goes back across |
+| `1`–`2` / `3`–`4` | panel / HDMI text size down-up |
 | `5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
+| `1`–`8` while the side menu is focused | open that entry, in the order the side bar lists it |
 | `S` | show / hide the HDMI side panel (also Display → Side Panel) |
 | `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
@@ -62,6 +62,7 @@ Manual install without the package manager: copy the folder to
 | `M` | menu |
 | `Fn+1` / `Fn+2` | panel text size down / up |
 | `Fn+3` / `Fn+4` | HDMI text size down / up |
+| `Fn+5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
 | `Alt+Tab` | switch the keyboard between the two apps (two-app mode) |
 | `Alt+Delete` | swap screens between the two apps (two-app mode) |
 | `Esc` | back; at the top level, `Esc` twice quits |

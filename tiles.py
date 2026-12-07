@@ -87,14 +87,27 @@ def _blit(d, tile, x, y, key, mask, over=False):
 
 # ------------------------------------------------------------------ List
 
+def _plines():
+    """Preview lines per row: Display > Feed Lines (1-4)."""
+    try:
+        return max(1, min(4, int(cs.PREF.get("preview", 2) or 2)))
+    except (TypeError, ValueError):
+        return 2
+
+
+def _preview(a, b):
+    return ([a] + cs.wrap(b))[:_plines()]
+
+
 def _paint_list(td, row, rh, sel=False, oy=0):
     h, r, a, b = row
     if sel:
         td.rectangle((0, oy, cs.W - 1, oy + rh - 2), fill=cs.SEL)
     td.text((5, oy + 1), h[:cs.COLS - len(r) - 1], font=cs.FB, fill=cs.CODE)
     td.text((cs.W - 5 - td.textlength(r, font=cs.F), oy + 1), r, font=cs.F, fill=cs.DIM)
-    td.text((5, oy + 1 + cs.LH), a[:cs.COLS], font=cs.F, fill=cs.FG)
-    td.text((5, oy + 1 + 2 * cs.LH), b[:cs.COLS], font=cs.F, fill=cs.DIM)
+    for j, ln in enumerate(_preview(a, b)):
+        td.text((5, oy + 1 + (j + 1) * cs.LH), ln[:cs.COLS], font=cs.F,
+                fill=cs.FG if j == 0 else cs.DIM)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
 
 
@@ -190,7 +203,7 @@ def list_draw(self, d):
     if self.fill:                       # a per-row side-effecting callback: keep the plain draw
         d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)   # not the footer line
         return _plain_list(self, d)
-    rh = 3 * cs.LH + 4
+    rh = (1 + _plines()) * cs.LH + 4          # the row height follows the preview setting
     n = max(1, (cs.BOT - cs.TOP) // rh)
     key = cs.look()
     top = max(min(self.tops.get(key, self.top), self.sel), self.sel - n + 1)
@@ -311,7 +324,7 @@ def list_prefetch(self):
     """Build the tile of the row just below the view while idle: a page step then has it."""
     if not self.items or not self.loaded or self.busy or self.err:
         return False
-    rh = 3 * cs.LH + 4
+    rh = (1 + _plines()) * cs.LH + 4          # the row height follows the preview setting
     n = max(1, (cs.BOT - cs.TOP) // rh)
     key = cs.look()
     i = self.tops.get(key, self.top) + n

@@ -1258,6 +1258,26 @@ def line_menu(app):
                 keep=True, tip="Enter picks  Esc back")
 
 
+def feed_lines(app):
+    """How many lines of a post the list previews (1-4; the row height follows)."""
+    def pick(v):
+        def go():
+            cs.PREF["preview"] = v
+            cs.save_ui()
+            for x in app.views or []:
+                if hasattr(x, "rcache"):
+                    x.rcache.clear()          # the cached row strings were cut for the old count
+            app.restyle()
+            app.say(f"Feed preview: {v} line" + ("s" if v > 1 else ""))
+        return go
+    try:
+        cur = int(cs.PREF.get("preview", 2) or 2)
+    except (TypeError, ValueError):
+        cur = 2
+    return Menu(app, "Feed Lines", [(f"{v} line" + ("s" if v > 1 else "") + ("  *" if v == cur else ""), pick(v))
+                                    for v in (1, 2, 3, 4)], keep=True, tip="Enter picks  Esc back")
+
+
 def toggle_side(app):
     fn = getattr(app, "toggle_side", None)
     if fn is not None:
@@ -1277,6 +1297,7 @@ def display_menu(app):
         ("Text Size (Panel)", lambda: sizes(app, "size")),
         ("Text Size (HDMI)", lambda: sizes(app, "size_hdmi")),
         ("Line Spacing", lambda: app.push(line_menu(app))),
+        ("Feed Lines", lambda: app.push(feed_lines(app))),
         ("Side Panel", lambda: toggle_side(app)),
         ("Apps", lambda: apps(app)),
         ("Side Menu", lambda: app.push(SideMenu(app))),

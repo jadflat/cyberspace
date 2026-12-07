@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.10
+
+- **Log in wizard:** it says what is missing ("Type your email", "Type your password")
+  instead of doing nothing, and an email without @ does not move on to the password.
+
+## 0.7.9
+
+- **HTML entities in posts and replies are decoded:** `&gt;` shows as `>`, `&lt;` as `<`,
+  `&amp;` as `&` (they were printed literally). Emoji still show as the small box the
+  font can draw.
+
+## 0.7.8
+
+- **A reply notification opens its post:** it treated targetId (the post) as a
+  reply id and got "Reply not found"; it now uses metadata.replyId.
+
+## 0.7.7
+
+- **Feed preview lines:** a list row previews 1-4 lines of the post (the summary wraps
+  into them); Display > Feed Lines sets the number and the row height follows.
+- **Numbers keep their old job outside the side menu:** `1`-`2` / `3`-`4` change the
+  panel / HDMI text size and `5` the side panel; `1`-`8` open side-menu entries only
+  while Tab has focused it (the Fn layer can send either form).
+
+## 0.7.6
+
+- **HDMI feed rows carry what the web card shows:** the post's tags (`#tag #tag`),
+  its saved count and an NSFW marker. The 320x170 panel keeps the short row.
+  (The API sends no avatar or view count, so those cannot be shown.)
+
+## 0.7.5
+
+- **Numbers open the side menu:** `1`–`8` open that entry in the order the side bar
+  lists it (the same table the bar draws). `Fn+1`/`Fn+2` and `Fn+3`/`Fn+4` keep the
+  panel / HDMI text sizes, and `Fn+5` the HDMI side panel.
+- **Tab focuses the side menu:** up/down move in it, Enter opens the entry, Tab goes
+  back across to the page; the small screen's header scrolls with the selection.
+
 ## 0.7.4
 
 - **The panel is driven through KMS when it can be:** a dumb buffer plus damage

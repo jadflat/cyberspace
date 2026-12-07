@@ -4,3 +4,4 @@ Name=Cyberspace
 Exec=/usr/bin/cyberspace
 Icon=share/images/cyberspace.png
 Terminal=false
+X-CzMulti=true

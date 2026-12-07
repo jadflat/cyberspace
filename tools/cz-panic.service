@@ -1,0 +1,11 @@
+[Unit]
+Description=Cz panic - hold Esc 3 s to run cz-recover
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/cz-panic.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

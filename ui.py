@@ -175,7 +175,7 @@ class App(cs.App):
         me = cs.clean(self.me.get("username")) if self.me.get("username") else ""
         if cs.side_on():
             side = (bool(self.views), self.view, n, me, time.strftime("%H:%M"),
-                    tuple(cs.menu_keys()))
+                    tuple(cs.menu_keys()), bool(self.side_focus), int(self.side_sel))
             self.part("side", side, (0, y0, x0 - S(14), y1), lambda d: self.side(d, side, y0, y1))
         else:
             self.st["parts"].pop("side", None)
@@ -187,7 +187,7 @@ class App(cs.App):
         elif getattr(UF, "size", 21) >= 30:       # the biggest sizes keep the hint readable
             segs = (("?", "Help"),)
         else:
-            segs = (("1-2", "Panel"), ("3-4", "HDMI"), ("5", "Side"), ("?", "Help"))
+            segs = (("1-8", "Menu"), ("Fn+1-5", "Size"), ("?", "Help"))
         self._foot_x = w - S(MX)
         for key, lab in reversed(segs):
             cw = UF.getlength(key) + S(20)
@@ -274,20 +274,24 @@ class App(cs.App):
         d.line((S(MX), y0 - S(8), self.w - S(MX), y0 - S(8)), fill=cs.LINE, width=S(2))
 
     def side(self, d, side, y0, y1):
-        views, view, n, me, clock, keys = side
+        views, view, n, me, clock, keys, focus, sel = side
         x, w = S(MX), S(SIDE - 24)
         tab = more.menu_table()
         cur = cs.VIEW_KEYS[view] if views and 0 <= view < len(cs.VIEW_KEYS) else None
+        sel = min(sel, max(0, len(keys) - 1)) if keys else 0
         for k, key in enumerate(keys if views else ()):
             lab = tab.get(key, (key.title(), None))[0]
             y = y0 + S(6) + k * S(58)
-            if key == cur:
-                d.rectangle((x, y, x + w, y + S(46)), fill=cs.FG)
-            c = cs.BG if key == cur else cs.FG
+            on = (k == sel) if focus else (key == cur)      # Tab: the cursor, else the view
+            if on:
+                d.rectangle((x, y, x + w, y + S(46)), fill=cs.CODE if focus else cs.FG)
+            c = cs.BG if on else cs.FG
+            if focus and k == sel:
+                lab = "> " + lab
             d.text((x + S(14), y + S(8)), fit(lab, UFB, w - S(22)), font=UFB, fill=c)
             if key == "notices" and n:
                 d.text((x + w - S(12) - UFB.getlength(n), y + S(8)), n, font=UFB,
-                       fill=c if key == cur else cs.CODE)
+                       fill=c if on else cs.CODE)
         if me:
             name, f = "@" + me, mono(False, S(16))
             per = max(1, int(w / f.getlength("M")))
@@ -372,9 +376,9 @@ class App(cs.App):
             else:
                 open_help(self)
             return True
-        # The number row can arrive as f1..f4. At the top level those are the 1-4
-        # panel zoom keys; on a page they keep Fn+1/2 = panel, Fn+3/4 = HDMI.
-        if not typing and not self.stack and k in ("f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"):
+        # The number row can arrive as f1..f5. F1-F4 are the panel/HDMI size keys above;
+        # F5 stays F5 so the base key handler can use it for the side panel.
+        if not typing and not self.stack and k in ("f6", "f7", "f8"):
             k = k[1:]
         if k in ("f1", "f2", "f3", "f4"):
             key = "size" if k in ("f1", "f2") else "size_hdmi"
@@ -428,44 +432,38 @@ class App(cs.App):
         self.ops_all = set()
 
 
-def opening(scr, keys, w, h, span=2.4):
-    """HDMI: the name settles over the rain; only its band and the rain are drawn. Any key skips it.
-    With the modem sound (intro.span()) it runs the panel intro's dial-up phases, started at once."""
+def opening(screens, keys, fallback=4.5):
+    """The opening on every screen at once: one loop, one clock, one key poll.
+
+    Each screen gets its own Intro (its fonts and status band are sized for it), but
+    both frames are drawn from the same t, so the screens stay in step and the opening
+    costs one span instead of one per screen.  span() starts modem.wav once; without
+    sound the same loop runs a short version with no status lines.  Any key skips it.
+    """
     import intro as small
-    span = small.span() or span
-    name, r = small.NAME, random.Random()
-    f = mono(True, S(96))
-    adv = f.getlength("M") + S(8)
-    x0, y0, bh = (w - adv * len(name)) / 2, h // 2 - S(80), S(140)
-    im = Image.new("RGB", (w, h), cs.BG)
-    d, t0 = ImageDraw.Draw(im), time.monotonic()
-    lock = [.5 + .12 * k for k in range(len(name))]
-    r.shuffle(lock)
-    while True:
-        t = time.monotonic() - t0
-        if t > span:
-            return
-        d.rectangle((0, y0, w, y0 + bh), fill=cs.BG)
-        for k, c in enumerate(name):
-            on = t >= lock[k]
-            d.text((x0 + k * adv, y0), c if on else r.choice(small.GLYPHS), font=f, fill=cs.FG if on else cs.DIM)
-        v, vf = "v" + cs.VERSION, mono(False, S(36))
-        d.text(((w - vf.getlength(v)) / 2, y0 + bh + S(24)), v, font=vf, fill=cs.DIM)
-        st = small.status(t)
-        if st:
-            lines, blink = st
-            sf = mono(False, S(28))
-            d.rectangle((0, y0 + bh + S(64), w, y0 + bh + S(64) + 3 * S(40)), fill=cs.BG)
-            y = y0 + bh + S(72)
-            for k, s in enumerate(lines[-3:]):
-                d.text((S(32), y), s, font=sf, fill=cs.CODE if k == 0 else cs.FG)
-                y += S(40)
-            if blink:
-                d.text((S(32) + sf.getlength(lines[-1]), y - S(40)), cs.CUR, font=sf, fill=cs.CODE)
-        scr.show(im)
-        scr.step()
-        if any(True for _ in keys.poll(max(.01, .1 - (time.monotonic() - t0 - t)))):
-            return
+    span = small.span()                    # starts the modem sound once; 0 when it cannot play
+    end = span or fallback
+    intros = []
+    for scr in screens.all():
+        scr.set_rain(False)                # the intro draws its own rain
+        layout = "hdmi" if scr is screens.big else "panel"
+        intros.append((scr, small.Intro(scr.w, scr.h, layout=layout, end=end)))
+    if not intros:
+        return
+    t0 = time.monotonic()
+    try:
+        while True:
+            t = time.monotonic() - t0
+            if t > end + 0.8:      # + short hold after "Connected 56k"
+                return
+            for scr, i in intros:
+                scr.show(i.frame(t))
+            # Key polling with time-aware timeout
+            timeout = max(0.001, 0.1 - (time.monotonic() - t0 - t))
+            if any(True for _ in keys.poll(timeout)):
+                return
+    finally:
+        small.stop()              # never let modem.wav play on into the app
 
 
 def get_keys():
@@ -701,13 +699,7 @@ def run(screens, keys, shift, client=None):
                     app.multi = client
                     app.screens = screens
                     app.draw()                   # starts loading behind the intro
-                    if screens.big:
-                        show(app, screens, screens.panel)
-                        opening(screens.big, keys, screens.big.w, screens.big.h)
-                    else:
-                        screens.panel.set_rain(False)
-                        import intro as small
-                        small.play(screens.panel, keys)
+                    opening(screens, keys)       # both screens at once, one span
                     for scr in screens.all():
                         scr.old = None           # one full frame over any launcher leftovers
                     app.dirty = True

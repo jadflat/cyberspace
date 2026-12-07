@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Cyberspace: a small reader for cyberspace.online on the Cardputer Zero (official API v1, your own account).
-Tab = next view: Feed, Topics, Notices, Saved, More; 1-5 = a view directly. The printed arrows
-(f x z c) work without Fn except while typing. Hold an arrow to keep moving.
+Tab = the side menu takes up/down (Tab again goes back across); while focused, 1-8 pick an entry.
+1-2 / 3-4 change the panel / HDMI text size and 5 the side panel. The printed arrows (f x z c)
+work without Fn except while typing. Hold an arrow to keep moving.
 Enter opens, Esc goes back; at the top, Esc again quits.
 Lists: up/down (left/right a page), R refresh, N new entry. Entry: up/down scroll, N/P next/previous reply,
 the -/+ keys (Sym+R / Sym+T) change the text size; Fn+1/2 change the panel size and Fn+3/4 the HDMI size.
@@ -9,8 +10,8 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.4"
-import http.client, io, json, os, queue, re, socket, ssl, sys, threading, time
+VERSION = "0.7.10"
+import html, http.client, io, json, os, queue, re, socket, ssl, sys, threading, time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlsplit
@@ -97,7 +98,7 @@ MENU_MAX = 8                              # the HDMI side panel fits eight entri
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
         "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
-        "menu": list(MENU_DEFAULT)}
+        "preview": 2, "menu": list(MENU_DEFAULT)}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 MAXLEN = 32768
@@ -718,8 +719,8 @@ def raster(im, opts):
 
 
 def clean(s):
-    """Text that the font can show: no control characters, emoji as a small box."""
-    s = str(s or "").replace("\r\n", "\n").replace("\t", "  ")
+    """Text that the font can show: no HTML entities or control characters, emoji as a small box."""
+    s = html.unescape(str(s or "")).replace("\r\n", "\n").replace("\t", "  ")
     s = re.sub("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f]", "", s)
     s = "".join("\u25ab" if ord(c) > 0xFFFF else c for c in s if c == "\n" or ord(c) >= 32)
     return re.sub("\u25ab+", "\u25ab", s)
@@ -882,7 +883,11 @@ class List:
         if not self.items:
             self.app.center(d, "loading..." if self.busy else self.err or "nothing here", BAD if self.err else DIM)
             return
-        rh = 3 * LH + 4
+        try:
+            pl = max(1, min(4, int(PREF.get("preview", 2) or 2)))   # Display > Feed Lines
+        except (TypeError, ValueError):
+            pl = 2
+        rh = (1 + pl) * LH + 4
         n = max(1, (BOT - TOP) // rh)
         key = look()
         top = max(min(self.tops.get(key, self.top), self.sel), self.sel - n + 1)
@@ -897,8 +902,8 @@ class List:
             h, r, a, b = self.rowof(it)
             d.text((5, y + 1), h[:COLS - len(r) - 1], font=FB, fill=CODE)
             d.text((W - 5 - d.textlength(r, font=F), y + 1), r, font=F, fill=DIM)
-            d.text((5, y + 1 + LH), a[:COLS], font=F, fill=FG)
-            d.text((5, y + 1 + 2 * LH), b[:COLS], font=F, fill=DIM)
+            for j, ln in enumerate(([a] + wrap(b))[:pl]):
+                d.text((5, y + 1 + (j + 1) * LH), ln[:COLS], font=F, fill=FG if j == 0 else DIM)
             d.line((0, y + rh - 1, W, y + rh - 1), fill=LINE)
         if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
             self.load(True)
@@ -1370,8 +1375,14 @@ class Login:
         elif k == "backspace":
             self.v[self.f] = self.v[self.f][:-1]
         elif k == "enter" and self.f == 0:
-            self.f = 1
-        elif k == "enter" and all(self.v):
+            if "@" not in self.v[0].strip():
+                self.err = "Type your email"
+            else:
+                self.f, self.err = 1, ""
+        elif k == "enter":
+            if not self.v[1]:
+                self.err = "Type your password"
+                return True
             self.busy, em, pw = True, self.v[0].strip(), self.v[1]
 
             def done(r, err):
@@ -1401,6 +1412,7 @@ class App:
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
         self.multi = None                    # the czmulti client when two-app mode is on
         self.ask = 0                          # a second Esc before this time quits
+        self.side_focus, self.side_sel = False, 0   # Tab: the HDMI side menu takes up/down
         self.names, self.solid = {}, []      # solid: boxes the rain stays out of
         self.ops, self.body_off = set(), (0, 0)   # what the last draw touched (see FastDraw)
         self.serials = {}                         # one draw counter per screen layout (tiles.py)
@@ -1572,12 +1584,22 @@ class App:
     def post_row(self, e):
         w = wrap(summary(e))
         t = clean(e.get("title")) if e.get("title") and not hidden(e) else ""
-        a, b = (t, w[0]) if t else (w[0], w[1] if len(w) > 1 else "")
+        # b keeps the whole rest: the list wraps it into as many lines as Display > Feed Lines asks
+        a, b = (t, " ".join(w)) if t else (w[0] if w else "", " ".join(w[1:]))
         n = e.get("repliesCount") or 0
         pid = e.get("postId") or e.get("id")
         pre = unread.prefix("feed", str(pid), self.reads) if pid else ""
-        return pre + "@" + clean(e.get("authorUsername") or "?"), \
-            (f"{n} repl{'y' if n == 1 else 'ies'}  " if n else "") + ago(e.get("createdAt")), a, b
+        meta = (f"{n} repl{'y' if n == 1 else 'ies'}  " if n else "")
+        if W >= 640:                              # HDMI has the room of the web card; the panel stays short
+            tp = e.get("topics") if isinstance(e.get("topics"), list) else []
+            if tp:
+                b = "#" + " #".join(clean(x) for x in tp[:5]) + ("  " + b if b else "")
+            bm = e.get("bookmarksCount") or 0
+            if bm:
+                meta = f"{bm} saved  " + meta
+            if e.get("isNSFW"):
+                meta = "NSFW  " + meta
+        return pre + "@" + clean(e.get("authorUsername") or "?"), meta + ago(e.get("createdAt")), a, b
 
     def open_post(self, e):
         pid = e.get("postId") or e.get("id")
@@ -1622,6 +1644,8 @@ class App:
         m = n.get("metadata") if isinstance(n.get("metadata"), dict) else {}
         tid = n.get("targetId")
         pid = m.get("postId") or m.get("threadId") or (tid if n.get("targetType") == "post" else None)
+        # a reply notification's targetId is the POST; the reply is metadata.replyId
+        rid = m.get("replyId") or (tid if n.get("targetType") == "reply" else None)
         import more
         if n.get("type") == "dm_message" and n.get("actorUsername"):
             more.cmail_to(self, n["actorUsername"])
@@ -1631,8 +1655,8 @@ class App:
             self.user(n.get("actorUsername"))
         elif pid:
             self.push(Entry(self, str(pid)))
-        elif n.get("targetType") == "reply" and tid:
-            self.open_reply(tid)
+        elif rid:
+            self.open_reply(rid)
         else:
             self.user(n.get("actorUsername"))
 
@@ -1665,6 +1689,24 @@ class App:
         for k, x in enumerate(ls):
             d.text(((W - d.textlength(x, font=F)) / 2, 78 - len(ls) * 7 + k * LH), x, font=F, fill=c)
 
+    def side_view(self):
+        """The view the panel header lights: the side menu's entry while Tab focus is on it."""
+        if not self.side_focus:
+            return self.view
+        mk = menu_keys()
+        key = mk[self.side_sel] if 0 <= self.side_sel < len(mk) else ""
+        return VIEW_KEYS.index(key) if key in VIEW_KEYS else self.view
+
+    def side_entries(self):
+        """The panel header: the five views; while Tab focuses the side menu, its entries
+        (so the ones after More can scroll into view)."""
+        if not self.side_focus:
+            return [(v, j) for j, v in enumerate(VIEWS)]
+        import more
+        tab = more.menu_table()
+        return [(tab.get(k, (k.title(), None))[0],
+                 VIEW_KEYS.index(k) if k in VIEW_KEYS else None) for k in menu_keys()]
+
     def draw(self):
         self.mask_off = True            # no rain: never build a rain mask
         self.serials[look()] = self.serials.get(look(), 0) + 1
@@ -1681,26 +1723,35 @@ class App:
         k = look()
         m = getattr(self, "multi", None)
         mf = bool(m and m.focused)
+        hv = self.side_view() if not self.stack else self.view   # the side menu moves the header too
+        ents = self.side_entries() if not self.stack else []
+        sel = min(self.side_sel, len(ents) - 1) if self.side_focus and ents else hv
+        ver = (("◉ " if mf else "○ ") + "v" + VERSION) if m else ("v" + VERSION)
+        vw = UF.getlength(ver)
+        # 0.8.7: the selected entry is always the first one shown, so every option
+        # (New Entry, Help...) is visible and highlighted as the strip scrolls.
+        start = sel if self.side_focus and ents else 0
         head = (k, bool(self.stack), p.title if self.stack else None, self.view, self.unread,
-                bool(m), mf)
+                bool(m), mf, hv, tuple(lab for lab, _ in ents), sel, start)
         if sig.get("head") != head:
             n0 = len(d.ops)
             d.rectangle((0, 0, W, TOP - 1), fill=BG)
-            ver = (("◉ " if mf else "○ ") + "v" + VERSION) if m else ("v" + VERSION)
-            vw = d.textlength(ver, font=UF)
             d.text((W - 5 - vw, 2), ver, font=UF, fill=CODE if mf else DIM)
             if self.stack:
                 n = max(1, int((W - 15 - vw) / UFB.getlength("M")))
                 d.text((5, 1), clean(p.title)[:n], font=UFB, fill=FG)
             else:
                 x = 5
-                for j, v in enumerate(VIEWS):
-                    if j == 2 and self.unread:
-                        v += " " + ("99+" if self.unread > 99 else str(self.unread))
-                    w = d.textlength(v, font=UFB)
-                    if j == self.view:
+                for j in range(start, len(ents)):
+                    lab, vi = ents[j]
+                    if vi == 2 and self.unread:
+                        lab += " " + ("99+" if self.unread > 99 else str(self.unread))
+                    w = d.textlength(lab, font=UFB)
+                    if x > 5 and x + w > W - 8 - vw:
+                        break
+                    if j == sel:
                         d.rectangle((x - 3, 0, x + w + 2, TOP - 3), fill=FG)
-                    d.text((x, 1), v, font=UFB, fill=BG if j == self.view else DIM)
+                    d.text((x, 1), lab, font=UFB, fill=BG if j == sel else DIM)
                     x += w + 10
             d.line((0, TOP - 2, W, TOP - 2), fill=LINE)
             sig["head"], sig["head_ops"] = head, d.ops[n0:]
@@ -1733,6 +1784,48 @@ class App:
         self.ops = set(d.ops)
         return self.img
 
+    def menu_number(self, n):
+        """0.8.5: number n opens the n-th side-menu entry (the same table the side bar lists)."""
+        mk = menu_keys()
+        if not (1 <= n <= len(mk)):
+            return False
+        self.side_sel = n - 1
+        import more
+        more.menu_open(self, mk[n - 1])
+        return True
+
+    def side_key(self, k, shift=False):
+        """Tab focuses the HDMI side menu: up/down move in it, Enter opens, Tab goes across.
+        True when the key was used here (so the page never sees it)."""
+        if self.stack or not (W >= 640 and side_on()):
+            return False
+        mk = list(menu_keys())
+        if k == "tab":
+            self.side_focus = not self.side_focus
+            if self.side_focus:
+                cur = VIEW_KEYS[self.view] if 0 <= self.view < len(VIEW_KEYS) else ""
+                self.side_sel = mk.index(cur) if cur in mk else 0
+                self.say("Side menu: up/down, Enter opens, Tab goes back")
+            else:
+                self.say("")
+            return True
+        if not self.side_focus:
+            return False
+        if k in ("up", "down") and mk:
+            self.side_sel = (self.side_sel + (-1 if k == "up" else 1)) % len(mk)
+            return True
+        if k in ("enter", "space", "right") and mk:
+            key = mk[min(self.side_sel, len(mk) - 1)]
+            self.side_focus = False
+            import more
+            more.menu_open(self, key)
+            return True
+        if k in ("esc", "left", "backspace"):
+            self.side_focus = False
+            return True
+        self.side_focus = False          # any other key goes across to the page
+        return False
+
     def key(self, k, shift=False):
         """False = quit."""
         p = self.page()
@@ -1759,9 +1852,15 @@ class App:
         if k in ("home", "end") and hasattr(p, "jump"):
             p.jump(k)
             return True
+        fn = k in ("f1", "f2", "f3", "f4", "f5")   # Fn+ the number row
+        if fn and not getattr(p, "typing", False) and not self.stack:
+            k = k[1:]
         if not self.stack and len(k) == 1 and k.isdigit():
             i = int(k) - 1
-            if i < 2 or i < 4:                   # 1-2 panel size, 3-4 HDMI size
+            if not fn and self.side_focus:        # in the side menu 1-8 pick an entry (Tab leaves)
+                if self.menu_number(int(k)):
+                    return True
+            elif i < 2 or i < 4:                  # 1-2 (Fn+1-2) panel size, 3-4 HDMI size
                 key = "size" if i < 2 else "size_hdmi"
                 z = list(SIZES)
                 cur = PREF[key] if PREF.get(key) in z else "Normal"
@@ -1771,7 +1870,7 @@ class App:
                 self.restyle()
                 self.say(("Panel" if i < 2 else "HDMI") + " text size: " + z[n])
                 return True
-            if i == 4:                           # 5: the HDMI side panel
+            elif i == 4:                         # Fn+5: the HDMI side panel
                 if W >= 640 and hasattr(self, "toggle_side"):
                     self.toggle_side()
                 elif W >= 640:
@@ -1783,6 +1882,8 @@ class App:
                 else:
                     self.say("The side panel is on the HDMI screen")
                 return True
+        if self.side_key(k, shift):
+            return True
         if k == "tab" and not self.stack:
             self.view = (self.view + (-1 if shift else 1)) % len(VIEWS)
         elif k in ("esc", "backspace"):
