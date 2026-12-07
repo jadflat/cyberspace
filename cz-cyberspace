@@ -18,7 +18,7 @@ fi
 back() {
     # after a crash the app cannot restore the panel's KMS CRTC; do it here
     if [ -f "$HOME/.cache/cyberspace/panel.json" ]; then
-        (cd /home/pi/czapps/cyberspace && /usr/bin/python3 -B -c 'import display; display.panel_restore()') >/dev/null 2>&1 || true
+        (cd "$HOME/czapps/cyberspace" && /usr/bin/python3 -B -c 'import display; display.panel_restore()') >/dev/null 2>&1 || true
     fi
     [ -n "$L" ] && kill -CONT $L
     systemctl --user start cz-hdmi-mirror.service >/dev/null 2>&1 || true
@@ -27,4 +27,4 @@ trap back EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
-/usr/bin/python3 -B /home/pi/czapps/cyberspace/cyberspace.py "$@"
+/usr/bin/python3 -B "$HOME/czapps/cyberspace/cyberspace.py" "$@"

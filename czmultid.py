@@ -21,7 +21,7 @@ DESKTOP_DIRS = ("/usr/share/APPLaunch/applications", "/usr/share/applications",
                 os.path.expanduser("~/.local/share/applications"))
 MIRROR = "cz-hdmi-mirror"
 DEFAULT_CONF = os.path.expanduser("~/.config/cardputerzero/czmulti.json")
-DEFAULT_PICKER = ["/usr/bin/python3", "-B", "/home/pi/czapps/czapps.py"]
+DEFAULT_PICKER = ["/usr/bin/python3", "-B", os.path.expanduser("~/czapps/czapps.py")]
 SPEEDS = {"Full": None}              # preset -> background fps (None: no limit, 0: frozen)
 SPEEDS.update({"%d fps" % n: n for n in range(0, 61, 5)})
 SPEED_ALIASES = {"Normal": "5 fps", "Low": "0 fps"}   # older config files

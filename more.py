@@ -495,10 +495,12 @@ class Stream:
     """Server-sent events from the site's realtime database; on_event runs on the main thread."""
     def __init__(self, app, path, on_event):
         self.app, self.path, self.on_event, self.off, self.sock = app, path, on_event, False, None
+        self.wake = threading.Event()          # stop() ends the backoff sleep at once
         threading.Thread(target=self.run, daemon=True).start()
 
     def stop(self):
         self.off = True
+        self.wake.set()
         try:
             if self.sock:
                 self.sock.shutdown(socket.SHUT_RDWR)
@@ -554,7 +556,7 @@ class Stream:
                 return
             if expired or time.time() - t0 > 3000:
                 self.app.job(lambda a, t=tok: a.renew(t), lambda r, err: None)
-            time.sleep(wait)
+            self.wake.wait(wait)               # a closed chat does not keep this thread for 2 min
             wait = min(120, wait * 2)
 
 

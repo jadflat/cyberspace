@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.11"
+VERSION = "0.7.12"
 import html, http.client, io, json, os, queue, re, socket, ssl, sys, threading, time
 from collections import OrderedDict
 from datetime import datetime, timezone
@@ -36,7 +36,13 @@ def adopt(new, old):
 
     Returns the path to read: the new one, or the legacy one if it cannot be copied
     (then writes fall back to it too, so the login and sizes are never lost)."""
-    if os.path.exists(new) or not os.path.exists(old):
+    if os.path.exists(new):
+        # a write that fell back to the legacy file leaves it newer: use that one, or the
+        # next run would read the stale copy and silently lose the settings
+        if os.path.exists(old) and os.path.getmtime(old) > os.path.getmtime(new):
+            return old
+        return new
+    if not os.path.exists(old):
         return new
     try:
         os.makedirs(os.path.dirname(new), exist_ok=True)
@@ -1003,6 +1009,7 @@ class Entry:
         app.keep = None
         self.replies, self.cursor, self.busy, self.err = [], None, False, ""
         self.scroll, self.mark, self.rows, self.starts, self.total = 0, 0, None, [], 0
+        self.ys = {}                     # 0.7.12: one scroll position per screen layout
         self.layouts, self.shown, self.imgs = {}, set(), {}
         if e is None:
             def done(r, err):
@@ -1110,10 +1117,12 @@ class Entry:
             self.app.center(d, self.err or "loading...", BAD if self.err else DIM)
             return
         self.layout()
+        kk = look()
+        self.scroll = self.ys.get(kk, self.scroll)   # each screen keeps its own place
         page = self._page()
         end = TOP + page
         scroll, _, _ = self._view()
-        self.scroll = scroll
+        self.scroll = self.ys[kk] = scroll
         for r in self.rows:
             y = TOP + r[0] - scroll
             if y < TOP:
@@ -1145,12 +1154,15 @@ class Entry:
         if self.e is None:              # still loading: there is nothing to jump in yet
             return True
         self.layout()
+        kk = look()
+        self.scroll = self.ys.get(kk, self.scroll)
         scroll, starts, last = self._view()
         if k == "home":
             self.scroll, self.mark = 0, 0
         else:
             self.scroll = starts[last]
             self.mark = len(self.starts) - 1 if self.starts else 0
+        self.ys[kk] = self.scroll
         return True
 
     def hint(self):
@@ -1160,6 +1172,8 @@ class Entry:
         if self.e is None:
             return False
         self.layout()
+        kk = look()
+        self.scroll = self.ys.get(kk, self.scroll)
         self.err = "" if k != "esc" else self.err
         step = {"up": -2, "down": 2, "left": -9, "right": 9, "space": 9}.get(k)
         if step:
@@ -1170,7 +1184,7 @@ class Entry:
                     i = j
                 else:
                     break
-            self.scroll = starts[max(0, min(last, i + step))]
+            self.scroll = self.ys[kk] = starts[max(0, min(last, i + step))]
             # the mark follows what is on the screen
             self.mark = max([n for n, y in enumerate(self.starts) if y <= self.scroll + 20] or [0])
             return True
@@ -1226,6 +1240,7 @@ class Entry:
             self.layouts.clear()
         else:
             return False
+        self.ys[kk] = self.scroll
         return True
 
 
@@ -1473,7 +1488,7 @@ class App:
                 self.stack, self.views = [Login(self)], None
                 self.stack[0].err = err
                 if getattr(self, "cache", None):     # the next account must not see this one's cache
-                    self.cache.prune(0)
+                    self.job(lambda a: self.cache.prune(0), lambda r, e: None)
                 draft_wipe()
 
     # ---- pages
@@ -1539,7 +1554,8 @@ class App:
     def logout(self):
         self.job(lambda a: a.logout(), lambda r, err: None)
         if getattr(self, "cache", None):
-            self.cache.prune(0)
+            # after the calls already queued (a prune now would race their cache puts)
+            self.job(lambda a: self.cache.prune(0), lambda r, err: None)
         draft_wipe()
         self.clear()
         self.stack, self.views = [Login(self)], None

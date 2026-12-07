@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.12
+
+More review fixes:
+
+- **The cache prune waits** for the calls already queued, so an old answer cannot be
+  written back after it.
+- **Each screen keeps its own place** in an entry (the scroll is per layout, like Text).
+- **A legacy config written last is the one read:** the fallback path is no longer
+  write-only.
+- **A closed chat stream stops at once:** its backoff sleep is woken by stop().
+- The last hardcoded `/home/pi` paths follow `$HOME` (the wrapper, the broker, cz import).
+
 ## 0.7.11
 
 Review fixes:
