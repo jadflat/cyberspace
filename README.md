@@ -6,6 +6,10 @@ on the built-in **320×170** panel and a **1280×720** HDMI screen at the same t
 
 ![Feed on the Cardputer Zero](screenshots/feed.png)
 
+On HDMI (1280×720), the wide layout with the side bar:
+
+![Feed on HDMI](screenshots/hdmi-feed.png)
+
 ## Features
 
 - Feed, topics, notices, saved posts, user profiles and long entries (markdown,
