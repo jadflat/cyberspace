@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.10"
+VERSION = "0.7.11"
 import html, http.client, io, json, os, queue, re, socket, ssl, sys, threading, time
 from collections import OrderedDict
 from datetime import datetime, timezone
@@ -90,7 +90,7 @@ VIEWS = ["Feed", "Topics", "Notices", "Saved", "More"]
 VIEW_KEYS = ["feed", "topics", "notices", "saved", "more"]
 # What the side menu may list: the five views, then the More sections.
 MENU_KEYS = tuple(VIEW_KEYS + ["forums", "following", "friends", "watching", "mail", "chat",
-                               "guilds", "notes", "programs", "new", "me", "search", "display",
+                               "guilds", "notes", "programs", "new", "me", "search", "display", "apps",
                                "settings", "side", "help"])
 MENU_DEFAULT = list(VIEW_KEYS) + ["search", "new", "help"]   # eight entries out of the box
 MENU_PREV = list(VIEW_KEYS) + ["mail", "chat", "notes"]      # the first 0.7.4 default
@@ -185,7 +185,7 @@ def draft_set(key, text):
         d.pop(key, None)
     try:
         os.makedirs(os.path.dirname(DRAFT), exist_ok=True)
-        write_json(DRAFT, d)
+        write_json(DRAFT, d, 0o600)
     except OSError:
         pass
 
@@ -196,9 +196,17 @@ def draft_clear(key):
         d.pop(key)
         try:
             os.makedirs(os.path.dirname(DRAFT), exist_ok=True)
-            write_json(DRAFT, d)
+            write_json(DRAFT, d, 0o600)
         except OSError:
             pass
+
+
+def draft_wipe():
+    """Logging out: no unsent text stays for the next account."""
+    try:
+        os.remove(DRAFT)
+    except OSError:
+        pass
 
 
 def side_on():
@@ -1134,6 +1142,8 @@ class Entry:
             self.load(True)
 
     def jump(self, k):
+        if self.e is None:              # still loading: there is nothing to jump in yet
+            return True
         self.layout()
         scroll, starts, last = self._view()
         if k == "home":
@@ -1264,7 +1274,10 @@ class Compose:
 
     def __init__(self, app, title, send, after=None, text="", limit=MAXLEN, nxt=None):
         self.app, self.title, self.send, self.after, self.limit, self.nxt = app, title, send, after, limit, nxt
-        self.dkey = "compose:" + title
+        me = getattr(app, "me", None)
+        who = str((me or {}).get("userId") or (me or {}).get("username") or "") if isinstance(me, dict) else ""
+        self.dkey = "compose:" + (who + ":" if who else "") + title   # never another account's draft
+        self.draft = not text          # an edit of existing text keeps no draft
         if not text:
             text = draft_get(self.dkey)
             if text:
@@ -1290,7 +1303,8 @@ class Compose:
             self.text = self.text[:self.pos] + c + self.text[self.pos:]
             self.pos += 1
             self.ask, self.err = False, ""
-            draft_set(self.dkey, self.text)
+            if self.draft:
+                draft_set(self.dkey, self.text)
 
     def key(self, k):
         if self.busy:
@@ -1300,10 +1314,12 @@ class Compose:
         elif k == "backspace" and self.pos:
             self.text, self.ask = self.text[:self.pos - 1] + self.text[self.pos:], False
             self.pos -= 1
-            draft_set(self.dkey, self.text)
+            if self.draft:
+                draft_set(self.dkey, self.text)
         elif k == "delete":
             self.text = self.text[:self.pos] + self.text[self.pos + 1:]
-            draft_set(self.dkey, self.text)
+            if self.draft:
+                draft_set(self.dkey, self.text)
         elif k in ("left", "right", "up", "down"):
             self.pos = max(0, min(len(self.text), self.pos + {"left": -1, "right": 1, "up": -COLS, "down": COLS}[k]))
         elif k == "tab" and self.text.strip():
@@ -1316,7 +1332,7 @@ class Compose:
             if self.text != self.start and self.text.strip() and not self.ask:
                 self.ask = True
             else:
-                if self.ask:
+                if self.ask and self.draft:
                     draft_clear(self.dkey)
                 self.app.pop(self)
         return True
@@ -1334,7 +1350,8 @@ class Compose:
             if form:
                 self.app.pop(form)
             self.app.pop(self)
-            draft_clear(self.dkey)
+            if self.draft:
+                draft_clear(self.dkey)
             self.app.say("Sent")
             if self.after:
                 self.after()
@@ -1455,6 +1472,9 @@ class App:
                 self.clear()
                 self.stack, self.views = [Login(self)], None
                 self.stack[0].err = err
+                if getattr(self, "cache", None):     # the next account must not see this one's cache
+                    self.cache.prune(0)
+                draft_wipe()
 
     # ---- pages
     def start(self):
@@ -1520,6 +1540,7 @@ class App:
         self.job(lambda a: a.logout(), lambda r, err: None)
         if getattr(self, "cache", None):
             self.cache.prune(0)
+        draft_wipe()
         self.clear()
         self.stack, self.views = [Login(self)], None
 
@@ -1765,7 +1786,8 @@ class App:
             n0 = len(d.ops)
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
-            n = max(8, int((W - 60) / UF.getlength("M")))
+            tw = d.textlength(cnt, font=UF) if cnt else 0
+            n = max(8, int((W - 18 - tw) / UF.getlength("M")))   # keep the counter's room
             d.text((5, BOT + 1), (t or tip)[:n], font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
             sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
@@ -1775,9 +1797,11 @@ class App:
         if sig.get("count") != cnt:
             n0 = len(d.ops)
             cx = (sig.get("fx") or W - 62) - 6
-            d.rectangle((cx - 70, BOT, cx + 5, min(H, BOT + LH + 3)), fill=BG)
+            tw = d.textlength(cnt, font=UF) if cnt else 0
+            # only the counter's own box: a wider wipe erased the hint's last words
+            d.rectangle((cx - 6 - tw, BOT, cx + 3, min(H, BOT + LH + 3)), fill=BG)
             if cnt:
-                d.text((cx - 4 - d.textlength(cnt, font=UF), BOT + 1), cnt, font=UF, fill=DIM)
+                d.text((cx - 4 - tw, BOT + 1), cnt, font=UF, fill=DIM)
             sig["count"], sig["count_ops"] = cnt, d.ops[n0:]
         else:
             d.ops.extend(sig.get("count_ops") or ())
@@ -1794,10 +1818,16 @@ class App:
         more.menu_open(self, mk[n - 1])
         return True
 
+    def big_screen(self):
+        """Is the HDMI screen there? The side menu lives on it (W is only the body width)."""
+        scr = getattr(self, "screens", None)
+        return bool(getattr(scr, "big", None)) if scr is not None else W >= 640
+
     def side_key(self, k, shift=False):
         """Tab focuses the HDMI side menu: up/down move in it, Enter opens, Tab goes across.
         True when the key was used here (so the page never sees it)."""
-        if self.stack or not (W >= 640 and side_on()):
+        if self.stack or not (self.big_screen() and side_on()):
+            self.side_focus = False
             return False
         mk = list(menu_keys())
         if k == "tab":

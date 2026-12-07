@@ -93,7 +93,8 @@ def body(p, d):
         return login(p, d)
     p.draw(d)
     if isinstance(p, cs.List) and p.items and not getattr(p, "info", False):
-        rh = 3 * cs.LH + 4
+        import tiles
+        rh = tiles.row_h()               # the same height the rows are drawn with
         y = (p.sel - p.top) * rh
         d.rectangle((0, y, S(3) - 1, y + rh - 2), fill=cs.CODE)
     elif isinstance(p, more.Menu) and not isinstance(p, more.Themes):
@@ -203,7 +204,9 @@ class App(cs.App):
         self._cnt, self._cnt_page = cnt, p
         if cnt and not t:
             cx = self._foot_x - S(8)
-            self.part("count", (cnt, cx), (cx - S(200), y1, cx, h),
+            tw = int(UF.getlength(cnt))
+            # the counter's own box only: the old 200 px wipe erased the hint under it
+            self.part("count", (cnt, cx), (cx - tw - S(4), y1, cx + S(2), h),
                       lambda d: d.text((cx - d.textlength(cnt, font=UF), y1 + S(12)), cnt,
                                        font=UF, fill=cs.DIM))
         else:
@@ -365,7 +368,7 @@ class App(cs.App):
         typing = bool(getattr(p, "typing", False))
         if not typing and not getattr(p, "rawkeys", False):
             k = cs.keymap().get(k, k)        # a remapped arrow wins over S / ? / Fn
-        if k == "s" and BIG and not typing:
+        if k == "s" and BIG and not typing and not getattr(p, "rawkeys", False):
             self.toggle_side()
             return True
         if (k == "question" or (k == "slash" and shift)) and not typing \

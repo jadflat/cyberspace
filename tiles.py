@@ -99,6 +99,11 @@ def _preview(a, b):
     return ([a] + cs.wrap(b))[:_plines()]
 
 
+def row_h():
+    """One list row: header + preview lines + the separator. ui.body draws its marker with this."""
+    return (1 + _plines()) * cs.LH + 4
+
+
 def _paint_list(td, row, rh, sel=False, oy=0):
     h, r, a, b = row
     if sel:
@@ -203,7 +208,7 @@ def list_draw(self, d):
     if self.fill:                       # a per-row side-effecting callback: keep the plain draw
         d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)   # not the footer line
         return _plain_list(self, d)
-    rh = (1 + _plines()) * cs.LH + 4          # the row height follows the preview setting
+    rh = row_h()
     n = max(1, (cs.BOT - cs.TOP) // rh)
     key = cs.look()
     top = max(min(self.tops.get(key, self.top), self.sel), self.sel - n + 1)
@@ -324,7 +329,7 @@ def list_prefetch(self):
     """Build the tile of the row just below the view while idle: a page step then has it."""
     if not self.items or not self.loaded or self.busy or self.err:
         return False
-    rh = (1 + _plines()) * cs.LH + 4          # the row height follows the preview setting
+    rh = row_h()
     n = max(1, (cs.BOT - cs.TOP) // rh)
     key = cs.look()
     i = self.tops.get(key, self.top) + n

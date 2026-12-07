@@ -368,7 +368,12 @@ class Broker:
                 msg = json.loads(line)
             except ValueError:
                 continue
-            self._message(fd, msg)
+            if not isinstance(msg, dict):         # a client can send anything: never kill the broker
+                continue
+            try:
+                self._message(fd, msg)
+            except Exception as e:               # a bad field must cost that client only
+                self._send(fd, {"t": "error", "why": f"{type(e).__name__}: {str(e)[:60]}"})
 
     def _clear_panel(self):
         """The launcher draws over what is on the panel, not under it: wipe the guest's

@@ -636,7 +636,9 @@ class Chat:
     def build(self):
         self.rows, day = [], None
         for k, m in self.order():
-            t = datetime.fromtimestamp(min(max(0, m.get("timestamp") or 0), 4e12) / 1000)
+            stamp = m.get("timestamp")
+            stamp = stamp if isinstance(stamp, (int, float)) else 0     # never trust the server
+            t = datetime.fromtimestamp(min(max(0, stamp), 4e12) / 1000)
             if t.date() != day:
                 day = t.date()
                 self.rows.append([("── " + t.strftime("%a %d %b %Y"), cs.DIM)])
@@ -647,7 +649,7 @@ class Chat:
             elif st == "art" or (isinstance(st, list) and "art" in st):
                 try:
                     c = base64.b64decode(c).decode("utf8", "replace")
-                except ValueError:
+                except (ValueError, TypeError):     # not str/bytes, or not base64
                     c = "[art]"
             for key, lab in (("imageUrl", "[picture]"), ("gifUrl", "[gif]")):
                 if m.get(key):
@@ -1083,7 +1085,7 @@ class SideMenu(Menu):
         self.app.restyle()
 
     def draw(self, d):
-        if not self.keys:
+        if not self.items:                  # the Add row is still there when the menu is empty
             self.app.center(d, "Empty: A adds an app", cs.DIM)
             return
         super().draw(d)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.11
+
+Review fixes:
+
+- **Home/End on a still-loading entry** no longer crashes.
+- **The czmulti broker survives malformed messages:** a non-object line or a bad
+  field costs that client only (it gets an error), never both apps' keyboards.
+- **Drafts** are written 0600, kept per account and cleared on logout; an edit of
+  existing text keeps no draft.
+- **The cache** is pruned on a forced (401) logout too.
+- **The footer counter** only wipes its own box - it no longer erases the end of the hint.
+- **The HDMI selection marker** uses the same row height as the list (Feed Lines).
+- **Chat rows** survive a non-numeric timestamp or a non-text art message.
+- Also: "apps" can be added to the side menu, an empty Side Menu still shows its Add row,
+  `s` stays typeable on raw-key pages, and Tab focus is cleared when HDMI goes away.
+
 ## 0.7.10
 
 - **Log in wizard:** it says what is missing ("Type your email", "Type your password")
