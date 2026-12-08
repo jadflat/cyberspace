@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.15
+
+- **The music keeps playing after you leave a post:** the player belongs to the app, not
+  the entry (swapping screens does not stop it either).
+- **Pause and seek:** `M` pauses or resumes, `,` and `.` rewind or fast-forward 10 s.
+- The playing line shows the whole track name (it was cut at 18 characters).
+
 ## 0.7.14
 
 - **Music in the post preview:** an audio attachment shows as `♪ artist - title` in the feed
