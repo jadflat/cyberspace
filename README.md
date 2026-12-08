@@ -13,7 +13,9 @@ On HDMI (1280×720), the wide layout with the side bar:
 ## Features
 
 - Feed, topics, notices, saved posts, user profiles and long entries (markdown,
-  code blocks, pictures, a picture viewer).
+  code blocks, pictures, a picture viewer). The HDMI feed shows a thumbnail for
+  picture posts, and pictures are cached on disk (Display shows the size and can
+  clear it).
 - Reply, write a post, C-Mail and cIRC chat; replies are threaded, unread feed
   posts get a dot, and `/` filters any list.
 - Works offline for ten minutes on the last answers, and autosaves drafts.
@@ -47,7 +49,7 @@ Manual install without the package manager: copy the folder to
 
 | Key | What |
 |---|---|
-| `Tab` | the side menu takes up/down; `Tab` again goes back across |
+| `Tab` | the side menu takes up/down (scrolling opens each entry); `Tab` again goes back across |
 | `1`–`2` / `3`–`4` | panel / HDMI text size down-up |
 | `5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
 | `1`–`8` while the side menu is focused | open that entry, in the order the side bar lists it |
@@ -55,7 +57,7 @@ Manual install without the package manager: copy the folder to
 | `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
 | `/` | filter the current list by any words in its rows (Esc clears, then closes) |
-| `I` | load pictures in an entry; press again for the viewer (arrows, ± zoom) |
+| `I` | open the picture viewer over every picture in the entry (arrows, ± zoom); they load on demand |
 | arrows + `Enter` | move around the More section grid and open a section |
 | `Up` `Down` `Left` `Right` | move, page, scroll; hold to repeat |
 | `F` `X` `Z` `C` | the printed arrow keys, without Fn, hold to repeat; they type normally while writing |

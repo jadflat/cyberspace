@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.0
+
+- **HDMI feed thumbnails:** a picture entry reserves a thumbnail column in the feed
+  (Display > Feed Pictures hides it). The picture is fetched in the background, at most
+  two at a time, and a failed one shows a dim `[pic]` without a retry for a minute (R retries).
+- **A picture cache on disk:** processed pictures are kept as PNG under
+  `~/.cache/cyberspace/pics` (32 MB, oldest pruned), so each one is decoded once and still
+  shows offline. Display lists `Pictures: 12.3 MB` and `Clear Pictures` (behind a Yes).
+- **The viewer reaches every picture:** `I` opens the viewer over all of an entry's pictures
+  and loads them on demand (an 8 MB LRU in the entry), so an entry with 30 pictures works;
+  the page keeps the picture it shows even when the cache evicts it.
+- **The marked post or reply is highlighted as a whole block** (tint plus a left bar), so it
+  is clear which one R replies to, B saves and U opens.
+- **Scrolling the side bar opens its entries:** while Tab focuses the HDMI side menu, up/down
+  opens each entry as it is highlighted (Enter still works).
+- **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
+- **The version shows under the title on both intros**, HDMI included and scaled for the
+  big screen.
+
 ## 0.7.18
 
 - **A download shows its progress:** while a track is fetched the footer has a

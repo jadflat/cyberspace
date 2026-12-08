@@ -1294,24 +1294,58 @@ def toggle_side(app):
     app.say("Side panel " + ("on" if cs.side_on() else "off"))
 
 
+def pics_mb():
+    """The picture store's size in MB (the Display line)."""
+    return cs.picstore().size() / 1048576.0
+
+
+def toggle_pictures(app):
+    cs.set_pics(not cs.pics_on())
+    app.restyle()
+    app.say("Feed pictures " + ("on" if cs.pics_on() else "off"))
+
+
+class DisplayMenu(Menu):
+    """Display: the picture cache line follows the store, Clear empties it."""
+
+    def __init__(self, app):
+        super().__init__(app, "Display", [], keep=True)
+        self.items = self.build()
+
+    def build(self):
+        app = self.app
+
+        def clear():
+            cs.picstore().clear()
+            app.say("Pictures cleared")
+        return [
+            ("Theme", lambda: app.push(Themes(app))),
+            ("Text Size (Panel)", lambda: sizes(app, "size")),
+            ("Text Size (HDMI)", lambda: sizes(app, "size_hdmi")),
+            ("Line Spacing", lambda: app.push(line_menu(app))),
+            ("Feed Lines", lambda: app.push(feed_lines(app))),
+            ("Feed Pictures: " + ("on" if cs.pics_on() else "off"), lambda: toggle_pictures(app)),
+            (f"Pictures: {pics_mb():.1f} MB", None),
+            ("Clear Pictures", lambda: sure(app, "Clear Pictures?", clear)),
+            ("Side Panel", lambda: toggle_side(app)),
+            ("Apps", lambda: apps(app)),
+            ("Side Menu", lambda: app.push(SideMenu(app))),
+            ("Arrow Keys", lambda: app.push(KeyMap(app))),
+            ("Help", lambda: helpmod.open_help(app)),
+            ("HDMI Screen", lambda: choice(app, "HDMI Screen", "hdmi",
+                                          [("Used When Connected", "on"), ("Always the Small Screen", "off")])),
+            ("Edit My Profile", lambda: profile(app)),
+            ("Log Out on This Device", lambda: sure(app, "Log Out on This Device?", app.logout)),
+            (f"Cyberspace {cs.VERSION}", None)]
+
+    def draw(self, d):
+        self.items = self.build()               # the size line stays in step with the store
+        super().draw(d)
+
+
 def display_menu(app):
-    """App options (not site sections): theme, text size, HDMI, side panel, keys, profile, log out."""
-    return Menu(app, "Display", [
-        ("Theme", lambda: app.push(Themes(app))),
-        ("Text Size (Panel)", lambda: sizes(app, "size")),
-        ("Text Size (HDMI)", lambda: sizes(app, "size_hdmi")),
-        ("Line Spacing", lambda: app.push(line_menu(app))),
-        ("Feed Lines", lambda: app.push(feed_lines(app))),
-        ("Side Panel", lambda: toggle_side(app)),
-        ("Apps", lambda: apps(app)),
-        ("Side Menu", lambda: app.push(SideMenu(app))),
-        ("Arrow Keys", lambda: app.push(KeyMap(app))),
-        ("Help", lambda: helpmod.open_help(app)),
-        ("HDMI Screen", lambda: choice(app, "HDMI Screen", "hdmi",
-                                      [("Used When Connected", "on"), ("Always the Small Screen", "off")])),
-        ("Edit My Profile", lambda: profile(app)),
-        ("Log Out on This Device", lambda: sure(app, "Log Out on This Device?", app.logout)),
-        (f"Cyberspace {cs.VERSION}", None)], keep=True, tip="Enter picks  Esc back")
+    """App options (not site sections): theme, text size, pictures, HDMI, side panel, keys, profile, log out."""
+    return DisplayMenu(app)
 
 
 def me_menu(app):

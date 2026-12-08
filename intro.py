@@ -334,12 +334,12 @@ class Intro:
                 # Panel mode: status band at the very bottom
                 draw_status_band(im, lines, blink, mode="panel", w=self.w, h=self.h)
 
-        # --- Version: under the name on the panel (clear of the status band), bottom centre on HDMI ---
-        f_ver = cs.mono(False, 11)
+        # --- Version: under the name on both screens (clear of the status band) ---
+        f_ver = cs.mono(False, 11 if self.layout != "hdmi" else max(18, int(self.h * .03)))
         s = "v" + cs.VERSION
         vx = (self.w - f_ver.getlength(s)) / 2
-        vy = self.h - 12 if self.layout == "hdmi" else name_y + name_h + 4   # a gap under the title
-        d.rectangle((vx - 2, vy - 1, vx + f_ver.getlength(s) + 2, vy + 11), fill=cs.BG)
+        vy = name_y + name_h + 4      # a gap under the title
+        d.rectangle((vx - 2, vy - 1, vx + f_ver.getlength(s) + 2, vy + f_ver.size + 2), fill=cs.BG)
         d.text((vx, vy), s, font=f_ver, fill=cs.DIM)
 
         return im

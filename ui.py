@@ -121,7 +121,7 @@ class App(cs.App):
         if isinstance(p, cs.Entry):                   # only the open entry keeps its pictures
             for x in self.stack:
                 if isinstance(x, cs.Entry) and x.imgs:
-                    x.imgs.clear()
+                    x.drop_pics()
                     x.layouts.clear()
         super().push(p)
 
@@ -414,8 +414,6 @@ class App(cs.App):
             self.say(("Text size (HDMI): " if cs.SIZE_KEY == "size_hdmi" else "Text size (panel): ") + z[n])
             self.last = time.time()
             return True
-        if k == "i" and isinstance(p, cs.Entry) and len(p.imgs) > 2:
-            p.imgs.clear()                            # little memory: a big screen's pictures are big
         return super().key(k, shift)
 
     def restyle(self):

@@ -8,6 +8,7 @@ C.CONF, C.UI = os.path.join(T, "c.json"), os.path.join(T, "ui.json")
 C.OLD_CONF, C.OLD_UI = os.path.join(T, "c-old.json"), os.path.join(T, "ui-old.json")
 C.DRAFT = os.path.join(T, "drafts.json")
 C.CACHE = None
+C.PICS = os.path.join(T, "pics")
 C.READS = os.path.join(T, "reads.json")
 import ui as U, display as D
 OUT, HD = sys.argv[1], sys.argv[2:] != ["panel"]
@@ -50,6 +51,7 @@ def raw(self, m, p, body, auth):
             r[0].update(title="A test title", content=LONG)
             r[1]["contentWarning"] = "spiders"
             r[2].update(content=None, title=None, attachments=None, topics=None)
+            r[3]["attachments"] = [{"type": "image", "src": "https://bunker.cyberspace.online/feed.png"}]
         return {"data": r, "cursor": None if s else "x"}
     if b.endswith("/replies") and m == "GET":
         return {"data": [dict(replyId=f"r{n}", authorUsername=f"rep{n}", content="A reply. " * 9, createdAt="2026-12-02T10:00:00Z",
@@ -109,7 +111,17 @@ class FakeStream:
 
 
 M.Stream = FakeStream
-C.Api.picture = lambda s, u, pw=0, ph=0: C.Image.new("RGB", (pw or 200, 90), (90, 120, 60))
+PICS = {"calls": [], "fail": set()}
+
+
+def fake_picture(s, u, pw=0, ph=0):
+    PICS["calls"].append((u, pw, ph))
+    if u in PICS["fail"]:
+        raise C.Err("picture can't be shown")
+    return C.Image.new("RGB", (min(pw or 200, 160), min(ph or 90, 90)), (90, 120, 60))
+
+
+C.Api.picture = fake_picture
 C.set_theme("Dark"); C.set_size("Normal")
 a = U.App(*SIZE)
 
@@ -192,9 +204,34 @@ snap("login")
 ty("Pw_1"); go("enter")
 assert not a.stack and "Pw_1" not in open(C.CONF).read() and len(P().items) == 20
 snap("feed")
+# HDMI feed thumbnails: one fetch per picture url, never on the panel, and no second fetch
+FEEDPIC = "https://bunker.cyberspace.online/x.png"
+ATTPIC = "https://bunker.cyberspace.online/feed.png"
+cnt = lambda u: len([c for c in PICS["calls"] if c[0] == u])
+if HD:
+    assert cnt(FEEDPIC) == 1 and cnt(ATTPIC) == 1, PICS["calls"]
+    a.draw(); settle()
+    assert cnt(FEEDPIC) == 1 and cnt(ATTPIC) == 1, PICS["calls"]
+    # a failed picture: one call, a marker, no retry until the failure is cleared
+    PICS["fail"].add(FEEDPIC)
+    a.thumbs.imgs.clear(); a.thumbs.bytes = 0; a.thumbs.clear_failed()
+    a.draw(); settle()
+    assert cnt(FEEDPIC) == 2, PICS["calls"]
+    a.draw(); settle()
+    assert cnt(FEEDPIC) == 2, PICS["calls"]
+    a.thumbs.clear_failed()
+    a.draw(); settle()
+    assert cnt(FEEDPIC) == 3, PICS["calls"]
+    PICS["fail"].discard(FEEDPIC)
+    a.thumbs.imgs.clear(); a.thumbs.bytes = 0; a.thumbs.clear_failed()
+    a.draw(); settle()
+    assert cnt(FEEDPIC) == 4 and a.thumbs.get(FEEDPIC) is not None, PICS["calls"]
+else:
+    assert cnt(FEEDPIC) == 0 and cnt(ATTPIC) == 0, PICS["calls"]
 go("enter"); snap("entry")
 go("down", "down", "i"); snap("picture")
-assert P().imgs
+assert a.stack[0].imgs and P().srcs, (a.stack[0].imgs, P().srcs)
+go("esc")
 go("n", "n")
 assert P().mark == 2
 snap("replies")
@@ -271,6 +308,19 @@ def wrote(m, b):
 
 
 assert a.unread == 119
+# Display: the picture line reads MB, and Clear Pictures empties the store (behind a Yes)
+more("Display")
+p = P()
+line = next(x[0] for x in p.items if x[0].startswith("Pictures:"))
+assert line.endswith("MB"), line
+st = C.picstore()
+st.put(st.key("https://x/menu.png", 100), C.Image.new("RGB", (40, 40), (5, 5, 5)))
+p.sel = [x[0] for x in p.items].index("Clear Pictures")
+go("enter")
+assert P().items[0][0] == "No" and P().items[1][0] == "Yes", P().items
+go("down", "enter")
+assert C.picstore().size() == 0
+go("esc")
 # themes and sizes
 more("Theme"); snap("theme")
 go("down"); assert C.PREF["theme"] == "Light"
@@ -496,6 +546,7 @@ C.PREF["preview"] = 2
 # a one-row page step moves the body image; it must equal a full repaint
 feed = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
 feed.items = [post(n) for n in range(20)]
+feed.items[2]["attachments"] = [{"type": "image", "src": "https://bunker.cyberspace.online/scroll.png"}]
 feed.loaded, feed.busy = True, False
 a.views, a.stack, a.view = [feed], [], 0
 a.resize(*SIZE)
@@ -566,6 +617,18 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
+    # Tab focuses the side bar; scrolling opens each entry (a view switches at once)
+    a.stack, a.view = [], 0
+    a.views = [feed] * 5
+    C.set_menu(C.MENU_DEFAULT)
+    a.key("tab")
+    assert a.side_focus
+    a.key("down")
+    assert a.view == 1, a.view
+    a.key("up")
+    assert a.view == 0, a.view
+    a.key("tab")
+    assert not a.side_focus
 # HTML entities from the API are decoded; glyphs the font has no shape for are dropped
 assert C.clean("a &gt; b &lt; c &amp; d") == "a > b < c & d", C.clean("a &gt; b &lt; c &amp; d")
 assert C.clean("&#128512; ok") == " ok", repr(C.clean("&#128512; ok"))
@@ -580,7 +643,7 @@ except C.Err:
     pass
 assert C.is_yt("https://youtu.be/x") and C.is_yt("https://www.youtube.com/watch?v=x")
 assert not C.is_yt("https://example.com/x.mp3")
-# the player belongs to the app: M pauses, ,/. seek, J stops, from any page
+# the player belongs to the app: M pauses, K/L seek, J stops, from any page
 class _Proc:
     returncode = None
 
@@ -599,8 +662,10 @@ try:
     assert a.audio and a.audio["player"] is not None
     a.audio_pause()
     assert a.audio["paused"], "M did not pause"
-    a.audio_seek(10)
+    a.key("l")
     assert a.audio["off"] >= 10, a.audio["off"]
+    a.key("k")
+    assert a.audio["off"] < 10, a.audio["off"]
     a.audio_pause()
     a.audio_stop()
     assert a.audio is None, "J did not stop it"
@@ -621,6 +686,61 @@ assert C.menu_keys()[:2] == ["topics", "feed"], C.menu_keys()
 C.set_menu(C.MENU_DEFAULT)
 assert C.menu_keys() == C.MENU_DEFAULT
 C.set_menu(C.MENU_DEFAULT)
+# the picture store: put/get, a corrupt file, the cap, clear and a late put
+import cache as K
+ps = K.PicStore(os.path.join(T, "pics2"), cap=20000)
+im1 = C.Image.new("RGB", (10, 10), (1, 2, 3))
+k1 = ps.key("https://x/1.png", 100)
+ps.put(k1, im1)
+got = ps.get(k1)
+assert got is not None and got.size == (10, 10) and got.getpixel((0, 0)) == (1, 2, 3)
+bad = ps._file(ps.key("https://x/bad.png", 100))
+open(bad, "wb").write(b"not a png")
+assert ps.get(ps.key("https://x/bad.png", 100)) is None and not os.path.exists(bad)
+for i in range(6):                          # random pixels do not compress: the cap is real
+    k = ps.key(f"https://x/{i}.png", 100)
+    ps.put(k, C.Image.frombytes("RGB", (64, 64), os.urandom(64 * 64 * 3)))
+    os.utime(ps._file(k), (1000 + i, 1000 + i))
+assert ps.size() > ps.cap
+ps.prune()
+assert ps.size() <= ps.cap
+assert ps.get(ps.key("https://x/5.png", 100)) is not None      # the newest stays
+assert ps.get(ps.key("https://x/0.png", 100)) is None          # the oldest went
+tmp = os.path.join(ps.dir, "old.png.tmp")   # a crashed put is cleaned
+open(tmp, "wb").write(b"x")
+old = time.time() - 3600
+os.utime(tmp, (old, old))
+ps.prune()
+assert not os.path.exists(tmp)
+g = ps.gen                                  # a fetch that started before Clear cannot put it back
+ps.clear()
+assert ps.size() == 0
+ps.put(ps.key("https://x/late.png", 100), im1, gen=g)
+assert ps.get(ps.key("https://x/late.png", 100)) is None
+# the viewer reaches every picture, loads on demand, and the page survives LRU eviction
+import viewer as VW
+urls = [f"https://bunker.cyberspace.online/v{n}.png" for n in range(8)]
+e8 = C.Entry(a, "p8", dict(post(8), content="\n".join(f"![p{n}]({u})" for n, u in enumerate(urls))))
+e8.replies, e8.busy = [], False
+a.stack = [e8]
+for u in urls[:4]:
+    e8.want_pic(u)
+settle()
+v = VW.open_viewer(a, urls, get=e8.pic, want=e8.want_pic)
+assert len(v.srcs) == 8 and v.title.endswith("/8"), v.title
+for _ in range(4):
+    v.key("right")
+a.draw(); settle()
+assert cnt(urls[4]) == 1 and e8.pic(urls[5]) is not None, PICS["calls"]
+for u in urls:                              # ~1.4 MB each: the 8 MB cap must evict
+    e8.put_pic(u, C.Image.new("RGB", (800, 600), (1, 2, 3)))
+assert e8.ibytes <= 8 << 20 and len(e8.imgs) < 8, (e8.ibytes, len(e8.imgs))
+shown = v.pic()
+assert shown is not None
+for u in urls:                              # new urls push the shown one out of the LRU
+    e8.put_pic(u + "?2", C.Image.new("RGB", (800, 600), (9, 9, 9)))
+assert v.pic() is shown, "the shown picture did not survive eviction"
+a.stack = []
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))
 assert C.Api().tok == "stale"

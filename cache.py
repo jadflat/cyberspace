@@ -148,6 +148,148 @@ class Cache:
             return dropped
 
 
+class PicStore:
+    """Processed pictures on disk: one PNG per (url, width), the newest kept under a byte cap.
+
+    Written atomically (tmp + os.replace) under one lock, like Cache. get() decodes a file
+    and treats a broken one as a miss (and removes it); put() takes the generation captured
+    before the fetch, so a Clear while a fetch runs cannot put its answer back; a full disk
+    is silently a no-op. prune() drops the oldest files over the cap and old .tmp files."""
+
+    def __init__(self, path, cap=32 << 20):
+        self.dir = os.path.expanduser(str(path))
+        self.cap = max(0, int(cap))
+        self.lock = threading.Lock()        # the one lock: every disk touch takes it
+        self.gen = 0                       # bumped by clear(); an older put is dropped
+        self._puts = 0
+
+    @staticmethod
+    def key(url, w):
+        """The file name of one picture at one target width."""
+        return hashlib.sha256((str(url) + "|" + str(int(w))).encode("utf-8")).hexdigest() + ".png"
+
+    def _file(self, key):
+        name = os.path.basename(str(key or ""))
+        return os.path.join(self.dir, name) if name else None
+
+    def get(self, key):
+        """The picture, or None when it is missing or broken (a broken file is removed)."""
+        p = self._file(key)
+        if p is None:
+            return None
+        from PIL import Image
+        with self.lock:
+            try:
+                im = Image.open(p)
+                im.load()
+                return im.convert("RGB")
+            except (OSError, ValueError, SyntaxError):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+                return None
+
+    def put(self, key, im, gen=None):
+        """Write one picture atomically (tmp + os.replace), 0600; a full disk never raises.
+
+        gen: the generation the fetch started in (clear() drops an older answer)."""
+        p = self._file(key)
+        if p is None or im is None:
+            return
+        with self.lock:
+            if gen is not None and gen != self.gen:
+                return
+            try:
+                os.makedirs(self.dir, mode=0o700, exist_ok=True)
+                tmp = p + ".tmp"
+                im.save(tmp, "PNG")
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, p)          # atomic: a reader sees the old file or the new one
+            except (OSError, ValueError):
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+                return
+            self._puts += 1
+            due = self._puts % PUTS_PER_PRUNE == 0
+        if due:
+            self.prune()
+
+    def prune(self):
+        """Keep the newest pictures until they fit the cap; drop old .tmp files."""
+        dropped = 0
+        with self.lock:
+            try:
+                names = os.listdir(self.dir)
+            except OSError:
+                return 0
+            files, junk = [], []
+            for n in names:
+                p = os.path.join(self.dir, n)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                if n.endswith(".png"):
+                    files.append((st.st_mtime, st.st_size, p))
+                elif n.endswith(".tmp") and time.time() - st.st_mtime > TMP_AGE:
+                    junk.append(p)
+            files.sort()                    # oldest first
+            for p in junk:
+                try:
+                    os.remove(p)
+                    dropped += 1
+                except OSError:
+                    pass
+            total = sum(s for _, s, _ in files)
+            for _, s, p in files:
+                if total <= self.cap:
+                    break
+                try:
+                    os.remove(p)
+                    total -= s
+                    dropped += 1
+                except OSError:
+                    pass
+        return dropped
+
+    def size(self):
+        """The bytes on disk (the Display line)."""
+        total = 0
+        with self.lock:
+            try:
+                names = os.listdir(self.dir)
+            except OSError:
+                return 0
+            for n in names:
+                if not n.endswith(".png"):
+                    continue
+                try:
+                    total += os.path.getsize(os.path.join(self.dir, n))
+                except OSError:
+                    pass
+        return total
+
+    def clear(self):
+        """Empty the store; a fetch that started before this cannot put its answer back."""
+        dropped = 0
+        with self.lock:
+            self.gen += 1
+            try:
+                names = os.listdir(self.dir)
+            except OSError:
+                return 0
+            for n in names:
+                try:
+                    os.remove(os.path.join(self.dir, n))
+                    dropped += 1
+                except OSError:
+                    pass
+        return dropped
+
+
 class Offline:
     """api.call with retries, GETs on disk, and the last answer when the network is down."""
 

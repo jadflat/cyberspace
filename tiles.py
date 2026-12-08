@@ -95,8 +95,31 @@ def _plines():
         return 2
 
 
-def _preview(a, b):
-    return ([a] + cs.wrap(b))[:_plines()]
+def _preview(a, b, cols=0):
+    return ([a] + cs.wrap(b, cols or cs.COLS))[:_plines()]
+
+
+def _pic_url(it):
+    """The first picture of a feed item: an image attachment or a markdown image."""
+    if not isinstance(it, dict):
+        return ""
+    a = it.get("attachments")
+    for x in a if isinstance(a, list) else ():
+        if isinstance(x, dict) and x.get("type") == "image" and x.get("src"):
+            return str(x["src"])
+    c = it.get("content")
+    if c and "![" in str(c):
+        for x in cs.md(c):
+            if x[0] == "p":
+                return x[1]
+    return ""
+
+
+def _thumb_w(rh, it):
+    """The thumbnail column: HDMI only, picture rows only, and not when Display hides them."""
+    if cs.W < 640 or not cs.pics_on() or not _pic_url(it):
+        return 0
+    return min(4 * (rh - 6) // 3, cs.W // 4)
 
 
 def row_h():
@@ -104,44 +127,86 @@ def row_h():
     return (1 + _plines()) * cs.LH + 4
 
 
-def _paint_list(td, row, rh, sel=False, oy=0):
+def _paint_list(td, row, rh, sel=False, oy=0, tw=0):
     h, r, a, b = row
     if sel:
         td.rectangle((0, oy, cs.W - 1, oy + rh - 2), fill=cs.SEL)
-    td.text((5, oy + 1), h[:cs.COLS - len(r) - 1], font=cs.FB, fill=cs.CODE)
-    td.text((cs.W - 5 - td.textlength(r, font=cs.F), oy + 1), r, font=cs.F, fill=cs.DIM)
-    for j, ln in enumerate(_preview(a, b)):
-        td.text((5, oy + 1 + (j + 1) * cs.LH), ln[:cs.COLS], font=cs.F,
+    cols = cs.COLS - (int(tw // cs.F.getlength("M")) + 1 if tw else 0)
+    xr = cs.W - 5 - tw - td.textlength(r, font=cs.F)
+    td.text((5, oy + 1), h[:max(1, cols - len(r) - 1)], font=cs.FB, fill=cs.CODE)
+    td.text((xr, oy + 1), r, font=cs.F, fill=cs.DIM)
+    for j, ln in enumerate(_preview(a, b, cols)):
+        td.text((5, oy + 1 + (j + 1) * cs.LH), ln[:cols], font=cs.F,
                 fill=cs.FG if j == 0 else cs.DIM)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
 
 
-def _list_tile(row, rh):
+def _list_tile(row, rh, tw=0):
     """W+1: the separator line ends on the clip's right edge (x=W)."""
     img = Image.new("RGB", (cs.W + 1, rh), cs.BG)
-    _paint_list(cs.FastDraw(img), row, rh)
+    _paint_list(cs.FastDraw(img), row, rh, tw=tw)
     return img
 
 
-def _list_mask(row, rh):
+def _list_mask(row, rh, tw=0):
     msk = Image.new("L", (cs.W + 1, rh), 0)
     scratch = Image.new("RGB", (cs.W + 1, rh), cs.BG)
-    _paint_list(cs.FastDraw(scratch, mask=msk), row, rh)
+    _paint_list(cs.FastDraw(scratch, mask=msk), row, rh, tw=tw)
     return msk
+
+
+def _thumb(self, d, it, y, rh, tw):
+    """Pastes the row's thumbnail (or its placeholder) into the reserved column."""
+    url = _pic_url(it)
+    if not tw or not url:
+        return
+    thumbs = getattr(self.app, "thumbs", None)
+    im = thumbs.get(url) if thumbs is not None else None
+    if im is not None:
+        x = cs.W - 4 - min(im.width, tw)
+        yy = y + max(2, (rh - im.height) // 2)
+        d._image.paste(im, (x, yy))
+        box = (x, yy, x + im.width, yy + im.height)
+        d.touch(box, ("th", url, id(im)))
+        self.app.solid.append(box)
+        return
+    st = "fail" if thumbs is not None and thumbs.failed_recently(url) else "wait"
+    box = (cs.W - tw - 4, y + 3, cs.W - 4, y + rh - 4)
+    d.text((box[0], box[1]), "[pic]"[:max(1, int(tw // cs.F.getlength("M")))], font=cs.F, fill=cs.DIM)
+    d.touch(box, ("th", url, st))
+    if thumbs is not None:
+        thumbs.want(url, tw, rh - 6)
+
+
+def _thumb_hit(self, d, it, y, rh, tw):
+    """A shifted row: the thumbnail moved with the image, so only its hit is registered."""
+    url = _pic_url(it)
+    if not tw or not url:
+        return
+    thumbs = getattr(self.app, "thumbs", None)
+    im = thumbs.get(url) if thumbs is not None else None
+    if im is not None:
+        x = cs.W - 4 - min(im.width, tw)
+        yy = y + max(2, (rh - im.height) // 2)
+        d._hit(("th", url, id(im)), (x, yy, x + im.width, yy + im.height))
 
 
 def _paint_row(self, d, it, y, sel, rh):
     row = self.rowof(it)
-    hit = ("rc", y, sel, row)
+    tw = _thumb_w(rh, it)
+    hit = ("rc", y, sel, row, tw)
     if sel and not display.can_recolor():
-        _paint_list(d, row, rh, sel=True, oy=y)          # no native recolour: draw it exactly
+        _paint_list(d, row, rh, sel=True, oy=y, tw=tw)    # no native recolour: draw it exactly
+        _thumb(self, d, it, y, rh, tw)
         d._hit(hit, (0, y, cs.W + 1, y + rh))
         return
-    tile = _tile(self, row, lambda row=row, rh=rh: _list_tile(row, rh))
-    mask = lambda row=row, rh=rh: _list_mask(row, rh)
+    tile = _tile(self, (row, tw), lambda row=row, rh=rh, tw=tw: _list_tile(row, rh, tw))
+    mask = lambda row=row, rh=rh, tw=tw: _list_mask(row, rh, tw)
     _blit(d, tile, 0, y, hit, mask)               # paste (background is cs.BG)
+    _thumb(self, d, it, y, rh, tw)                # after the row, before the selection recolour
     if sel and not display.recolor(d._image, (0, y, cs.W, y + rh), cs.BG, cs.SEL):
-        _paint_list(d, row, rh, sel=True, oy=y)          # the helper failed at runtime
+        _paint_list(d, row, rh, sel=True, oy=y, tw=tw)    # the helper failed at runtime
+        _thumb(self, d, it, y, rh, tw)
         d._hit(hit, (0, y, cs.W + 1, y + rh))
 
 
@@ -164,8 +229,9 @@ def _scroll_shift(self, d, top, sel, n, rh):
         return None
     incoming = self.items[top + (n - 1 if dy > 0 else 0)]
     row = self.rowof(incoming)
+    tw = _thumb_w(rh, incoming)
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is None or row not in got[0]:
+    if got is None or (row, tw) not in got[0]:
         return None                      # the row is not built yet: a full paint is no worse
     img = d._image
     w = img.width
@@ -229,12 +295,20 @@ def list_draw(self, d):
             if k in ks:
                 _paint_row(self, d, it, y, sel, rh)
             else:                       # already on the image after the shift
-                d._hit(("rc", y, sel, self.rowof(it)), (0, y, cs.W + 1, y + rh))
+                row, tw = self.rowof(it), _thumb_w(rh, it)
+                d._hit(("rc", y, sel, row, tw), (0, y, cs.W + 1, y + rh))
+                _thumb_hit(self, d, it, y, rh, tw)
     prevs = getattr(self, "_prevs", None)
     if prevs is None:
         prevs = self._prevs = {}
     prevs[key] = (id(self.items), top, self.sel, rh,
                   getattr(self.app, "serials", {}).get(key, 0))
+    thumbs = getattr(self.app, "thumbs", None)     # the visible rows plus one below, once a draw
+    if thumbs is not None:
+        for it in self.items[top:top + n + 1]:
+            tw = _thumb_w(rh, it)
+            if tw:
+                thumbs.want(_pic_url(it), tw, rh - 6)
     if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
         self.load(True)
 
@@ -282,7 +356,11 @@ def entry_draw(self, d):
     end = cs.TOP + page
     scroll, _, _ = self._view()
     self.scroll = scroll
+    blk = 0
     for r in self.rows:
+        while blk + 1 < len(self.starts) and self.starts[blk + 1] <= r[0]:
+            blk += 1
+        on = blk == self.mark                    # this row belongs to the marked post/reply
         y = cs.TOP + r[0] - scroll
         if y < cs.TOP:
             continue
@@ -290,20 +368,17 @@ def entry_draw(self, d):
             break
         if r[1] <= page and y + r[1] > end:      # a text row must fit whole
             break
+        if on:                                   # the whole block is highlighted, not just its header
+            d.rectangle((0, y, cs.W - 1, y + r[1] - 1), fill=cs.SEL)
+            d.rectangle((0, y, 2, y + r[1] - 1), fill=cs.CODE)
         if r[2] == "t":
             key = ("t", r[1], r[3], r[4], bool(r[5]))
             tile = _tile(self, key, lambda r=r: _text_tile(r))
-            _blit(d, tile, 0, y, ("rc", y) + key, lambda r=r: _text_mask(r))
+            _blit(d, tile, 0, y, ("rc", y) + key + (on,), lambda r=r: _text_mask(r), over=on)
         elif r[2] == "h":
-            on = r[4] == self.mark
             key = ("h", r[1], r[3])
             tile = _tile(self, key, lambda r=r: _head_tile(r))
-            hit = ("rc", y) + key + (on,)
-            mask = lambda r=r: _head_mask(r)
-            _blit(d, tile, 0, y, hit, mask)
-            if on and not display.recolor(d._image, (0, y, cs.W - 4, y + r[1]), cs.BG, cs.SEL):
-                d.rectangle((0, y, cs.W - 5, y + r[1] - 1), fill=cs.SEL)
-                _blit(d, tile, 0, y, hit, mask, over=True)
+            _blit(d, tile, 0, y, ("rc", y) + key + (on,), lambda r=r: _head_mask(r), over=on)
         elif r[2] == "i":
             self.app.img.paste(r[3], (5, y))
             d.touch((5, y, 5 + r[3].width, y + r[3].height), ("i", id(r[3])))
@@ -336,10 +411,11 @@ def list_prefetch(self):
     if i >= len(self.items):
         return False
     row = self.rowof(self.items[i])
+    tw = _thumb_w(rh, self.items[i])
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is not None and row in got[0]:
+    if got is not None and (row, tw) in got[0]:
         return False
-    _tile(self, row, lambda: _list_tile(row, rh))
+    _tile(self, (row, tw), lambda: _list_tile(row, rh, tw))
     return True
 
 

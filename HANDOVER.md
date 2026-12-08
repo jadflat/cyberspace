@@ -2,14 +2,40 @@
 
 **Project:** this repository
 **Device:** Cardputer Zero, Debian 13 arm64 (SSH to your own board)
-**Date:** 2026-12-03
-**Version:** 0.7.4 — native **1280x720 HDMI** and **320x170 panel** UIs, both live at the same time.
+**Date:** 2026-12-08
+**Version:** 0.8.0 — native **1280x720 HDMI** and **320x170 panel** UIs, both live at the same time.
+
+## What changed in 0.8.0
+
+- **HDMI feed thumbnails:** a picture entry reserves a thumbnail column in the feed row
+  (`tiles._thumb_w`); the text wraps narrower and the thumbnail is pasted into the reserved
+  column. Display > Feed Pictures hides it. Fetching goes through `cs.Thumbs` (4 MB LRU,
+  two jobs at most, a failed url is not retried for 60 s; R or re-opening the list retries).
+- **Picture cache on disk:** `cache.PicStore` keeps processed pictures as PNG under
+  `~/.cache/cyberspace/pics`, keyed by url and target width, 32 MB with the oldest pruned
+  (after every 25 puts and at startup). `Api.picture` reads through it, so a picture is
+  decoded once and still shows offline. Display lists `Pictures: 12.3 MB` and
+  `Clear Pictures` (behind a Yes); a Clear drops a fetch that started before it.
+- **The viewer reaches every picture:** `Entry.imgs` is an 8 MB LRU of url -> picture;
+  `I` opens `viewer.open_viewer(app, srcs, get=entry.pic, want=entry.want_pic)` with every
+  url in the entry and loads them on demand (the first four eagerly). The viewer keeps the
+  picture on screen even after an LRU eviction. `ui.App.push` drops the other entries'
+  pictures through `Entry.drop_pics()` (which also drops answers still on their way).
+- **The marked post or reply is highlighted as a whole block** in an entry (SEL tint plus a
+  3 px CODE bar), not just its header, so it is clear which one R replies to, B saves, U opens.
+- **Scrolling the HDMI side bar opens its entries:** with Tab focus on the side menu,
+  up/down opens each entry as it is highlighted (Enter still works).
+- **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
+- **The intro shows the version under the title on both screens**, HDMI included and scaled
+  for the big screen.
 
 ## State right now
 
-- `0.7.4` is committed and pushed, deployed and running on the board. It is
-  **not tagged and has no `.deb` yet** — the release pass still needs the board
-  for the package install test and the tag/publish/store steps.
+- `0.8.0` is committed and pushed, deployed to both board copies
+  (`/home/pi/czapps/cyberspace` and `/usr/share/cyberspace`) and running.
+- Tests: PC `ok hd 116` and `ok panel 115` on this tree (the picture, viewer,
+  entry-highlight and side-bar tests included); the module tests (`find`, `threads`,
+  `unread`, `cache`, the UI integration script) and `native/test_czfast.py` (15/15) pass.
 - Device re-baseline (both screens, key-frame ms): feed move **56.2** (min 40.9),
   feed page **45.4**, entry scroll **9.0**, compose **12.2**. On the feed move,
   the panel's synchronous present is **22.8 ms** of it (the panel's damage box is
@@ -32,10 +58,6 @@
   Large+, Huge. Panel and HDMI are independent (`size` / `size_hdmi`). Every
   label (header, side menu, hints, version) follows its screen's chosen size;
   the panel's bars grow with it, so Huge does not clip.
-- Tests: PC `ok hd 116` and `ok panel 115` on this tree; the module tests
-  (`find`, `threads`, `unread`, `cache`, the UI integration script) and
-  `native/test_czfast.py` (15/15) pass. The device last passed `ok hd` on the
-  pre-filter build; device tests are paused at the user's request.
 - Live check: the panel and HDMI scanout were captured showing `v0.7.2` and the
   live feed. The M5 launcher stays paused (`T`) while the app runs and is
   mirrored to HDMI again after the app exits.

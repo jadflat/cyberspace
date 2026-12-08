@@ -1,8 +1,8 @@
 # Cyberspace — coordination status
 
-**Date:** 2026-12-04
-**Branch:** `second-app` (two-app). Store branch `no-second-app` is unchanged.
-**Version:** 0.7.4, not tagged.
+**Date:** 2026-12-08
+**Branch:** `main`
+**Version:** 0.8.0 (picture pipeline, whole-block entry highlight, side-bar scroll opens, K/L seek)
 
 ## Now
 

@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.18"
+VERSION = "0.8.0"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which
@@ -106,7 +106,7 @@ MENU_MAX = 8                              # the HDMI side panel fits eight entri
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
         "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
-        "preview": 2, "menu": list(MENU_DEFAULT)}
+        "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on"}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 MAXLEN = 32768
@@ -171,6 +171,7 @@ def look():
 
 DRAFT = os.path.expanduser("~/.cache/cyberspace/drafts.json")
 AUDIO_DIR = os.path.expanduser("~/.cache/cyberspace/audio")
+PICS = os.path.expanduser("~/.cache/cyberspace/pics")
 
 
 def _drafts():
@@ -225,6 +226,16 @@ def side_on():
 
 def set_side(on):
     PREF["side"] = "on" if on else "off"
+    save_ui()
+
+
+def pics_on():
+    """Whether the HDMI feed reserves a thumbnail column for picture entries."""
+    return PREF.get("pics", "on") != "off"
+
+
+def set_pics(on):
+    PREF["pics"] = "on" if on else "off"
     save_ui()
 
 
@@ -570,6 +581,19 @@ import cache                                    # after Err: cache imports it
 import unread
 import threads
 
+_PIC, _PIC_LOCK = None, threading.Lock()
+
+
+def picstore():
+    """The one picture store (32 MB on disk), made for the PICS path in use."""
+    global _PIC
+    d = os.path.expanduser(str(PICS))
+    with _PIC_LOCK:
+        if _PIC is None or _PIC.dir != d:
+            _PIC = cache.PicStore(d)
+            _PIC.prune()                         # keep the directory small from the start
+        return _PIC
+
 
 class Api:
     """One kept connection, used only by the worker thread."""
@@ -684,6 +708,13 @@ class Api:
         u = urlsplit(url)
         if u.scheme != "https" or u.hostname not in PIC_HOSTS:
             raise Err("picture is on another site")
+        pw = pw or PICW
+        store = picstore()
+        gen = store.gen
+        key = store.key(url, pw)
+        hit = store.get(key)                   # offline and cached pictures still show
+        if hit is not None:
+            return hit
         c = http.client.HTTPSConnection(u.hostname, timeout=15, context=ssl.create_default_context())
         try:
             c.request("GET", u.path + ("?" + u.query if u.query else ""),
@@ -693,7 +724,6 @@ class Api:
             if r.status != 200:
                 raise Err(f"picture: error {r.status}")
             im = Image.open(io.BytesIO(b))
-            pw = pw or PICW
             im.draft("RGB", (pw * 2, pw * 2))      # a JPEG decodes small
             if len(b) > 3_000_000 or im.width * im.height > 6_000_000:
                 raise Err("picture too big")
@@ -702,6 +732,7 @@ class Api:
             im = im.convert("RGBA")
             out = Image.new("RGB", im.size, BG)
             out.paste(im, mask=im.getchannel("A"))
+            store.put(key, out, gen)               # clear() drops a fetch that started before it
             return out
         except Err:
             raise
@@ -945,6 +976,8 @@ class List:
         cur = self.cursor if more else None
         self.gen += 1
         g = self.gen
+        if not more and hasattr(self.app, "thumbs"):
+            self.app.thumbs.clear_failed()        # re-opening a list retries a failed picture
         q = dict(self.extra, limit=20)
         q[self.pagekey] = cur
 
@@ -1044,6 +1077,8 @@ class List:
         elif k == "r":
             self.gen += 1                # an older answer no longer counts
             self.busy = False
+            if hasattr(self.app, "thumbs"):
+                self.app.thumbs.clear_failed()   # R retries a failed feed picture too
             self.load()
         elif k == "slash":
             import more
@@ -1090,6 +1125,56 @@ class List:
         return True
 
 
+class Thumbs:
+    """Feed thumbnails in memory: url -> RGB, LRU within a byte cap, at most two fetches in
+    flight, and a failed url is not retried for 60 s (R clears the failures)."""
+
+    def __init__(self, app, cap=4 << 20, jobs=2):
+        self.app, self.cap, self.jobs = app, cap, jobs
+        self.imgs, self.pending, self.failed, self.bytes = OrderedDict(), set(), {}, 0
+
+    def get(self, url):
+        im = self.imgs.get(url)
+        if im is not None:
+            self.imgs.move_to_end(url)
+        return im
+
+    def failed_recently(self, url):
+        t = self.failed.get(url)
+        return t is not None and time.time() - t < 60
+
+    def put(self, url, im):
+        old = self.imgs.pop(url, None)
+        if old is not None:
+            self.bytes -= old.width * old.height * 3
+        self.imgs[url] = im
+        self.bytes += im.width * im.height * 3
+        while self.bytes > self.cap and len(self.imgs) > 1:
+            _, o = self.imgs.popitem(last=False)
+            self.bytes -= o.width * o.height * 3
+
+    def want(self, url, w, h):
+        """Queue one fetch for a visible row; never more than `jobs` at once."""
+        if not url or url in self.pending or self.get(url) is not None or self.failed_recently(url):
+            return
+        if len(self.pending) >= self.jobs:
+            return
+        self.pending.add(url)
+
+        def done(r, err):
+            self.pending.discard(url)
+            if isinstance(r, Image.Image):
+                self.put(url, r)
+            else:
+                self.failed[url] = time.time()
+            self.app.dirty = True
+        self.app.job(lambda a: a.picture(url, w, h), done)
+
+    def clear_failed(self):
+        """R: the failed urls may be tried again (a cached image stays)."""
+        self.failed.clear()
+
+
 class Entry:
     """An entry and its replies, one long scroll."""
     title = "Entry"
@@ -1100,7 +1185,9 @@ class Entry:
         self.replies, self.cursor, self.busy, self.err = [], None, False, ""
         self.scroll, self.mark, self.rows, self.starts, self.total = 0, 0, None, [], 0
         self.ys = {}                     # 0.7.12: one scroll position per screen layout
-        self.layouts, self.shown, self.imgs = {}, set(), {}
+        self.layouts, self.shown = {}, set()
+        self.imgs, self.pstate = OrderedDict(), {}   # url -> picture (LRU) and loading/error marks
+        self.ibytes, self.igen = 0, 0     # bytes held, and the generation that drops a late answer
         if e is None:
             def done(r, err):
                 if err:
@@ -1110,6 +1197,52 @@ class Entry:
                     self.layouts.clear()
             app.job(lambda a: a.call("GET", "/posts/" + quote(pid, safe="")), done)
         self.load()
+
+    # ---- pictures: an 8 MB LRU in memory, loaded on demand (the viewer asks for what it shows)
+    def pic(self, url):
+        im = self.imgs.get(url)
+        if im is not None:
+            self.imgs.move_to_end(url)
+        return im
+
+    def put_pic(self, url, im):
+        old = self.imgs.pop(url, None)
+        if old is not None:
+            self.ibytes -= old.width * old.height * 3
+        self.imgs[url] = im
+        self.ibytes += im.width * im.height * 3
+        while self.ibytes > 8 << 20 and len(self.imgs) > 1:
+            _, o = self.imgs.popitem(last=False)      # the oldest picture goes first
+            self.ibytes -= o.width * o.height * 3
+
+    def want_pic(self, url, w=0):
+        """Load one picture once; an answer that lands after the entry was left is dropped."""
+        if not url or self.pic(url) is not None or url in self.pstate:
+            return
+        self.pstate[url] = "loading"
+        g = self.igen
+
+        def done(r, err):
+            if g != self.igen:
+                return
+            self.pstate.pop(url, None)
+            if isinstance(r, Image.Image):
+                self.put_pic(url, r)
+            else:
+                self.pstate[url] = err or "picture can't be shown"
+            self.layouts.clear()
+            self.app.dirty = True
+        self.app.job(lambda a: a.picture(url, w or PICW), done)
+
+    def drop_pics(self):
+        """Leaving the entry: free its pictures and drop the answers still on their way."""
+        self.igen += 1
+        self.imgs.clear()
+        self.pstate.clear()
+        self.ibytes = 0
+
+    def leave(self):
+        self.drop_pics()
 
     def load(self, more=False):
         if self.busy:
@@ -1162,11 +1295,15 @@ class Entry:
                     if it[0] == "t":
                         add(LH, *it)
                         continue
-                    im = self.imgs.get(it[1])
+                    im = self.pic(it[1])
                     if isinstance(im, Image.Image):
                         add(im.height + 4, "i", raster(im, self.app.opts))
                     else:
-                        add(LH, "t", im or f"[picture{': ' + it[2][:20] if it[2] else ''}]  I shows it", DIM, False)
+                        st = self.pstate.get(it[1])
+                        if st:
+                            add(LH, "t", ("[loading picture...]" if st == "loading" else f"[{st}]")[:COLS], DIM, False)
+                        else:
+                            add(LH, "t", f"[picture{': ' + it[2][:20] if it[2] else ''}]  I shows it", DIM, False)
                 a = e.get("attachments")
                 for x in a if isinstance(a, list) else []:
                     if isinstance(x, dict) and x.get("type") == "audio":
@@ -1213,7 +1350,11 @@ class Entry:
         end = TOP + page
         scroll, _, _ = self._view()
         self.scroll = self.ys[kk] = scroll
+        blk = 0
         for r in self.rows:
+            while blk + 1 < len(self.starts) and self.starts[blk + 1] <= r[0]:
+                blk += 1
+            on = blk == self.mark
             y = TOP + r[0] - scroll
             if y < TOP:
                 continue
@@ -1221,11 +1362,12 @@ class Entry:
                 break
             if r[1] <= page and y + r[1] > end:      # a text row must fit whole
                 break
+            if on:                          # the whole marked post/reply is highlighted
+                d.rectangle((0, y, W - 1, y + r[1] - 1), fill=SEL)
+                d.rectangle((0, y, 2, y + r[1] - 1), fill=CODE)
             if r[2] == "t":
                 d.text((5, y), r[3], font=FB if r[5] else F, fill=r[4])
             elif r[2] == "h":
-                if r[4] == self.mark:
-                    d.rectangle((0, y, W - 5, y + LH - 1), fill=SEL)
                 d.text((5, y), r[3][:COLS], font=FB, fill=CODE)
             elif r[2] == "i":
                 self.app.img.paste(r[3], (5, y))
@@ -1302,7 +1444,7 @@ class Entry:
         self.app.job(fetch, done)
 
     def hint(self):
-        return self.err or "N/P replies  R reply  J audio  M pause  ,/. seek  I viewer  H hidden  Enter menu"
+        return self.err or "N/P replies  R reply  J audio  M pause  K/L seek  I viewer  H hidden  Enter menu"
 
     def key(self, k):
         if self.e is None:
@@ -1357,26 +1499,13 @@ class Entry:
                 self.app.say("Hidden: H shows it")
                 return True
             src = [x[1] for x in md(cur.get("content")) if x[0] == "p"] + pics(cur)
-            todo = [s for s in src if not isinstance(self.imgs.get(s), Image.Image)][:4]
-            if not todo:
-                got = [self.imgs[s] for s in src if isinstance(self.imgs.get(s), Image.Image)]
-                if got:
-                    import viewer
-                    viewer.open_viewer(self.app, got)
-                else:
-                    self.app.say("Shown already" if src else "No pictures here")
+            if not src:
+                self.app.say("No pictures here")
                 return True
-            if len(self.imgs) > 6:       # little memory
-                self.imgs.clear()
-            for s in todo:
-                self.imgs[s] = "[loading picture...]"
-
-                def done(r, err, s=s):
-                    self.imgs[s] = r if r else f"[{err}]"
-                    self.layouts.clear()
-                w = PICW
-                self.app.job(lambda a, s=s, w=w: a.picture(s, w), done)
-            self.layouts.clear()
+            for s in src[:4]:           # the first four load eagerly, as before
+                self.want_pic(s)
+            import viewer
+            viewer.open_viewer(self.app, src, get=self.pic, want=self.want_pic)
         else:
             return False
         self.ys[kk] = self.scroll
@@ -1591,6 +1720,7 @@ class App:
         self.serials = {}                         # one draw counter per screen layout (tiles.py)
         self.mask = None                          # the rain mask for the screen being drawn
         self.mask_off = False                     # a key burst: no rain/mask work this frame
+        self.thumbs = Thumbs(self)                 # the HDMI feed's picture thumbnails
         self.img = Image.new("RGB", (W, H))
         threading.Thread(target=self.work, daemon=True).start()
         if self.api.ref:
@@ -1765,7 +1895,7 @@ class App:
         self.dirty = True
 
     # ---- the music player: it belongs to the app, so it outlives the post and its controls
-    # work from any page (M pause, ,/. seek, J stop)
+    # work from any page (M pause, K/L seek, J stop)
     @staticmethod
     def mmss(sec):
         s = int(max(0, sec))
@@ -1849,7 +1979,7 @@ class App:
             return "Loading audio [" + "#" * n + "-" * (10 - n) + f"] {int(frac * 100)}%"
         s = getattr(self, "audio", None)
         if s:
-            return ("M play  " if s["paused"] else "M pause  ") + ",/. seek  J stop  " + s["name"]
+            return ("M play  " if s["paused"] else "M pause  ") + "K/L seek  J stop  " + s["name"]
         return ""
 
     def post_row(self, e):
@@ -2077,8 +2207,8 @@ class App:
         return bool(getattr(scr, "big", None)) if scr is not None else W >= 640
 
     def side_key(self, k, shift=False):
-        """Tab focuses the HDMI side menu: up/down move in it, Enter opens, Tab goes across.
-        True when the key was used here (so the page never sees it)."""
+        """Tab focuses the HDMI side menu: up/down move in it and open the entry, Enter opens
+        it too, Tab goes across. True when the key was used here (so the page never sees it)."""
         if self.stack or not (self.big_screen() and side_on()):
             self.side_focus = False
             return False
@@ -2088,14 +2218,16 @@ class App:
             if self.side_focus:
                 cur = VIEW_KEYS[self.view] if 0 <= self.view < len(VIEW_KEYS) else ""
                 self.side_sel = mk.index(cur) if cur in mk else 0
-                self.say("Side menu: up/down, Enter opens, Tab goes back")
+                self.say("Side menu: up/down opens, Tab goes back")
             else:
                 self.say("")
             return True
         if not self.side_focus:
             return False
         if k in ("up", "down") and mk:
-            self.side_sel = (self.side_sel + (-1 if k == "up" else 1)) % len(mk)
+            self.side_sel = ((self.side_sel - 1) if k == "up" else (self.side_sel + 1)) % len(mk)
+            import more
+            more.menu_open(self, mk[min(self.side_sel, len(mk) - 1)])   # scrolling opens too
             return True
         if k in ("enter", "space", "right") and mk:
             key = mk[min(self.side_sel, len(mk) - 1)]
@@ -2136,8 +2268,8 @@ class App:
             if k == "m":                     # the player's controls work on any page
                 self.audio_pause()
                 return True
-            if k in ("comma", "dot"):
-                self.audio_seek(-10 if k == "comma" else 10)
+            if k in ("k", "l"):              # K rewinds, L fast-forwards 10 s
+                self.audio_seek(-10 if k == "k" else 10)
                 return True
             if k == "j":
                 self.audio_stop()
