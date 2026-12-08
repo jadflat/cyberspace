@@ -98,8 +98,43 @@ def _plines():
         return 2
 
 
-def _preview(a, b, cols=0):
-    return ([a] + cs.wrap(b, cols or cs.COLS))[:_plines()]
+def _preview(a, b, cols=0, n=0):
+    return ([a] + cs.wrap(b, cols or cs.COLS))[:(n or _plines())]
+
+
+def _full():
+    """Display > Feed Lines = Full post: a row is as tall as its post."""
+    return cs.PREF.get("preview") == "full"
+
+
+def _line_cap():
+    """Lines a row may draw: what the 10 MB list tile budget holds at this width."""
+    return max(1, (MAX_LIST // ((cs.W + 1) * 4)) // cs.LH - 1)
+
+
+def _full_lines(self, it):
+    """The wrapped lines of one post in full mode (cached)."""
+    c = getattr(self, "_hc", None)
+    if c is None:
+        c = self._hc = {}
+    k = (id(it), cs.COLS)
+    n = c.get(k)
+    if n is None:
+        row = self.rowof(it)
+        n = min(_line_cap(), len([row[0]] + cs.wrap(row[3])))
+        c[k] = n
+        if len(c) > 400:
+            c.clear()
+    return n
+
+
+def _full_geom(self):
+    """(heights, positions, total) of the rows in full mode."""
+    hs = [(1 + _full_lines(self, it)) * cs.LH + 4 for it in self.items]
+    pos = [0]
+    for x in hs:
+        pos.append(pos[-1] + x)
+    return hs, pos, pos[-1]
 
 
 def _pic_url(it):
@@ -152,10 +187,11 @@ def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0):
     charw = max(1, int(cs.F.getlength("M")))
     ccols = cs.COLS - (int(tw // cs.F.getlength("M")) + 1 if tw else 0)
     pcols = max(8, ccols - ax // charw)
+    lines = max(1, (rh - 4) // cs.LH - 1) if _full() else 0   # a full row shows all it holds
     xr = cs.W - 5 - tw - td.textlength(r, font=cs.F)
     td.text((5, oy + 1), h[:max(1, ccols - len(r) - 1)], font=cs.FB, fill=cs.CODE)
     td.text((xr, oy + 1), r, font=cs.F, fill=cs.DIM)
-    for j, ln in enumerate(_preview(a, b, pcols)):
+    for j, ln in enumerate(_preview(a, b, pcols, lines)):
         td.text((5 + ax, oy + 1 + (j + 1) * cs.LH), ln[:pcols], font=cs.F,
                 fill=cs.FG if j == 0 else cs.DIM)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
@@ -303,6 +339,65 @@ def _scroll_shift(self, d, top, sel, n, rh):
     img.paste(cs.BG, (0, y_old, 3, y_old + rh - 1))   # the old selection bar
     return dy * rh, ks, strip        # dy is in pixels for the output shift
 
+def _full_draw(self, d):
+    """Full post mode: every row is as tall as its post, a pixel scroll."""
+    page = cs.BOT - cs.TOP
+    hs, pos, total = _full_geom(self)
+    key = cs.look()
+    end = max(0, total - page)
+    top = max(0, min(int(self.tops.get(key, 0) or 0), end))
+    sy = pos[self.sel] if self.sel < len(pos) else 0
+    sh = hs[self.sel] if self.sel < len(hs) else cs.LH
+    if sy + sh <= top:                  # the selected post is entirely above: bring it back
+        top = min(sy, end)
+    elif sy >= top + page:              # entirely below: show it
+        top = min(sy + sh - page if sh < page else sy, end)
+    # otherwise it is at least partly visible: leave the scroll alone (a tall post is read)
+    self.tops[key] = top
+    i = 0
+    while i + 1 < len(pos) and pos[i + 1] <= top:
+        i += 1
+    self.top = i
+    self.marker = (max(0, pos[self.sel] - top) if self.items else 0, sh)
+    d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)
+    while i < len(self.items) and pos[i] - top < page:
+        _paint_row(self, d, self.items[i], cs.TOP + pos[i] - top, i == self.sel, hs[i])
+        i += 1
+    if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
+        self.load(True)
+
+
+_plain_key = cs.List.key
+
+
+def list_key(self, k):
+    """Full mode: a press reads inside a tall post (a few lines), then moves to the next one."""
+    step = {"up": -1, "down": 1}.get(k)
+    if not _full() or not step or not self.items:
+        return _plain_key(self, k)
+    page = cs.BOT - cs.TOP
+    hs, pos, total = _full_geom(self)
+    key = cs.look()
+    end = max(0, total - page)
+    top = max(0, min(int(self.tops.get(key, 0) or 0), end))
+    sel = max(0, min(self.sel, len(hs) - 1))
+    if step > 0 and pos[sel] + hs[sel] > top + page:
+        self.tops[key] = min(top + 2 * cs.LH, end)          # more of this post below: read on
+    elif step < 0 and pos[sel] < top:
+        self.tops[key] = max(pos[sel], top - 2 * cs.LH)
+    else:
+        sel = max(0, min(len(hs) - 1, sel + step))
+        self.sel = sel
+        if step > 0 and pos[sel] + hs[sel] > top + page:
+            self.tops[key] = min(pos[sel] if hs[sel] >= page else max(0, pos[sel] + hs[sel] - page), end)
+        elif step < 0:
+            self.tops[key] = max(0, min(top, pos[sel]))
+    return True
+
+
+cs.List.key = list_key
+
+
 def list_draw(self, d):
     big = hasattr(self.app, "buf")
     if not self.loaded:
@@ -317,6 +412,9 @@ def list_draw(self, d):
     if self.fill:                       # a per-row side-effecting callback: keep the plain draw
         d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)   # not the footer line
         return _plain_list(self, d)
+    self.marker = None
+    if _full():                         # each post as tall as it is: another scroll model
+        return _full_draw(self, d)
     rh = row_h()
     n = max(1, (cs.BOT - cs.TOP) // rh)
     key = cs.look()
@@ -482,7 +580,7 @@ cs.Entry.draw = entry_draw
 
 def list_prefetch(self):
     """Build the tile of the row just below the view while idle: a page step then has it."""
-    if not self.items or not self.loaded or self.busy or self.err:
+    if _full() or not self.items or not self.loaded or self.busy or self.err:
         return False
     rh = row_h()
     n = max(1, (cs.BOT - cs.TOP) // rh)

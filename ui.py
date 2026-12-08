@@ -94,9 +94,13 @@ def body(p, d):
     p.draw(d)
     if isinstance(p, cs.List) and p.items and not getattr(p, "info", False):
         import tiles
-        rh = tiles.row_h()               # the same height the rows are drawn with
-        y = (p.sel - p.top) * rh
-        d.rectangle((0, y, S(3) - 1, y + rh - 2), fill=cs.CODE)
+        mk = getattr(p, "marker", None)
+        if mk is not None:                      # full-post mode: the row's own position
+            y, mh = mk[0] + cs.TOP, mk[1]
+        else:
+            y = (p.sel - p.top) * tiles.row_h()  # the same height the rows are drawn with
+            mh = tiles.row_h()
+        d.rectangle((0, y, S(3) - 1, y + mh - 2), fill=cs.CODE)
     elif isinstance(p, more.Menu) and not isinstance(p, more.Themes):
         n = cs.BOT // (cs.LH + 2)
         bar(d, max(0, min(p.sel - n // 2, len(p.items) - n)), n, len(p.items))

@@ -566,6 +566,28 @@ for v, n in ((2, 2), (4, 4), ("1", 1), (99, 4)):
 C.PREF["preview"] = "full"                    # the whole post: the height follows the screen
 assert len(tiles._preview("a", "word " * 400)) == tiles._plines() > 4, tiles._plines()
 C.PREF["preview"] = 2
+# Full post mode: rows are as tall as their posts, and a press reads inside a tall one first
+C.PREF["preview"] = "full"
+feed_f = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
+feed_f.items = [post(n) for n in range(6)]
+feed_f.items[0]["content"] = "line " * 400
+feed_f.loaded, feed_f.busy = True, False
+a.views, a.stack, a.view = [feed_f], [], 0
+a.resize(*SIZE)
+a.draw()
+kk = C.look()
+assert feed_f.marker is not None, "full mode should set the marker"
+t0 = feed_f.tops[kk]
+a.key("down"); a.draw()
+assert feed_f.tops[kk] > t0 and feed_f.sel == 0, "a press reads inside the tall post first"
+hs, pos, total = tiles._full_geom(feed_f)
+assert hs[0] > C.BOT - C.TOP, "the tall post is taller than one screen"
+feed_f.tops[kk] = pos[0] + hs[0] - (C.BOT - C.TOP)   # its end is visible now
+a.key("down")
+assert feed_f.sel == 1, "the next press moves to the next post"
+a.key("up")
+assert feed_f.sel == 0
+C.PREF["preview"] = 2
 # a one-row page step moves the body image; it must equal a full repaint
 feed = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
 feed.items = [post(n) for n in range(20)]
