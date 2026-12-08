@@ -106,7 +106,7 @@ MENU_MAX = 8                              # the HDMI side panel fits eight entri
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
         "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
-        "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on"}
+        "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on", "avatars": "on"}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 MAXLEN = 32768
@@ -236,6 +236,16 @@ def pics_on():
 
 def set_pics(on):
     PREF["pics"] = "on" if on else "off"
+    save_ui()
+
+
+def avatars_on():
+    """Whether profile pictures are drawn beside author names."""
+    return PREF.get("avatars", "on") != "off"
+
+
+def set_avatars(on):
+    PREF["avatars"] = "on" if on else "off"
     save_ui()
 
 
@@ -1297,7 +1307,8 @@ class Entry:
             to = names.get(e.get("parentReplyId")) if n else None
             pre = "" if n == 0 else pf.get(e.get("replyId") or e.get("id"), "")
             who = pre + "@" + clean(e.get("authorUsername") or "?") + "  " + ago(e.get("createdAt"))
-            add(LH, "h", who + (f"  > @{to}" if to else ""), n)
+            add(LH, "h", who + (f"  > @{to}" if to else ""), n,
+                str(e.get("authorId") or e.get("userId") or ""))
             if hidden(e) and n not in self.shown:
                 add(LH, "t", warn(e)[:COLS - 12] + " (C shows it)", BAD, False)
             else:
@@ -1336,21 +1347,24 @@ class Entry:
         return max(LH, ((BOT - TOP) // LH) * LH)
 
     def _view(self):
-        """(scroll, starts, last): a row-start scroll that shows the end whole."""
+        """(scroll, stops, last): the scroll stops - row starts, and the exact bottom.
+
+        The exact bottom is total - page, so the last row reaches the bottom of the
+        screen like the feed's last item does, not just the first position where the
+        rest happens to fit."""
         starts = [r[0] for r in self.rows] or [0]
         page = self._page()
+        end = max(0, self.total - page)
+        stops = [s for s in starts if s <= end]
+        if not stops or stops[-1] < end:
+            stops.append(end)
         i = 0
-        for j, s in enumerate(starts):
+        for j, s in enumerate(stops):
             if s <= self.scroll:
                 i = j
             else:
                 break
-        last = len(starts) - 1
-        for j, s in enumerate(starts):
-            if self.total - s <= page:       # this row's remainder fits the page
-                last = j
-                break
-        return starts[min(i, last)], starts, last
+        return stops[i], stops, len(stops) - 1
 
     def draw(self, d):
         if self.e is None:
@@ -1370,7 +1384,7 @@ class Entry:
                 blk += 1
             on = blk == self.mark
             y = TOP + r[0] - scroll
-            if y < TOP:
+            if y + r[1] <= TOP:              # fully above the view: a partial row still draws
                 continue
             if y >= end:
                 break
@@ -1480,8 +1494,12 @@ class Entry:
                 else:
                     break
             self.scroll = self.ys[kk] = starts[max(0, min(last, i + step))]
-            # the mark follows what is on the screen
-            self.mark = max([n for n, y in enumerate(self.starts) if y <= self.scroll + 20] or [0])
+            # the mark follows what is on the screen; at the bottom it is the last reply,
+            # so the highlight ends where the feed's selection does
+            if self.scroll >= max(0, self.total - self._page()):
+                self.mark = max(0, len(self.starts) - 1)
+            else:
+                self.mark = max([n for n, y in enumerate(self.starts) if y <= self.scroll + 20] or [0])
             return True
         cur = ([self.e] + self.replies)[self.mark]
         rid = (cur.get("replyId") or cur.get("id")) if self.mark else None
@@ -1543,11 +1561,23 @@ class User(List):
         if not self.info:
             return super().draw(d)
         p, y = self.p or {}, TOP + 2
+        x, n = 5, 0
+        av = getattr(self.app, "av", None)
+        uid = str(p.get("userId") or p.get("id") or "")
+        if av is not None and avatars_on():
+            sz = 64 if W >= 640 else 44
+            x = 5 + sz + 8
+            n = max(12, int((W - x - 6) / F.getlength("M")))
+            im = av.get(uid, sz) if uid else None
+            if im is not None:
+                d._image.paste(im, (5, y))
+                d.touch((5, y, 5 + sz, y + sz), ("av", uid, id(im)))
+                self.app.solid.append((5, y, 5 + sz, y + sz))
         joined = p.get("createdAt")
         for lab, v in (("", p.get("displayName")), ("", p.get("bio")), ("at ", p.get("locationName")), ("web ", p.get("websiteUrl")),
                        ("guild ", p.get("guildName")), ("joined ", joined[:10] if isinstance(joined, str) else "")):
-            for x in wrap(lab + clean(v)) if v else ():
-                d.text((5, y), x, font=F, fill=FG)
+            for t in wrap(lab + clean(v), n) if v else ():
+                d.text((x, y), t, font=F, fill=FG)
                 y += LH
 
     def hint(self):
@@ -1729,12 +1759,15 @@ class App:
         self.audio_dl = None                 # (got, total) while a track downloads
         self.ask = 0                          # a second Esc before this time quits
         self.side_focus, self.side_sel = False, 0   # Tab: the HDMI side menu takes up/down
+        self.pre, self._cap = {}, None            # side-menu pages preloaded by a hover
         self.names, self.solid = {}, []      # solid: boxes the rain stays out of
         self.ops, self.body_off = set(), (0, 0)   # what the last draw touched (see FastDraw)
         self.serials = {}                         # one draw counter per screen layout (tiles.py)
         self.mask = None                          # the rain mask for the screen being drawn
         self.mask_off = False                     # a key burst: no rain/mask work this frame
         self.thumbs = Thumbs(self)                 # the HDMI feed's picture thumbnails
+        import avatar
+        self.av = avatar.Avatars(self)              # profile pictures (Firestore url + dither)
         self.img = Image.new("RGB", (W, H))
         threading.Thread(target=self.work, daemon=True).start()
         if self.api.ref:
@@ -1823,6 +1856,9 @@ class App:
         return self.stack[-1] if self.stack else self.views[self.view]
 
     def push(self, p):
+        if self._cap is not None:        # a hover builds the page; Enter pushes it
+            self._cap.append(p)
+            return
         self.stack.append(p)
 
     def pop(self, p=None):

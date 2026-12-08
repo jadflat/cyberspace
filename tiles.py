@@ -343,8 +343,33 @@ def _head_mask(r):
     return msk
 
 
+def _avw():
+    """The column reserved left of an entry header for the author's picture (0 when off)."""
+    return cs.LH + 6 if cs.avatars_on() else 0
+
+
 def _paint_head(td, r):
-    td.text((5, 0), r[3][:cs.COLS], font=cs.FB, fill=cs.CODE)
+    aw = _avw()
+    td.text((5 + aw, 0), r[3][:cs.COLS - (aw // max(1, int(cs.F.getlength("M"))))], font=cs.FB, fill=cs.CODE)
+
+
+def _head_avatar(self, d, uid, y):
+    """The author's picture left of the header (a miss starts the fetch)."""
+    aw = _avw()
+    if not aw or not uid:
+        return
+    av = getattr(self.app, "av", None)
+    if av is None:
+        return
+    sz = cs.LH - 2
+    im = av.get(uid, sz)
+    box = (5, y, 5 + sz, y + sz)
+    if im is not None:
+        d._image.paste(im, (box[0], box[1]))
+        d.touch(box, ("av", uid, id(im)))
+        self.app.solid.append(box)
+    else:
+        d.touch(box, ("av", uid, "wait"))
 
 
 def entry_draw(self, d):
@@ -363,7 +388,7 @@ def entry_draw(self, d):
             blk += 1
         on = blk == self.mark                    # this row belongs to the marked post/reply
         y = cs.TOP + r[0] - scroll
-        if y < cs.TOP:
+        if y + r[1] <= cs.TOP:                    # fully above the view: a partial row still draws
             continue
         if y >= end:
             break
@@ -380,6 +405,7 @@ def entry_draw(self, d):
             key = ("h", r[1], r[3])
             tile = _tile(self, key, lambda r=r: _head_tile(r))
             _blit(d, tile, 0, y, ("rc", y) + key + (on,), lambda r=r: _head_mask(r), over=on)
+            _head_avatar(self, d, r[5] if len(r) > 5 else "", y)
         elif r[2] == "i":
             self.app.img.paste(r[3], (5, y))
             d.touch((5, y, 5 + r[3].width, y + r[3].height), ("i", id(r[3])))

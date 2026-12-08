@@ -25,8 +25,16 @@
   on screen as soon as an entry is drawn (and more as it scrolls); `I` is only the viewer.
 - **The marked post or reply is highlighted as a whole block** in an entry (SEL tint plus a
   3 px CODE bar), not just its header, so it is clear which one R replies to, B saves, U opens.
+  Scrolling to the bottom marks the last reply.
+- **Profile pictures (avatars)** (`avatar.py`): the URL comes from Firebase (Firestore
+  `users/<uid>.profilePictureUrl`, RTDB `pfp_users` as the index) with the app's token, cached
+  for 10 minutes; the picture is dithered 2-bit Bayer in the theme colours. Shown left of
+  entry headers and on the profile page; Display > Avatars turns them off.
 - **Scrolling the HDMI side bar switches views:** with Tab focus on the side menu, up/down
-  moves and the five views switch as they scroll; a page still opens with Enter.
+  moves and the five views switch as they scroll; a page still opens with Enter. Hovering a
+  page entry preloads it (`App.preload`, `App.pre`), and Enter switches to the ready page.
+- **An entry scrolls to the true bottom:** `Entry._view` returns row starts plus the exact
+  bottom (`total - page`), and partially visible top rows are drawn (Pillow clips them).
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **The intro shows the version under the title on both screens**, HDMI included and scaled
   for the big screen.

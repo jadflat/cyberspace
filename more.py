@@ -1305,6 +1305,15 @@ def toggle_pictures(app):
     app.say("Feed pictures " + ("on" if cs.pics_on() else "off"))
 
 
+def toggle_avatars(app):
+    cs.set_avatars(not cs.avatars_on())
+    av = getattr(app, "av", None)
+    if av is not None:
+        av.clear()
+    app.restyle()
+    app.say("Avatars " + ("on" if cs.avatars_on() else "off"))
+
+
 class DisplayMenu(Menu):
     """Display: the picture cache line follows the store, Clear empties it."""
 
@@ -1325,6 +1334,7 @@ class DisplayMenu(Menu):
             ("Line Spacing", lambda: app.push(line_menu(app))),
             ("Feed Lines", lambda: app.push(feed_lines(app))),
             ("Feed Pictures: " + ("on" if cs.pics_on() else "off"), lambda: toggle_pictures(app)),
+            ("Avatars: " + ("on" if cs.avatars_on() else "off"), lambda: toggle_avatars(app)),
             (f"Pictures: {pics_mb():.1f} MB", None),
             ("Clear Pictures", lambda: sure(app, "Clear Pictures?", clear)),
             ("Side Panel", lambda: toggle_side(app)),

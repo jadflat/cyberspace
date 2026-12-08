@@ -24,7 +24,7 @@ LONG = ("# Head\n> quoted words here\n- one\n- two\n```\ncode()\n```\n![cat](htt
 
 
 def post(n, **k):
-    return dict(postId=f"p{n}", authorUsername=f"user{n}", content=f"Entry {n} with **bold** text and a [link](https://example.com). " * 3,
+    return dict(postId=f"p{n}", authorId=f"u{n}", authorUsername=f"user{n}", content=f"Entry {n} with **bold** text and a [link](https://example.com). " * 3,
                 topics=["test"], repliesCount=n, createdAt="2026-12-01T10:00:00Z", **k)
 
 
@@ -54,7 +54,12 @@ def raw(self, m, p, body, auth):
             r[3]["attachments"] = [{"type": "image", "src": "https://bunker.cyberspace.online/feed.png"}]
         return {"data": r, "cursor": None if s else "x"}
     if b.endswith("/replies") and m == "GET":
-        return {"data": [dict(replyId=f"r{n}", authorUsername=f"rep{n}", content="A reply. " * 9, createdAt="2026-12-02T10:00:00Z",
+        if "/posts/p2/" in b:                # a long thread, 20 replies a page
+            s = 20 if "cursor" in p else 0
+            return {"data": [dict(replyId=f"rr{n}", authorUsername=f"u{n}", content="reply %d " % n * 6,
+                                  createdAt="2026-12-02T10:00:00Z", parentReplyId="rr0" if n else None)
+                             for n in range(s, s + 20)], "cursor": None if s else "c2"}
+        return {"data": [dict(replyId=f"r{n}", authorId=f"r{n}", authorUsername=f"rep{n}", content="A reply. " * 9, createdAt="2026-12-02T10:00:00Z",
                               parentReplyId="r0" if n else None) for n in range(3)], "cursor": None}
     if b == "/v1/topics":
         return {"data": [{"slug": "music", "postCount": 12}, {"name": "linux"}]}
@@ -122,6 +127,11 @@ def fake_picture(s, u, pw=0, ph=0):
 
 
 C.Api.picture = fake_picture
+# the profile pictures: a faked Firebase (never the network) and the theme dither on top
+import avatar as AV
+AV.fetch_json = lambda url, tok, timeout=15: (
+    {"u": True, "u0": True, "u1": True} if str(url).endswith("/pfp_users.json") else
+    {"fields": {"profilePictureUrl": {"stringValue": "https://bunker.cyberspace.online/pfp.png"}}})
 C.set_theme("Dark"); C.set_size("Normal")
 a = U.App(*SIZE)
 
@@ -229,6 +239,7 @@ if HD:
 else:
     assert cnt(FEEDPIC) == 0 and cnt(ATTPIC) == 0, PICS["calls"]
 go("enter"); snap("entry")
+assert a.av.get("u0", C.LH - 2) is not None, "no avatar on the entry header"
 go("down", "down", "i"); snap("picture")
 assert a.stack[0].imgs and P().srcs, (a.stack[0].imgs, P().srcs)
 go("esc")
@@ -240,7 +251,7 @@ w = [l for l in log if l[1] == "/v1/replies"]
 assert len(w) == 1 and w[0][2] == {"postId": "p0", "parentReplyId": "r1", "content": "Hello!\nx"}, w
 go("b")
 assert log[-1][2] == {"replyId": "r1", "type": "reply"}
-go("u", "p"); snap("user"); go("esc", "esc")
+go("u", "p"); snap("user"); assert a.av.get("u", 64 if HD else 44) is not None, "no avatar on the profile"; go("esc", "esc")
 assert not a.stack
 go("down", "enter")
 assert "C shows" in str(P().rows)
@@ -748,6 +759,22 @@ assert shown is not None
 for u in urls:                              # new urls push the shown one out of the LRU
     e8.put_pic(u + "?2", C.Image.new("RGB", (800, 600), (9, 9, 9)))
 assert v.pic() is shown, "the shown picture did not survive eviction"
+a.stack = []
+# a long thread: every page loads, and the scroll reaches the true bottom
+e2 = C.Entry(a, "p2", post(2))
+a.stack = [e2]
+settle()
+pages = 0
+while e2.cursor and pages < 10:
+    e2.load(True)
+    settle()
+    pages += 1
+assert len(e2.replies) == 40, len(e2.replies)
+for _ in range(400):
+    e2.key("down")
+kk = C.look()
+assert e2.ys[kk] == max(0, e2.total - e2._page()), (e2.ys[kk], e2.total, e2._page(), e2.scroll)
+assert e2.mark == len(e2.starts) - 1, (e2.mark, len(e2.starts))   # the highlight reaches the last reply
 a.stack = []
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))

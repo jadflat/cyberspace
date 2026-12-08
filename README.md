@@ -16,6 +16,8 @@ On HDMI (1280×720), the wide layout with the side bar:
   code blocks, pictures, a picture viewer). The HDMI feed shows a thumbnail for
   picture posts, a post's pictures load as it opens, and pictures are cached on
   disk (Display shows the size and can clear it).
+- Profile pictures are read from Firebase with your own token and dithered in the
+  theme's two colours beside entry author names and on profiles (Display > Avatars).
 - Reply, write a post, C-Mail and cIRC chat; replies are threaded, unread feed
   posts get a dot, and `/` filters any list.
 - Works offline for ten minutes on the last answers, and autosaves drafts.

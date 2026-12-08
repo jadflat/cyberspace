@@ -17,6 +17,15 @@
   is clear which one R replies to, B saves and U opens.
 - **Scrolling the side bar switches views:** while Tab focuses the HDMI side menu, up/down
   moves and the five views switch as they scroll; a page (Chat, Display...) still opens with Enter.
+- **Hovering a side bar page preloads it:** its content is built and loads in the background
+  without leaving the menu; Enter switches to it.
+- **An entry scrolls to the true bottom:** the last reply reaches the bottom of the screen
+  (like the feed's last row) instead of stopping where the rest first fits.
+- **Profile pictures (avatars):** the picture URL is read from Firebase (Firestore
+  `users/<uid>.profilePictureUrl`, with RTDB `pfp_users` as the index) using the app's own
+  token, cached, and the picture is dithered in the theme's two colours as the website does.
+  They show left of entry headers and on the profile page; Display > Avatars turns them off.
+  Off-site picture URLs are skipped (only the picture hosts are fetched).
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **The version shows under the title on both intros**, HDMI included and scaled for the
   big screen.
