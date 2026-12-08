@@ -4,12 +4,15 @@
 Run: python -B test_avatar.py"""
 import hashlib
 import os
+import shutil
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
 
+import cache
 import cs
 import avatar
 
@@ -28,10 +31,15 @@ def check(cond, what):
     PASSED += 1
 
 
+def is_index(url):
+    return str(url).startswith(avatar.RTDB + "/pfp_users.json")
+
+
 def fake_fetch(url, tok, timeout=15):
     CALLS.append(url)
     assert tok == TOK, "the token is passed through"
-    if url.endswith("/pfp_users.json"):
+    if is_index(url):
+        assert "auth=" in url, "RTDB gets the token in the query"
         return dict(PFP)
     for uid, doc in DOCS.items():
         if "/users/" + uid in url:
@@ -103,7 +111,7 @@ def test_lookup():
     av = avatar.Avatars(app)
     check(av.url("u1") is None, "the first url() is a miss")
     check(av.url("u1") == P1, "the looked-up url is cached")
-    check(sum(u.endswith("/pfp_users.json") for u in CALLS) == 1, "the pfp index is fetched once")
+    check(sum(is_index(u) for u in CALLS) == 1, "the pfp index is fetched once")
     check(av.get("u1", 16) is None, "the first get() is a miss")
     im = av.get("u1", 16)
     check(im is not None and im.size == (16, 16) and im.mode == "RGB",
@@ -133,7 +141,7 @@ def test_ttl(av):
     av.pfp = (time.time() - avatar.TTL - 1, av.pfp[1])
     av.urls.pop("u2")
     av.url("u2")
-    check(sum(u.endswith("/pfp_users.json") for u in CALLS) == 1, "the pfp index expires too")
+    check(sum(is_index(u) for u in CALLS) == 1, "the pfp index expires too")
 
 
 def test_failure(av):
@@ -166,7 +174,8 @@ def test_failure(av):
     check(av2.get("u1", 16) is None, "a picture miss is None")
     av2.get("u1", 16)
     check(api.tries == 1, "a picture failure is not retried at once")
-    check(("img", P1, 16) in av2.fails, "the picture failure is remembered")
+    check(("img", P1, 16, cs.PREF.get("theme", "")) in av2.fails,
+          "the picture failure is remembered under its theme key")
 
 
 def test_toggle(av):
@@ -213,7 +222,110 @@ def test_clear(av):
     CALLS.clear()
     av.url("u1")
     check(av.urls["u1"][1] == P1, "a cleared avatar is looked up again")
-    check(sum(u.endswith("/pfp_users.json") for u in CALLS) == 1, "and so is the index")
+    check(sum(is_index(u) for u in CALLS) == 1, "and so is the index")
+
+
+class SlowApp(FakeApp):
+    """Keeps each job: the test decides when the worker and its answer run."""
+
+    def job(self, fn, done):
+        self.pending = (fn, done)
+
+
+def test_theme_key():
+    """The theme is part of the picture key, and a queued job keeps its colours."""
+    old = cs.PREF.get("theme")
+    avatar.fetch_json = fake_fetch
+    try:
+        cs.set_theme("VT320")
+        av = avatar.Avatars(FakeApp())
+        av.urls["u1"] = (time.time(), P1)
+        check(av.get("u1", 16) is None, "theme A: the first get is a miss")
+        a = av.get("u1", 16)
+        check(a is not None, "theme A: the picture landed")
+        cs.set_theme("High contrast")
+        check(av.get("u1", 16) is None, "theme B: the same url is a miss again")
+        b = av.get("u1", 16)
+        check(b is not None and b.tobytes() != a.tobytes(), "theme B gives its own colours")
+        check(len([k for k in av.imgs if k[0] == P1]) == 2, "two themes, two images")
+    finally:
+        cs.set_theme(old or "VT320")
+
+
+def test_caps():
+    av = avatar.Avatars(FakeApp())
+    av.URL_CAP, av.FAIL_CAP, av.IMG_MAX, av.IMG_CAP = 2, 2, 2, 1 << 20
+    avatar.fetch_json = fake_fetch
+    now = time.time()
+    av.urls.update({"u1": (now - 30, P1), "u2": (now - 20, P1)})
+    av.url("u3")                            # a third url lands
+    check(len(av.urls) == 2, "the url cache is capped")
+    check("u1" not in av.urls and "u3" in av.urls, "the oldest url is evicted")
+    av.urls["u4"] = (time.time() - avatar.TTL - 1, P1)
+    av._prune_urls()
+    check("u4" not in av.urls, "an expired url is pruned")
+
+    av.fails.update({"a": now - 30, "b": now - 20})
+
+    def down(url, tok, timeout=15):
+        raise OSError("offline")
+    avatar.fetch_json = down
+    try:
+        av.url("u9")                        # a failure lands
+    finally:
+        avatar.fetch_json = fake_fetch
+    check(len(av.fails) == 2, "the failure cache is capped")
+    check("a" not in av.fails and ("url", "u9") in av.fails, "the oldest failure is evicted")
+    av.fails["old"] = time.time() - avatar.RETRY - 1
+    av._prune_fails()
+    check("old" not in av.fails, "an expired failure is pruned")
+
+    av.imgs.clear()
+    av.ibytes = 0
+    for i in range(3):
+        av._put_img(("k", i), Image.new("RGB", (4, 4), (i, i, i)))
+    check(len(av.imgs) == 2 and ("k", 0) not in av.imgs, "the image cache evicts the oldest")
+    check(av.ibytes == 2 * 4 * 4 * 3, "the byte count follows the evictions")
+
+
+def test_clear_inflight():
+    avatar.fetch_json = fake_fetch
+    app = SlowApp()
+    av = avatar.Avatars(app)
+    av.url("u1")                            # queued, not run
+    fn, done = app.pending
+    av.clear()                              # the Clear button
+    r = fn(app.api)                         # the worker finishes after the Clear
+    done(r, None)                           # and its answer comes back
+    check(av.urls == {} and av.pfp is None and av.fails == {} and av.busy == set(),
+          "a Clear during an in-flight lookup is not undone")
+
+
+def test_picstore():
+    d = tempfile.mkdtemp(prefix="czpic-")
+    try:
+        st = cache.PicStore(d, cap=1 << 20)
+        k = st.key("https://example.invalid/p.png", 8)
+        check(st.get(k) is None, "PicStore: a missing picture is a miss")
+        st.put(k, Image.new("RGB", (8, 8), (10, 20, 30)))
+        out = st.get(k)
+        check(out is not None and out.size == (8, 8) and out.mode == "RGB",
+              "PicStore: put/get round-trips")
+        check(out.getpixel((0, 0)) == (10, 20, 30), "PicStore: the pixels survive")
+        check(st.size() > 0, "PicStore: size() sees the file")
+        p = os.path.join(d, k)
+        with open(p, "wb") as f:
+            f.write(b"not a png")
+        check(st.get(k) is None and not os.path.exists(p),
+              "PicStore: a broken file is a miss and is removed")
+        blocked = os.path.join(d, "blocked")
+        with open(blocked, "w") as f:
+            f.write("x")
+        st2 = cache.PicStore(blocked)
+        st2.put(st2.key("u", 8), Image.new("RGB", (8, 8)))
+        check(True, "PicStore: a makedirs failure is a silent no-op")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def main():
@@ -225,6 +337,10 @@ def main():
     test_toggle(av)
     test_clear(av)
     test_dither()
+    test_theme_key()
+    test_caps()
+    test_clear_inflight()
+    test_picstore()
     print("ok", PASSED)
 
 

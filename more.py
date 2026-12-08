@@ -1326,6 +1326,18 @@ class DisplayMenu(Menu):
 
         def clear():
             cs.picstore().clear()
+            th = getattr(app, "thumbs", None)
+            if th is not None:                  # the in-memory copies go too
+                th.imgs.clear()
+                th.bytes = 0
+                th.clear_failed()
+            av = getattr(app, "av", None)
+            if av is not None:
+                av.clear()
+            for pg in (app.stack or ()):
+                if isinstance(pg, cs.Entry):
+                    pg.drop_pics()
+                    pg.layouts.clear()
             app.say("Pictures cleared")
         return [
             ("Theme", lambda: app.push(Themes(app))),
@@ -1381,6 +1393,10 @@ def _view(i):
 
 # The five views and the More sections, in one table: the More grid, the side menu and
 # the numeric shortcuts all read it, so a section exists once.
+# Side-menu entries a hover may build ahead (Enter still opens the rest): pure page
+# builders only - no toggle, no toast, no fetch that pushes its page later.
+PRELOAD = frozenset({"forums", "following", "watching", "mail", "chat", "guilds",
+                     "notes", "programs", "me", "search", "display", "help"})
 VIEW_ITEMS = [("feed", "Feed", _view(0)), ("topics", "Topics", _view(1)),
               ("notices", "Notices", _view(2)), ("saved", "Saved", _view(3)),
               ("more", "More", _view(4))]

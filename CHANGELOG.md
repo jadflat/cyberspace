@@ -20,13 +20,20 @@
 - **Hovering a side bar page preloads it:** its content is built and loads in the background
   without leaving the menu; Enter switches to it.
 - **An entry scrolls to the true bottom:** the last reply reaches the bottom of the screen
-  (like the feed's last row) instead of stopping where the rest first fits.
+  (like the feed's last row) instead of stopping where the rest first fits. Down/up read a
+  reply and then move to the next one: the highlight walks reply by reply and never skips.
+- **Both screens scroll an entry to their own bottom:** keys are measured on the smallest
+  page and a screen's draw no longer clamps the shared position back (the panel used to be
+  stuck at the HDMI layout's end).
 - **Profile pictures (avatars):** the picture URL is read from Firebase (Firestore
   `users/<uid>.profilePictureUrl`, with RTDB `pfp_users` as the index) using the app's own
   token, cached, and the picture is dithered in the theme's two colours as the website does.
   They show left of entry headers and on the profile page; Display > Avatars turns them off.
   Off-site picture URLs are skipped (only the picture hosts are fetched).
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
+- **Keys match the official app where the hardware allows:** `E` shows hidden text (`H`
+  stays), `W` watches the thread, and `S` saves in an entry (outside one it still toggles the
+  HDMI side panel, as do Fn+5 and Display). Our audio keys stay `J`/`M`/`K`/`L`.
 - **The version shows under the title on both intros**, HDMI included and scaled for the
   big screen.
 

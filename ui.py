@@ -371,7 +371,8 @@ class App(cs.App):
         typing = bool(getattr(p, "typing", False))
         if not typing and not getattr(p, "rawkeys", False):
             k = cs.keymap().get(k, k)        # a remapped arrow wins over S / ? / Fn
-        if k == "s" and BIG and not typing and not getattr(p, "rawkeys", False):
+        if k == "s" and BIG and not typing and not getattr(p, "rawkeys", False) \
+                and not isinstance(p, cs.Entry):     # an entry keeps S for save
             self.toggle_side()
             return True
         if (k == "question" or (k == "slash" and shift)) and not typing \
@@ -532,7 +533,9 @@ class Screens:
         return [s for s in (self.big, self.panel) if s]
 
     def primary(self):
-        return self.big or self.panel
+        """The screen whose layout interprets keys: the smallest page, so both screens can
+        reach their own bottom (the HDMI view clamps for display only)."""
+        return self.panel or self.big
 
     def yield_screen(self, name):
         """Hands the panel or HDMI to another app; never yields the only screen."""

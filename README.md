@@ -55,7 +55,12 @@ Manual install without the package manager: copy the folder to
 | `1`–`2` / `3`–`4` | panel / HDMI text size down-up |
 | `5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
 | `1`–`8` while the side menu is focused | open that entry, in the order the side bar lists it |
-| `S` | show / hide the HDMI side panel (also Display → Side Panel) |
+| `S` | show / hide the HDMI side panel in a list (also Display → Side Panel); in an entry it saves the thread |
+| `B` / `S` | save (bookmark) in an entry |
+| `W` | watch / stop watching the thread |
+| `H` / `E` | show / hide warned or NSFW text |
+| `J` / `M` | audio: play / pause (stop with `J` while playing) |
+| `K` / `L` | audio: rewind / forward 10 s |
 | `Home` / `End` | jump to the top / bottom of the current list, entry or text page |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
 | `/` | filter the current list by any words in its rows (Esc clears, then closes) |

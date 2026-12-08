@@ -12,6 +12,7 @@ answers carry tokens. read_through=True serves a fresh answer from disk without 
 the network - leave it off unless a caller needs that (it makes R refresh re-serve
 cached data for ttl seconds)."""
 import hashlib
+import io
 import json
 import os
 import threading
@@ -173,22 +174,33 @@ class PicStore:
         return os.path.join(self.dir, name) if name else None
 
     def get(self, key):
-        """The picture, or None when it is missing or broken (a broken file is removed)."""
+        """The picture, or None when it is missing or broken (a broken file is removed).
+
+        The bytes are read under the lock; the PNG is decoded outside it, so a
+        main-thread size()/clear() never waits behind a worker's decode."""
         p = self._file(key)
         if p is None:
             return None
-        from PIL import Image
         with self.lock:
             try:
-                im = Image.open(p)
-                im.load()
-                return im.convert("RGB")
-            except (OSError, ValueError, SyntaxError):
+                with open(p, "rb") as f:
+                    blob, st = f.read(), os.fstat(f.fileno())
+            except OSError:
+                return None
+        from PIL import Image
+        try:
+            im = Image.open(io.BytesIO(blob))
+            im.load()
+            return im.convert("RGB")
+        except (OSError, ValueError, SyntaxError):
+            with self.lock:                 # a put may have replaced it meanwhile
                 try:
-                    os.remove(p)
+                    now = os.stat(p)
+                    if (now.st_size, now.st_mtime_ns) == (st.st_size, st.st_mtime_ns):
+                        os.remove(p)
                 except OSError:
                     pass
-                return None
+            return None
 
     def put(self, key, im, gen=None):
         """Write one picture atomically (tmp + os.replace), 0600; a full disk never raises.
@@ -197,12 +209,12 @@ class PicStore:
         p = self._file(key)
         if p is None or im is None:
             return
+        tmp = p + ".tmp"                    # named before the try: the cleanup may need it
         with self.lock:
             if gen is not None and gen != self.gen:
                 return
             try:
                 os.makedirs(self.dir, mode=0o700, exist_ok=True)
-                tmp = p + ".tmp"
                 im.save(tmp, "PNG")
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, p)          # atomic: a reader sees the old file or the new one

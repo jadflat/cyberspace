@@ -8,6 +8,7 @@ this module writes to Firebase, and the token or a Firestore url is never logged
 
 Wiring: Avatars(app) needs app.job(fn, done), app.dirty and app.api
 (.tok, .picture(url, w, h))."""
+from collections import OrderedDict
 import json
 import ssl
 import time
@@ -41,8 +42,8 @@ def fetch_json(url, tok, timeout=15):
 
 def pfp_uids(tok):
     """The uids the pfp_users index says have a picture; None when it can't be read."""
-    try:
-        d = fetch_json(RTDB + "/pfp_users.json", tok)
+    try:                                  # RTDB wants the token in the query, not a Bearer
+        d = fetch_json(RTDB + "/pfp_users.json?auth=" + quote(str(tok or ""), safe=""), tok)
     except Exception:
         return None
     return set(d) if isinstance(d, dict) else None
@@ -130,16 +131,58 @@ class Avatars:
     app.job(fn, done) runs fn(api) off the main thread and done(result, err) back
     on it; done sets app.dirty so the screen redraws. Entries live TTL seconds and
     a failure is not retried for RETRY, so a flaky network cannot be hammered.
+    The caches are capped: urls and fails lose their expired then oldest entries,
+    imgs is an LRU within IMG_CAP bytes / IMG_MAX entries (the newest is kept).
     """
+
+    URL_CAP = 512         # uid -> url entries kept
+    FAIL_CAP = 128        # failure marks kept
+    IMG_CAP = 4 << 20     # bytes of dithered pictures kept
+    IMG_MAX = 256         # ...and at most this many
 
     def __init__(self, app):
         self.app = app
         self.urls = {}        # uid -> (when, url or "")
-        self.imgs = {}        # (url, size) -> dithered picture
+        self.imgs = OrderedDict()   # (url, size, theme) -> picture, LRU
+        self.ibytes = 0       # bytes held by imgs
         self.pfp = None       # (when, uids) the has-a-pfp index
         self.busy = set()     # keys with a job in flight
         self.fails = {}       # key -> when it last failed
         self.gen = 0          # clear() drops answers from work started before it
+
+    def _prune_urls(self):
+        """Drop expired urls, then the oldest until URL_CAP remain (the newest stays)."""
+        now = time.time()
+        for k, (t, _) in list(self.urls.items()):
+            if now - t >= TTL:
+                del self.urls[k]
+        while len(self.urls) > self.URL_CAP and len(self.urls) > 1:
+            del self.urls[min(self.urls, key=lambda k: self.urls[k][0])]
+
+    def _prune_fails(self):
+        """Drop failures old enough to retry, then the oldest over FAIL_CAP."""
+        now = time.time()
+        for k, t in list(self.fails.items()):
+            if now - t >= RETRY:
+                del self.fails[k]
+        while len(self.fails) > self.FAIL_CAP and len(self.fails) > 1:
+            del self.fails[min(self.fails, key=self.fails.get)]
+
+    def _put_img(self, key, im):
+        """Keep one picture, LRU: evict the oldest while over the byte/entry budget."""
+        old = self.imgs.pop(key, None)
+        if old is not None:
+            self.ibytes -= old.width * old.height * 3
+        self.imgs[key] = im
+        self.ibytes += im.width * im.height * 3
+        while (self.ibytes > self.IMG_CAP or len(self.imgs) > self.IMG_MAX) and len(self.imgs) > 1:
+            _, o = self.imgs.popitem(last=False)      # the oldest picture goes first
+            self.ibytes -= o.width * o.height * 3
+
+    @staticmethod
+    def _img_key(url, size):
+        """A picture is per url, size and theme: a theme switch redithers it."""
+        return (url, size, cs.PREF.get("theme", ""))
 
     def _job(self, key, fn, done):
         """Start fn(api) once for key, unless it is in flight or just failed."""
@@ -155,28 +198,30 @@ class Avatars:
             self.busy.discard(key)
             if err:
                 self.fails[key] = time.time()
+                self._prune_fails()
             else:
                 done(r)
             self.app.dirty = True
         self.app.job(fn, finish)
         return True
 
-    def _pfp_set(self, tok):
-        """On the worker thread: the pfp index, fetched at most once per TTL."""
+    def _pfp_lookup(self, tok):
+        """On the worker: the pfp index to use and what to record for it.
+
+        Never writes the shared index or failures: done() (main thread, after the
+        generation check) records them, so a Clear cannot be undone by a lookup."""
         now = time.time()
         if self.pfp and now - self.pfp[0] < TTL:
-            return self.pfp[1]
+            return self.pfp[1], None
         if now - self.fails.get("pfp", 0) < RETRY:
-            return self.pfp[1] if self.pfp else None
+            return (self.pfp[1] if self.pfp else None), None
         try:
             s = pfp_uids(tok)
         except Exception:
             s = None
         if s is None:
-            self.fails["pfp"] = now
-            return self.pfp[1] if self.pfp else None
-        self.pfp = (now, s)
-        return s
+            return (self.pfp[1] if self.pfp else None), ("fail", now)
+        return s, ("ok", now, s)
 
     def url(self, uid):
         """The picture url, or None; a miss starts a lookup in the background."""
@@ -190,10 +235,19 @@ class Avatars:
             return
 
         def work(api):
-            return lookup_url(uid, api.tok, self._pfp_set(api.tok))
+            pfp, note = self._pfp_lookup(api.tok)
+            return lookup_url(uid, api.tok, pfp), note
 
         def done(r):
-            self.urls[uid] = (time.time(), r or "")
+            url, note = r
+            if note is not None:          # the index answer is recorded here, on the main
+                if note[0] == "ok":       # thread, after _job's generation check
+                    self.pfp = (note[1], note[2])
+                else:
+                    self.fails["pfp"] = note[1]
+                    self._prune_fails()
+            self.urls[uid] = (time.time(), url or "")
+            self._prune_urls()
         self._job(("url", uid), work, done)
 
     def get(self, uid, size):
@@ -203,19 +257,23 @@ class Avatars:
         u = self.url(uid)
         if not u:
             return None
-        im = self.imgs.get((u, size))
-        if im is None:
+        k = self._img_key(u, size)
+        im = self.imgs.get(k)
+        if im is not None:
+            self.imgs.move_to_end(k)      # a shown picture is the last to be evicted
+        else:
             self._want_img(u, size)
         return im
 
     def _want_img(self, url, size):
-        k = (url, size)
+        k = self._img_key(url, size)
+        fg, bg = cs.FG, cs.BG       # the colours of the theme now, not when the worker runs
 
         def work(api):
-            return dither(api.picture(url, size, size), size)
+            return dither(api.picture(url, size, size), size, fg, bg)
 
         def done(r):
-            self.imgs[k] = r
+            self._put_img(k, r)
         self._job(("img",) + k, work, done)
 
     def clear(self):
@@ -223,6 +281,7 @@ class Avatars:
         self.gen += 1
         self.urls.clear()
         self.imgs.clear()
+        self.ibytes = 0
         self.pfp = None
         self.busy.clear()
         self.fails.clear()

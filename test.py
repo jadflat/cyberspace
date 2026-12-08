@@ -130,7 +130,7 @@ C.Api.picture = fake_picture
 # the profile pictures: a faked Firebase (never the network) and the theme dither on top
 import avatar as AV
 AV.fetch_json = lambda url, tok, timeout=15: (
-    {"u": True, "u0": True, "u1": True} if str(url).endswith("/pfp_users.json") else
+    {"u": True, "u0": True, "u1": True} if "/pfp_users.json" in str(url) else
     {"fields": {"profilePictureUrl": {"stringValue": "https://bunker.cyberspace.online/pfp.png"}}})
 C.set_theme("Dark"); C.set_size("Normal")
 a = U.App(*SIZE)
@@ -240,7 +240,7 @@ else:
     assert cnt(FEEDPIC) == 0 and cnt(ATTPIC) == 0, PICS["calls"]
 go("enter"); snap("entry")
 assert a.av.get("u0", C.LH - 2) is not None, "no avatar on the entry header"
-go("down", "down", "i"); snap("picture")
+go("i"); snap("picture")
 assert a.stack[0].imgs and P().srcs, (a.stack[0].imgs, P().srcs)
 go("esc")
 go("n", "n")
@@ -585,6 +585,8 @@ if HD:
             x0, y0 = getattr(a, "body_off", (0, 0))
             if dy is not None:
                 assert scr.scroll(x0, y0, C.W, C.H, dy), "no buffer shift"
+            else:
+                assert False, "the strip path stopped shifting"
             scr.show(a.frame, a.solid, box, None, rain_ok=False)
             ref = a.frame.copy(); ref.paste(a.img, (x0, y0))
             ro = _Out(*SIZE); D.Screen(ro).show(ref, a.solid, None, None, rain_ok=False)
@@ -628,9 +630,10 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
-    # Tab focuses the side bar: the five views switch as it scrolls, a page waits for Enter
+    # Tab focuses the side bar: the five views switch as it scrolls, a page preloads
     a.stack, a.view = [], 0
     a.views = [feed] * 5
+    a.pre.clear()
     C.set_menu(C.MENU_DEFAULT)
     a.key("tab")
     assert a.side_focus
@@ -641,8 +644,10 @@ if HD:
     for _ in range(5):              # the 6th entry is Search: a page, not a view
         a.key("down")
     assert not a.stack, a.stack
-    a.key("enter")
+    assert "search" in a.pre, a.pre
+    a.key("enter")                 # Enter switches to the preloaded page
     assert a.stack and isinstance(a.page(), M.Form) and a.page().title == "Search", type(a.page())
+    assert not a.pre
     a.key("esc")
     a.key("tab")
     assert a.side_focus                 # Enter had left the side menu, so Tab focuses it again
@@ -679,14 +684,14 @@ try:
     a.audio = None
     assert a.audio_play("https://x/y.mp3", "file", "Song")
     assert a.audio and a.audio["player"] is not None
-    a.audio_pause()
+    a.key("m")
     assert a.audio["paused"], "M did not pause"
     a.key("l")
     assert a.audio["off"] >= 10, a.audio["off"]
     a.key("k")
     assert a.audio["off"] < 10, a.audio["off"]
-    a.audio_pause()
-    a.audio_stop()
+    a.key("m")
+    a.key("j")
     assert a.audio is None, "J did not stop it"
 finally:
     C.subprocess.Popen = _old_pop
@@ -771,10 +776,16 @@ while e2.cursor and pages < 10:
     pages += 1
 assert len(e2.replies) == 40, len(e2.replies)
 for _ in range(400):
+    old = e2.mark
     e2.key("down")
+    assert 0 <= e2.mark - old <= 1, ("the highlight skipped a reply", old, e2.mark)
 kk = C.look()
 assert e2.ys[kk] == max(0, e2.total - e2._page()), (e2.ys[kk], e2.total, e2._page(), e2.scroll)
 assert e2.mark == len(e2.starts) - 1, (e2.mark, len(e2.starts))   # the highlight reaches the last reply
+for _ in range(50):
+    old = e2.mark
+    e2.key("up")
+    assert -1 <= e2.mark - old <= 0, ("the highlight skipped a reply going up", old, e2.mark)
 a.stack = []
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))

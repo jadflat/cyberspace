@@ -163,7 +163,8 @@ def _thumb(self, d, it, y, rh, tw):
     thumbs = getattr(self.app, "thumbs", None)
     im = thumbs.get(url) if thumbs is not None else None
     if im is not None:
-        x = cs.W - 4 - min(im.width, tw)
+        im = im.crop((0, 0, min(im.width, tw), min(im.height, rh - 6)))   # never spills into the next row
+        x = cs.W - 4 - im.width
         yy = y + max(2, (rh - im.height) // 2)
         d._image.paste(im, (x, yy))
         box = (x, yy, x + im.width, yy + im.height)
@@ -186,7 +187,8 @@ def _thumb_hit(self, d, it, y, rh, tw):
     thumbs = getattr(self.app, "thumbs", None)
     im = thumbs.get(url) if thumbs is not None else None
     if im is not None:
-        x = cs.W - 4 - min(im.width, tw)
+        im = im.crop((0, 0, min(im.width, tw), min(im.height, rh - 6)))
+        x = cs.W - 4 - im.width
         yy = y + max(2, (rh - im.height) // 2)
         d._hit(("th", url, id(im)), (x, yy, x + im.width, yy + im.height))
 
@@ -203,11 +205,10 @@ def _paint_row(self, d, it, y, sel, rh):
     tile = _tile(self, (row, tw), lambda row=row, rh=rh, tw=tw: _list_tile(row, rh, tw))
     mask = lambda row=row, rh=rh, tw=tw: _list_mask(row, rh, tw)
     _blit(d, tile, 0, y, hit, mask)               # paste (background is cs.BG)
-    _thumb(self, d, it, y, rh, tw)                # after the row, before the selection recolour
     if sel and not display.recolor(d._image, (0, y, cs.W, y + rh), cs.BG, cs.SEL):
         _paint_list(d, row, rh, sel=True, oy=y, tw=tw)    # the helper failed at runtime
-        _thumb(self, d, it, y, rh, tw)
         d._hit(hit, (0, y, cs.W + 1, y + rh))
+    _thumb(self, d, it, y, rh, tw)                # over the recolour: the picture keeps its colours
 
 
 def _scroll_shift(self, d, top, sel, n, rh):
@@ -380,8 +381,8 @@ def entry_draw(self, d):
     page = self._page()
     end = cs.TOP + page
     scroll, _, _ = self._view()
-    self.scroll = scroll
-    self.load_visible()
+    self.load_visible(scroll)
+    # display only: the shared scroll is never clamped back by this screen's layout
     blk = 0
     for r in self.rows:
         while blk + 1 < len(self.starts) and self.starts[blk + 1] <= r[0]:
@@ -402,7 +403,7 @@ def entry_draw(self, d):
             tile = _tile(self, key, lambda r=r: _text_tile(r))
             _blit(d, tile, 0, y, ("rc", y) + key + (on,), lambda r=r: _text_mask(r), over=on)
         elif r[2] == "h":
-            key = ("h", r[1], r[3])
+            key = ("h", r[1], r[3], _avw())          # the avatar column is part of the tile
             tile = _tile(self, key, lambda r=r: _head_tile(r))
             _blit(d, tile, 0, y, ("rc", y) + key + (on,), lambda r=r: _head_mask(r), over=on)
             _head_avatar(self, d, r[5] if len(r) > 5 else "", y)

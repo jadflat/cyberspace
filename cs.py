@@ -1176,7 +1176,11 @@ class Thumbs:
             if isinstance(r, Image.Image):
                 self.put(url, r)
             else:
-                self.failed[url] = time.time()
+                now = time.time()
+                self.failed[url] = now
+                if len(self.failed) > 64:            # keep the failure map from growing forever
+                    for k in [k for k, t in self.failed.items() if now - t >= 60]:
+                        self.failed.pop(k, None)
             self.app.dirty = True
         self.app.job(lambda a: a.picture(url, w, h), done)
 
@@ -1245,15 +1249,16 @@ class Entry:
             self.app.dirty = True
         self.app.job(lambda a: a.picture(url, w or PICW), done)
 
-    def load_visible(self):
+    def load_visible(self, scroll=None):
         """Auto-load the pictures on the screen: opening a post loads its first pictures,
         scrolling loads the rest as they come into view (loaded ones cost nothing)."""
+        scroll = self.scroll if scroll is None else scroll
         page = self._page()
-        end = self.scroll + page
+        end = scroll + page
         for y, url in self.pic_at:
-            if y > end:
+            if y >= end:
                 break
-            if y + LH >= self.scroll:
+            if y + LH >= scroll:
                 self.want_pic(url)
 
     def drop_pics(self):
@@ -1265,6 +1270,7 @@ class Entry:
 
     def leave(self):
         self.drop_pics()
+        self.layouts.clear()
 
     def load(self, more=False):
         if self.busy:
@@ -1345,6 +1351,11 @@ class Entry:
     def _page(self):
         """The body height in whole text lines: the footer never cuts a line."""
         return max(LH, ((BOT - TOP) // LH) * LH)
+
+    def _top_block(self, scroll=None):
+        """The block at the top of the view: the last one that starts at or above it."""
+        scroll = self.scroll if scroll is None else scroll
+        return max([n for n, y in enumerate(self.starts) if y <= scroll] or [0])
 
     def _view(self):
         """(scroll, stops, last): the scroll stops - row starts, and the exact bottom.
@@ -1472,7 +1483,7 @@ class Entry:
         self.app.job(fetch, done)
 
     def hint(self):
-        return self.err or "N/P replies  R reply  J audio  M pause  K/L seek  I viewer  H hidden  Enter menu"
+        return self.err or "N/P replies  R reply  S save  U author  I viewer  H hidden  Enter menu"
 
     def key(self, k):
         if self.e is None:
@@ -1486,20 +1497,37 @@ class Entry:
         self.err = "" if k != "esc" else self.err
         step = {"up": -2, "down": 2, "left": -9, "right": 9, "space": 9}.get(k)
         if step:
-            scroll, starts, last = self._view()
+            scroll, stops, last = self._view()
+            page = self._page()
             i = 0
-            for j, s in enumerate(starts):
+            for j, s in enumerate(stops):
                 if s <= scroll:
                     i = j
                 else:
                     break
-            self.scroll = self.ys[kk] = starts[max(0, min(last, i + step))]
-            # the mark follows what is on the screen; at the bottom it is the last reply,
-            # so the highlight ends where the feed's selection does
-            if self.scroll >= max(0, self.total - self._page()):
-                self.mark = max(0, len(self.starts) - 1)
-            else:
-                self.mark = max([n for n, y in enumerate(self.starts) if y <= self.scroll + 20] or [0])
+            n = len(self.starts)
+            top = self._top_block(scroll)
+            lo = self.starts[self.mark] if self.mark < n else 0
+            hi = self.starts[self.mark + 1] if self.mark + 1 < n else self.total
+            if step > 0 and hi > scroll + page:
+                # more of this reply below the fold: keep reading it
+                self.scroll = self.ys[kk] = stops[max(0, min(last, i + step))]
+                self.mark = max(self.mark, self._top_block(self.scroll))
+            elif step < 0 and self.mark > top:
+                self.mark -= 1              # walk the highlight back before moving the view
+            elif step < 0 and scroll > lo:
+                self.scroll = self.ys[kk] = stops[max(0, min(last, i + step))]
+            elif step > 0 and self.mark < n - 1:
+                # the reply is read: the next one, scrolling only when it is not on screen
+                self.mark += 1
+                s = self.starts[self.mark]
+                h = (self.starts[self.mark + 1] if self.mark + 1 < n else self.total) - s
+                if s + h > scroll + page:
+                    self.scroll = self.ys[kk] = min(max(0, self.total - page),
+                                                   max(scroll, s + h - page if h <= page else s))
+            elif step < 0 and self.mark > 0:
+                self.mark -= 1
+                self.scroll = self.ys[kk] = self.starts[self.mark]
             return True
         cur = ([self.e] + self.replies)[self.mark]
         rid = (cur.get("replyId") or cur.get("id")) if self.mark else None
@@ -1515,15 +1543,20 @@ class Entry:
                 body["parentReplyId"] = rid
             self.app.push(Compose(self.app, "Reply to @" + clean(cur.get("authorUsername")),
                                   lambda a, t: a.call("POST", "/replies", dict(body, content=t)), self.load))
-        elif k == "b":
+        elif k in ("b", "s"):
             body = {"replyId": rid, "type": "reply"} if rid else {"postId": self.pid, "type": "post"}
             self.app.job(lambda a: a.call("POST", "/bookmarks", body), lambda r, err: self.app.say(err or "Saved"))
+        elif k == "w":                   # W watches the thread, again to stop
+            on = not getattr(self, "watching", False)
+            self.watching = on
+            self.app.do("POST" if on else "DELETE", f"/posts/{quote(self.pid, safe='')}/watch",
+                        msg="Watching" if on else "Not watching")
         elif k == "u":
             self.app.user(cur.get("authorUsername"))
         elif k == "enter":
             import more
             more.entry_menu(self, cur, rid)
-        elif k in ("c", "h"):
+        elif k in ("c", "h", "e"):        # E is the official key, H (and C) stay aliases
             self.shown ^= {self.mark}
             self.layouts.clear()
         elif k == "i":
@@ -1871,6 +1904,7 @@ class App:
     def clear(self):
         while self.stack:
             self.pop()
+        self.pre.clear()                 # preloaded side-menu pages go with the stack
 
     def logout(self):
         if getattr(self, "audio", None):
@@ -1924,6 +1958,7 @@ class App:
             self.job(lambda a: a.call("GET", "/notifications/unread-count"), done)
 
     def restyle(self):
+        self.pre.clear()                 # a preloaded page was built for the old look
         for p in self.stack:
             if hasattr(p, "rows"):
                 p.rows = None
@@ -2271,27 +2306,58 @@ class App:
                 self.say("Side menu: up/down, Enter opens, Tab goes back")
             else:
                 self.say("")
+                self.pre.clear()
             return True
         if not self.side_focus:
             return False
         if k in ("up", "down") and mk:
             self.side_sel = ((self.side_sel - 1) if k == "up" else (self.side_sel + 1)) % len(mk)
             key = mk[min(self.side_sel, len(mk) - 1)]
-            if key in VIEW_KEYS:        # a view switches as it scrolls; a page waits for Enter
+            if key in VIEW_KEYS:        # a view switches as it scrolls
                 import more
                 more.menu_open(self, key)
+            else:                       # a page is built ahead; Enter switches to it
+                self.preload(key)
             return True
         if k in ("enter", "space", "right") and mk:
             key = mk[min(self.side_sel, len(mk) - 1)]
             self.side_focus = False
-            import more
-            more.menu_open(self, key)
+            p = self.pre.pop(key, None)
+            self.pre.clear()
+            if p is not None:
+                self.push(p)
+            else:
+                import more
+                more.menu_open(self, key)
             return True
         if k in ("esc", "left", "backspace"):
             self.side_focus = False
+            self.pre.clear()
             return True
         self.side_focus = False          # any other key goes across to the page
+        self.pre.clear()
         return False
+
+    def preload(self, key):
+        """Build a side-menu page ahead of Enter: nothing is shown and nothing is toggled.
+
+        Only the entries more.PRELOAD lists are built: a pure page builder, no async push,
+        no immediate side effect."""
+        import more
+        if key in self.pre or key not in more.PRELOAD:
+            return False
+        cap = self._cap = []
+        try:
+            more.menu_open(self, key)
+        except Exception:
+            pass                        # a hover must never crash the app
+        finally:
+            self._cap = None
+        if cap:
+            self.pre[key] = cap[0]
+        while len(self.pre) > 3:         # a hover does not hoard pages
+            self.pre.pop(next(iter(self.pre)))
+        return bool(cap)
 
     def key(self, k, shift=False):
         """False = quit."""
