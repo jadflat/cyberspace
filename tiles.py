@@ -127,31 +127,46 @@ def row_h():
     return (1 + _plines()) * cs.LH + 4
 
 
-def _paint_list(td, row, rh, sel=False, oy=0, tw=0):
+def _avh(rh):
+    """The avatar square in a list row: as tall as the post's preview block."""
+    return max(cs.LH, min(rh - 6, _plines() * cs.LH))
+
+
+def _ax(self, it, rh):
+    """The preview indent: the avatar's width plus a gap, 0 while there is none to show."""
+    av = getattr(self.app, "av", None)
+    if av is None or not cs.avatars_on() or not isinstance(it, dict):
+        return 0
+    uid = str(it.get("authorId") or "")
+    return _avh(rh) + 8 if uid and av.url(uid) else 0
+
+
+def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0):
     h, r, a, b = row
     if sel:
         td.rectangle((0, oy, cs.W - 1, oy + rh - 2), fill=cs.SEL)
-    cols = cs.COLS - (int(tw // cs.F.getlength("M")) + 1 if tw else 0)
-    ax = _avw() // max(1, int(cs.FB.getlength("M")))
+    charw = max(1, int(cs.F.getlength("M")))
+    ccols = cs.COLS - (int(tw // cs.F.getlength("M")) + 1 if tw else 0)
+    pcols = max(8, ccols - ax // charw)
     xr = cs.W - 5 - tw - td.textlength(r, font=cs.F)
-    td.text((5 + _avw(), oy + 1), h[:max(1, cols - len(r) - 1 - ax)], font=cs.FB, fill=cs.CODE)
+    td.text((5, oy + 1), h[:max(1, ccols - len(r) - 1)], font=cs.FB, fill=cs.CODE)
     td.text((xr, oy + 1), r, font=cs.F, fill=cs.DIM)
-    for j, ln in enumerate(_preview(a, b, cols)):
-        td.text((5, oy + 1 + (j + 1) * cs.LH), ln[:cols], font=cs.F,
+    for j, ln in enumerate(_preview(a, b, pcols)):
+        td.text((5 + ax, oy + 1 + (j + 1) * cs.LH), ln[:pcols], font=cs.F,
                 fill=cs.FG if j == 0 else cs.DIM)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
 
 
-def _avatar(self, d, it, y):
-    """The author's picture at the left of a row (a miss starts the fetch)."""
+def _avatar(self, d, it, y, rh):
+    """The author's picture at the left of a row's preview (a miss starts the fetch)."""
     av = getattr(self.app, "av", None)
     uid = str(it.get("authorId") or "") if isinstance(it, dict) else ""
-    aw = _avw()
-    if av is None or not aw or not uid:
+    ax = _ax(self, it, rh)
+    if av is None or not ax or not uid:
         return
-    sz = cs.LH - 2
+    sz = _avh(rh)
     im = av.get(uid, sz)
-    box = (5, y + 1, 5 + sz, y + 1 + sz)
+    box = (5, y + 1 + cs.LH, 5 + sz, y + 1 + cs.LH + sz)
     if im is not None:
         d._image.paste(im, box[:2])
         d.touch(box, ("av", uid, id(im)))
@@ -160,17 +175,17 @@ def _avatar(self, d, it, y):
         d.touch(box, ("av", uid, "wait"))
 
 
-def _list_tile(row, rh, tw=0):
+def _list_tile(row, rh, tw=0, ax=0):
     """W+1: the separator line ends on the clip's right edge (x=W)."""
     img = Image.new("RGB", (cs.W + 1, rh), cs.BG)
-    _paint_list(cs.FastDraw(img), row, rh, tw=tw)
+    _paint_list(cs.FastDraw(img), row, rh, tw=tw, ax=ax)
     return img
 
 
-def _list_mask(row, rh, tw=0):
+def _list_mask(row, rh, tw=0, ax=0):
     msk = Image.new("L", (cs.W + 1, rh), 0)
     scratch = Image.new("RGB", (cs.W + 1, rh), cs.BG)
-    _paint_list(cs.FastDraw(scratch, mask=msk), row, rh, tw=tw)
+    _paint_list(cs.FastDraw(scratch, mask=msk), row, rh, tw=tw, ax=ax)
     return msk
 
 
@@ -215,21 +230,22 @@ def _thumb_hit(self, d, it, y, rh, tw):
 def _paint_row(self, d, it, y, sel, rh):
     row = self.rowof(it)
     tw = _thumb_w(rh, it)
-    hit = ("rc", y, sel, row, tw)
+    ax = _ax(self, it, rh)
+    hit = ("rc", y, sel, row, tw, ax)
     if sel and not display.can_recolor():
-        _paint_list(d, row, rh, sel=True, oy=y, tw=tw)    # no native recolour: draw it exactly
+        _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax)    # no native recolour: draw it exactly
         _thumb(self, d, it, y, rh, tw)
-        _avatar(self, d, it, y)
+        _avatar(self, d, it, y, rh)
         d._hit(hit, (0, y, cs.W + 1, y + rh))
         return
-    tile = _tile(self, (row, tw), lambda row=row, rh=rh, tw=tw: _list_tile(row, rh, tw))
-    mask = lambda row=row, rh=rh, tw=tw: _list_mask(row, rh, tw)
+    tile = _tile(self, (row, tw, ax), lambda row=row, rh=rh, tw=tw, ax=ax: _list_tile(row, rh, tw, ax))
+    mask = lambda row=row, rh=rh, tw=tw, ax=ax: _list_mask(row, rh, tw, ax)
     _blit(d, tile, 0, y, hit, mask)               # paste (background is cs.BG)
     if sel and not display.recolor(d._image, (0, y, cs.W, y + rh), cs.BG, cs.SEL):
-        _paint_list(d, row, rh, sel=True, oy=y, tw=tw)    # the helper failed at runtime
+        _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax)    # the helper failed at runtime
         d._hit(hit, (0, y, cs.W + 1, y + rh))
     _thumb(self, d, it, y, rh, tw)                # over the recolour: the picture keeps its colours
-    _avatar(self, d, it, y)
+    _avatar(self, d, it, y, rh)
 
 
 def _scroll_shift(self, d, top, sel, n, rh):
@@ -252,8 +268,9 @@ def _scroll_shift(self, d, top, sel, n, rh):
     incoming = self.items[top + (n - 1 if dy > 0 else 0)]
     row = self.rowof(incoming)
     tw = _thumb_w(rh, incoming)
+    ax = _ax(self, incoming, rh)
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is None or (row, tw) not in got[0]:
+    if got is None or (row, tw, ax) not in got[0]:
         return None                      # the row is not built yet: a full paint is no worse
     img = d._image
     w = img.width
@@ -461,10 +478,11 @@ def list_prefetch(self):
         return False
     row = self.rowof(self.items[i])
     tw = _thumb_w(rh, self.items[i])
+    ax = _ax(self, self.items[i], rh)
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is not None and (row, tw) in got[0]:
+    if got is not None and (row, tw, ax) in got[0]:
         return False
-    _tile(self, (row, tw), lambda: _list_tile(row, rh, tw))
+    _tile(self, (row, tw, ax), lambda: _list_tile(row, rh, tw, ax))
     return True
 
 

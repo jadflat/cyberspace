@@ -30,7 +30,7 @@
 - **Profile pictures (avatars):** the picture URL is read from Firebase (Firestore
   `users/<uid>.profilePictureUrl`, with RTDB `pfp_users` as the index) using the app's own
   token, cached, and the picture is dithered in the theme's two colours as the website does.
-  They show left of feed rows and entry headers and on the profile page; Display > Avatars turns them off.
+  They show left of feed rows (as tall as the post's preview block) and entry headers and on the profile page; Display > Avatars turns them off.
   Off-site picture URLs are skipped (only the picture hosts are fetched).
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **Keys match the official app where the hardware allows:** `E` shows hidden text (`H`
