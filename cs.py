@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.12"
+VERSION = "0.7.13"
 import html, http.client, io, json, os, queue, re, socket, ssl, sys, threading, time
 from collections import OrderedDict
 from datetime import datetime, timezone
@@ -732,12 +732,40 @@ def raster(im, opts):
     return out.resize((w * k, h * k), 0)
 
 
+_GLYPHS, _NOTDEF = {}, []
+
+
+def _showable(ch):
+    """Whether the text font has a glyph for ch: a missing one draws the same box as .notdef,
+    which is how emoji became rows of blocks."""
+    hit = _GLYPHS.get(ch)
+    if hit is None:
+        f = next((ImageFont.truetype(p, 13)
+                  for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                            "C:/Windows/Fonts/consola.ttf", "DejaVuSansMono.ttf")
+                  if os.path.exists(p)), None)
+        if f is None:
+            return True
+
+        def ink(c):
+            im = Image.new("L", (32, 32), 0)
+            ImageDraw.Draw(im).text((0, 0), c, font=f, fill=255)
+            return im.tobytes()
+        try:
+            if not _NOTDEF:
+                _NOTDEF.append(ink("\uffff"))
+            hit = ink(ch) != _NOTDEF[0]
+        except Exception:
+            hit = True
+        _GLYPHS[ch] = hit
+    return hit
+
+
 def clean(s):
-    """Text that the font can show: no HTML entities or control characters, emoji as a small box."""
+    """Text that the font can show: entities decoded, no control characters or missing glyphs."""
     s = html.unescape(str(s or "")).replace("\r\n", "\n").replace("\t", "  ")
     s = re.sub("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f]", "", s)
-    s = "".join("\u25ab" if ord(c) > 0xFFFF else c for c in s if c == "\n" or ord(c) >= 32)
-    return re.sub("\u25ab+", "\u25ab", s)
+    return "".join(c for c in s if c == "\n" or (ord(c) >= 32 and _showable(c)))
 
 
 def wrap(s, n=0):

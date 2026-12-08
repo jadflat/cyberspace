@@ -566,9 +566,10 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
-# HTML entities from the API are decoded; emoji become the box the font has
-assert C.clean("a &gt; b &lt; c &amp; d &#9733;") == "a > b < c & d \u2605", C.clean("a &gt; b &lt; c &amp; d &#9733;")
-assert C.clean("&#128512; ok") == "\u25ab ok", C.clean("&#128512; ok")
+# HTML entities from the API are decoded; glyphs the font has no shape for are dropped
+assert C.clean("a &gt; b &lt; c &amp; d") == "a > b < c & d", C.clean("a &gt; b &lt; c &amp; d")
+assert C.clean("&#128512; ok") == " ok", repr(C.clean("&#128512; ok"))
+assert C.clean("\U0001F600\U0001F600") == "", repr(C.clean("\U0001F600"))
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply

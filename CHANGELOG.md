@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.13
+
+- **No more rows of blocks:** text is filtered against the font's real glyphs, so emoji and
+  other characters it has no shape for are dropped instead of drawn as boxes.
+
 ## 0.7.12
 
 More review fixes:
