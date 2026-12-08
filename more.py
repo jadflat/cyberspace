@@ -1268,7 +1268,7 @@ def line_menu(app):
 
 
 def feed_lines(app):
-    """How many lines of a post the list previews (1-4; the row height follows)."""
+    """How many lines of a post the list previews (1-4, or the whole post; the row height follows)."""
     def pick(v):
         def go():
             cs.PREF["preview"] = v
@@ -1277,14 +1277,15 @@ def feed_lines(app):
                 if hasattr(x, "rcache"):
                     x.rcache.clear()          # the cached row strings were cut for the old count
             app.restyle()
-            app.say(f"Feed preview: {v} line" + ("s" if v > 1 else ""))
+            app.say("Feed preview: full post" if v == "full"
+                    else f"Feed preview: {v} line" + ("s" if v > 1 else ""))
         return go
-    try:
-        cur = int(cs.PREF.get("preview", 2) or 2)
-    except (TypeError, ValueError):
-        cur = 2
-    return Menu(app, "Feed Lines", [(f"{v} line" + ("s" if v > 1 else "") + ("  *" if v == cur else ""), pick(v))
-                                    for v in (1, 2, 3, 4)], keep=True, tip="Enter picks  Esc back")
+    cur = cs.PREF.get("preview", 2)
+    out = []
+    for v in (1, 2, 3, 4, "full"):
+        lab = "Full post" if v == "full" else f"{v} line" + ("s" if v > 1 else "")
+        out.append((lab + ("  *" if str(v) == str(cur) else ""), pick(v)))
+    return Menu(app, "Feed Lines", out, keep=True, tip="Enter picks  Esc back")
 
 
 def toggle_side(app):

@@ -88,9 +88,12 @@ def _blit(d, tile, x, y, key, mask, over=False):
 # ------------------------------------------------------------------ List
 
 def _plines():
-    """Preview lines per row: Display > Feed Lines (1-4)."""
+    """Preview lines per row: Display > Feed Lines (1-4, or the whole post)."""
+    v = cs.PREF.get("preview", 2)
+    if v == "full":
+        return max(1, (cs.BOT - cs.TOP - 4) // cs.LH - 1)   # a whole post fills the body
     try:
-        return max(1, min(4, int(cs.PREF.get("preview", 2) or 2)))
+        return max(1, min(4, int(v or 2)))
     except (TypeError, ValueError):
         return 2
 
@@ -119,6 +122,7 @@ def _thumb_w(rh, it):
     """The thumbnail column: HDMI only, picture rows only, and not when Display hides them."""
     if cs.W < 640 or not cs.pics_on() or not _pic_url(it):
         return 0
+    rh = min(rh, 5 * cs.LH + 4)                    # a full-post row keeps a normal picture
     return min(4 * (rh - 6) // 3, cs.W // 4)
 
 
@@ -129,7 +133,7 @@ def row_h():
 
 def _avh(rh):
     """The avatar square in a list row: as tall as the post's preview block."""
-    return max(cs.LH, min(rh - 6, _plines() * cs.LH))
+    return max(cs.LH, min(rh - 6, min(4, _plines()) * cs.LH))
 
 
 def _ax(self, it, rh):

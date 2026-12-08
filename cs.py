@@ -1045,10 +1045,14 @@ class List:
         if not self.items:
             self.app.center(d, "loading..." if self.busy else self.err or "nothing here", BAD if self.err else DIM)
             return
-        try:
-            pl = max(1, min(4, int(PREF.get("preview", 2) or 2)))   # Display > Feed Lines
-        except (TypeError, ValueError):
-            pl = 2
+        pv = PREF.get("preview", 2)                              # Display > Feed Lines
+        if pv == "full":
+            pl = max(1, (BOT - TOP - 4) // LH - 1)
+        else:
+            try:
+                pl = max(1, min(4, int(pv or 2)))
+            except (TypeError, ValueError):
+                pl = 2
         rh = (1 + pl) * LH + 4
         n = max(1, (BOT - TOP) // rh)
         key = look()

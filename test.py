@@ -563,6 +563,8 @@ import tiles
 for v, n in ((2, 2), (4, 4), ("1", 1), (99, 4)):
     C.PREF["preview"] = v
     assert len(tiles._preview("a", "word " * 40)) == n, v
+C.PREF["preview"] = "full"                    # the whole post: the height follows the screen
+assert len(tiles._preview("a", "word " * 400)) == tiles._plines() > 4, tiles._plines()
 C.PREF["preview"] = 2
 # a one-row page step moves the body image; it must equal a full repaint
 feed = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
