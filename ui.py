@@ -397,7 +397,7 @@ class App(cs.App):
             cs.set_size(z[n], key)
             cs.save_ui()
             self.restyle()
-            self.say(("Text size (panel): " if key == "size" else "Text size (HDMI): ") + z[n])
+            self.say(("Text size: ") + z[n])
             self.last = time.time()
             return True
         # The Cardputer Zero has no -/= keys: its printed - and + are on the Sym layer and
@@ -412,7 +412,7 @@ class App(cs.App):
             cs.set_size(z[n])
             cs.save_ui()
             self.restyle()
-            self.say(("Text size (HDMI): " if cs.SIZE_KEY == "size_hdmi" else "Text size (panel): ") + z[n])
+            self.say("Text size: " + z[n])
             self.last = time.time()
             return True
         return super().key(k, shift)

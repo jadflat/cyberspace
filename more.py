@@ -93,6 +93,11 @@ class Form:
                 f[3] += c
         elif c == " ":
             self.flip(1)
+        else:
+            # a field that takes no text still moves with the printed arrow keys (f x z c)
+            k = cs.keymap().get(c.lower(), "")
+            if k in ("up", "down", "left", "right"):
+                self.key(k)
         self.err = ""
 
     def flip(self, by):

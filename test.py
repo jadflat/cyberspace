@@ -424,7 +424,13 @@ for x in ("My Entries", "My Replies", "Followers", "Following"):
     more(x); assert P().items, x
 # profile, settings, entries
 more("Edit My Profile"); snap("profile"); ty("Z"); go("tab"); assert wrote("PATCH", "/users/me") == [{"displayName": "Z"}]
-more("Settings"); snap("settings"); go("right", "tab"); assert wrote("PATCH", "/settings") == [{"filterNSFW": True}], log[-1]
+more("Settings"); snap("settings")
+v0 = P().f[0][3]
+go("c")                                # the printed right arrow works on a field with no text
+assert P().f[0][3] != v0, "the printed arrow key did not move in the form"
+go("z")
+assert P().f[0][3] == v0
+go("right", "tab"); assert wrote("PATCH", "/settings") == [{"filterNSFW": True}], log[-1]
 assert a.opts["filterNSFW"] and not a.wanted(post(1, isNSFW=True)) and a.wanted(post(1))
 a.opts = {}
 more("New Entry"); ty("body"); go("left"); ty("X"); go("tab"); snap("options"); go("down"); ty("#Art, b c d"); go("tab"); assert P().err
