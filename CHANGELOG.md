@@ -12,7 +12,9 @@
   and loads them on demand (an 8 MB LRU in the entry), so an entry with 30 pictures works;
   the page keeps the picture it shows even when the cache evicts it.
 - **Pictures load when a post opens:** the pictures on screen start loading as soon as an
-  entry is shown (and more as you scroll), so `I` is only for the viewer.
+  entry is shown (and more as you scroll), so `I` is only for the viewer. The original is
+  kept for the viewer and the pixelated (website-look) copy is made once on the worker, not
+  again on every rebuild.
 - **The marked post or reply is highlighted as a whole block** (tint plus a left bar), so it
   is clear which one R replies to, B saves and U opens.
 - **Scrolling the side bar switches views:** while Tab focuses the HDMI side menu, up/down
@@ -28,7 +30,7 @@
 - **Profile pictures (avatars):** the picture URL is read from Firebase (Firestore
   `users/<uid>.profilePictureUrl`, with RTDB `pfp_users` as the index) using the app's own
   token, cached, and the picture is dithered in the theme's two colours as the website does.
-  They show left of entry headers and on the profile page; Display > Avatars turns them off.
+  They show left of feed rows and entry headers and on the profile page; Display > Avatars turns them off.
   Off-site picture URLs are skipped (only the picture hosts are fetched).
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **Keys match the official app where the hardware allows:** `E` shows hidden text (`H`

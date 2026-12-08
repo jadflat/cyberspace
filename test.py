@@ -241,7 +241,7 @@ else:
 go("enter"); snap("entry")
 assert a.av.get("u0", C.LH - 2) is not None, "no avatar on the entry header"
 go("i"); snap("picture")
-assert a.stack[0].imgs and P().srcs, (a.stack[0].imgs, P().srcs)
+assert a.stack[0].imgs and a.stack[0].pix and P().srcs, (a.stack[0].imgs, P().srcs)
 go("esc")
 go("n", "n")
 assert P().mark == 2

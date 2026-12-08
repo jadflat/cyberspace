@@ -27,9 +27,10 @@
   3 px CODE bar), not just its header, so it is clear which one R replies to, B saves, U opens.
   Scrolling to the bottom marks the last reply.
 - **Profile pictures (avatars)** (`avatar.py`): the URL comes from Firebase (Firestore
-  `users/<uid>.profilePictureUrl`, RTDB `pfp_users` as the index) with the app's token, cached
-  for 10 minutes; the picture is dithered 2-bit Bayer in the theme colours. Shown left of
-  entry headers and on the profile page; Display > Avatars turns them off.
+  `users/<uid>.profilePictureUrl`, RTDB `pfp_users` as the index - RTDB wants the token in
+  `?auth=`, Firestore a Bearer header) with the app's token, cached for 10 minutes; the
+  picture is dithered 2-bit Bayer in the theme colours. Shown left of entry headers and on
+  the profile page; Display > Avatars turns them off.
 - **Scrolling the HDMI side bar switches views:** with Tab focus on the side menu, up/down
   moves and the five views switch as they scroll; a page still opens with Enter. Hovering a
   page entry preloads it (`App.preload`, `App.pre`), and Enter switches to the ready page.

@@ -1201,6 +1201,7 @@ class Entry:
         self.ys = {}                     # 0.7.12: one scroll position per screen layout
         self.layouts, self.shown = {}, set()
         self.imgs, self.pstate = OrderedDict(), {}   # url -> picture (LRU) and loading/error marks
+        self.pix = {}                    # url -> the pixelated copy the rows draw
         self.ibytes, self.igen = 0, 0     # bytes held, and the generation that drops a late answer
         self.pic_at = []                 # (row y, url) of the pictures in the layout being drawn
         if e is None:
@@ -1227,8 +1228,9 @@ class Entry:
         self.imgs[url] = im
         self.ibytes += im.width * im.height * 3
         while self.ibytes > 8 << 20 and len(self.imgs) > 1:
-            _, o = self.imgs.popitem(last=False)      # the oldest picture goes first
+            k, o = self.imgs.popitem(last=False)      # the oldest picture goes first
             self.ibytes -= o.width * o.height * 3
+            self.pix.pop(k, None)
 
     def want_pic(self, url, w=0):
         """Load one picture once; an answer that lands after the entry was left is dropped."""
@@ -1237,17 +1239,22 @@ class Entry:
         self.pstate[url] = "loading"
         g = self.igen
 
+        def work(a):
+            im = a.picture(url, w or PICW)
+            return im, raster(im, self.app.opts)      # the original and the pixelated copy
+
         def done(r, err):
             if g != self.igen:
                 return
             self.pstate.pop(url, None)
-            if isinstance(r, Image.Image):
-                self.put_pic(url, r)
+            if isinstance(r, tuple) and len(r) == 2 and isinstance(r[0], Image.Image):
+                self.put_pic(url, r[0])
+                self.pix[url] = r[1]
             else:
                 self.pstate[url] = err or "picture can't be shown"
             self.layouts.clear()
             self.app.dirty = True
-        self.app.job(lambda a: a.picture(url, w or PICW), done)
+        self.app.job(work, done)
 
     def load_visible(self, scroll=None):
         """Auto-load the pictures on the screen: opening a post loads its first pictures,
@@ -1327,7 +1334,8 @@ class Entry:
                     self.pic_at.append((y, it[1]))
                     im = self.pic(it[1])
                     if isinstance(im, Image.Image):
-                        add(im.height + 4, "i", raster(im, self.app.opts))
+                        px = self.pix.get(it[1])          # the pixelated copy, made once on the worker
+                        add(im.height + 4, "i", px if px is not None else raster(im, self.app.opts))
                     else:
                         st = self.pstate.get(it[1])
                         if st:
@@ -1964,6 +1972,10 @@ class App:
                 p.rows = None
             if hasattr(p, "layouts"):
                 p.layouts.clear()
+            if hasattr(p, "pix"):
+                p.pix.clear()            # a new theme: the pixelated copies are stale
+            if hasattr(p, "_rc"):
+                p._rc.clear()            # tiles bake in the avatar column and the theme
             if hasattr(p, "rcache"):
                 p.rcache.clear()
         for p in (self.views or []):

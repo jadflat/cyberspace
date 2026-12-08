@@ -132,13 +132,32 @@ def _paint_list(td, row, rh, sel=False, oy=0, tw=0):
     if sel:
         td.rectangle((0, oy, cs.W - 1, oy + rh - 2), fill=cs.SEL)
     cols = cs.COLS - (int(tw // cs.F.getlength("M")) + 1 if tw else 0)
+    ax = _avw() // max(1, int(cs.FB.getlength("M")))
     xr = cs.W - 5 - tw - td.textlength(r, font=cs.F)
-    td.text((5, oy + 1), h[:max(1, cols - len(r) - 1)], font=cs.FB, fill=cs.CODE)
+    td.text((5 + _avw(), oy + 1), h[:max(1, cols - len(r) - 1 - ax)], font=cs.FB, fill=cs.CODE)
     td.text((xr, oy + 1), r, font=cs.F, fill=cs.DIM)
     for j, ln in enumerate(_preview(a, b, cols)):
         td.text((5, oy + 1 + (j + 1) * cs.LH), ln[:cols], font=cs.F,
                 fill=cs.FG if j == 0 else cs.DIM)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
+
+
+def _avatar(self, d, it, y):
+    """The author's picture at the left of a row (a miss starts the fetch)."""
+    av = getattr(self.app, "av", None)
+    uid = str(it.get("authorId") or "") if isinstance(it, dict) else ""
+    aw = _avw()
+    if av is None or not aw or not uid:
+        return
+    sz = cs.LH - 2
+    im = av.get(uid, sz)
+    box = (5, y + 1, 5 + sz, y + 1 + sz)
+    if im is not None:
+        d._image.paste(im, box[:2])
+        d.touch(box, ("av", uid, id(im)))
+        self.app.solid.append(box)
+    else:
+        d.touch(box, ("av", uid, "wait"))
 
 
 def _list_tile(row, rh, tw=0):
@@ -200,6 +219,7 @@ def _paint_row(self, d, it, y, sel, rh):
     if sel and not display.can_recolor():
         _paint_list(d, row, rh, sel=True, oy=y, tw=tw)    # no native recolour: draw it exactly
         _thumb(self, d, it, y, rh, tw)
+        _avatar(self, d, it, y)
         d._hit(hit, (0, y, cs.W + 1, y + rh))
         return
     tile = _tile(self, (row, tw), lambda row=row, rh=rh, tw=tw: _list_tile(row, rh, tw))
@@ -209,6 +229,7 @@ def _paint_row(self, d, it, y, sel, rh):
         _paint_list(d, row, rh, sel=True, oy=y, tw=tw)    # the helper failed at runtime
         d._hit(hit, (0, y, cs.W + 1, y + rh))
     _thumb(self, d, it, y, rh, tw)                # over the recolour: the picture keeps its colours
+    _avatar(self, d, it, y)
 
 
 def _scroll_shift(self, d, top, sel, n, rh):
