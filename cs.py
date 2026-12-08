@@ -1221,6 +1221,8 @@ class Entry:
         self.pix = {}                    # url -> the pixelated copy the rows draw
         self.ibytes, self.igen = 0, 0     # bytes held, and the generation that drops a late answer
         self.pic_at = []                 # (row y, url) of the pictures in the layout being drawn
+        self.tail, self.goto_end = 0, False   # after sending: walk to the end where the reply is
+        self.rgen = 0                    # a reload drops an older replies answer
         if e is None:
             def done(r, err):
                 if err:
@@ -1232,6 +1234,14 @@ class Entry:
         self.load()
 
     # ---- pictures: an 8 MB LRU in memory, loaded on demand (the viewer asks for what it shows)
+    def refresh(self, walk=0):
+        """Reload page one now (an answer in flight is dropped) and walk to the end with walk."""
+        self.rgen += 1
+        self.busy = False
+        self.cursor = None
+        self.tail = walk
+        self.load()
+
     def pic(self, url):
         im = self.imgs.get(url)
         if im is not None:
@@ -1300,9 +1310,13 @@ class Entry:
         if self.busy:
             return
         self.busy = True
+        self.rgen += 1
+        g = self.rgen
         c = self.cursor if more else None
 
         def done(r, err):
+            if g != self.rgen:
+                return
             self.busy = False
             self.layouts.clear()
             if err:
@@ -1312,6 +1326,12 @@ class Entry:
             self.mark = min(self.mark, len(self.replies))
             new = r.get("cursor")
             self.cursor = new if new != c else None    # the same page again: the end
+            if self.tail and self.cursor:
+                self.tail -= 1
+                self.load(True)               # walk to the end, where the sent reply is
+            elif self.tail:
+                self.tail = 0
+                self.goto_end = True          # scroll to it on the next draw
         path = f"/posts/{quote(self.pid, safe='')}/replies"
         if more:
             hit = cached_call(self.app, "GET", path, limit=20, cursor=c)
@@ -1423,6 +1443,10 @@ class Entry:
         page = self._page()
         end = TOP + page
         scroll, _, _ = self._view()
+        if getattr(self, "goto_end", False):      # a just-sent reply: show the end of the thread
+            self.goto_end = False
+            self.mark = max(0, len(self.starts) - 1)
+            scroll = max(0, self.total - self._page())
         self.scroll = self.ys[kk] = scroll
         self.load_visible()
         blk = 0
@@ -1519,11 +1543,12 @@ class Entry:
         self.app.job(fetch, done)
 
     def hint(self):
-        return self.err or "R reply  S save  W watch  N/P reply  I viewer  E hidden  T top  Enter menu"
+        return self.err or "R reply  S save  W watch  I viewer  E hidden  N/P next  T top  Enter menu"
 
     def key(self, k):
         if self.e is None:
             return False
+        self.tail, self.goto_end = 0, False   # any key stops the walk to the end
         if k == "j":                     # 0.7.14: audio attachments
             self.audio_toggle()
             return True
@@ -1580,7 +1605,8 @@ class Entry:
             if rid:
                 body["parentReplyId"] = rid
             self.app.push(Compose(self.app, "Reply to @" + clean(cur.get("authorUsername")),
-                                  lambda a, t: a.call("POST", "/replies", dict(body, content=t)), self.load))
+                                  lambda a, t: a.call("POST", "/replies", dict(body, content=t)),
+                                  lambda: self.refresh(8)))
         elif k in ("b", "s"):
             body = {"replyId": rid, "type": "reply"} if rid else {"postId": self.pid, "type": "post"}
             self.app.job(lambda a: a.call("POST", "/bookmarks", body), lambda r, err: self.app.say(err or "Saved"))

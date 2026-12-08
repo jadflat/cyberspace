@@ -424,6 +424,11 @@ def entry_draw(self, d):
     page = self._page()
     end = cs.TOP + page
     scroll, _, _ = self._view()
+    if getattr(self, "goto_end", False):      # a just-sent reply: show the end of the thread
+        self.goto_end = False
+        self.mark = max(0, len(self.starts) - 1)
+        self.scroll = scroll = max(0, self.total - self._page())
+        self.ys[cs.look()] = scroll
     self.load_visible(scroll)
     # display only: the shared scroll is never clamped back by this screen's layout
     blk = 0

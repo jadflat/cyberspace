@@ -190,8 +190,10 @@ class App(cs.App):
             segs = ()
         elif getattr(UF, "size", 21) >= 30:       # the biggest sizes keep the hint readable
             segs = (("?", "Help"),)
+        elif self.side_focus:                    # 1-8 pick a side-menu entry only while focused
+            segs = (("1-8", "Pick"), ("Tab", "Back"))
         else:
-            segs = (("1-8", "Menu"), ("Fn+1-5", "Size"), ("?", "Help"))
+            segs = (("1-4", "Size"), ("5", "Side"), ("?", "Help"))
         self._foot_x = w - S(MX)
         for key, lab in reversed(segs):
             cw = UF.getlength(key) + S(20)

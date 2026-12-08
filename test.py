@@ -250,8 +250,9 @@ snap("replies")
 go("r"); ty("Hello!"); go("enter"); ty("x"); snap("compose"); go("tab")
 w = [l for l in log if l[1] == "/v1/replies"]
 assert len(w) == 1 and w[0][2] == {"postId": "p0", "parentReplyId": "r1", "content": "Hello!\nx"}, w
+assert P().mark == len(P().starts) - 1, "a sent reply should leave the view at the end"   # the walk
 go("b")
-assert log[-1][2] == {"replyId": "r1", "type": "reply"}
+assert log[-1][2] == {"replyId": "r2", "type": "reply"}
 go("u", "p"); snap("user"); assert a.av.get("u", 64 if HD else 44) is not None, "no avatar on the profile"; go("esc", "esc")
 assert not a.stack
 go("down", "enter")
