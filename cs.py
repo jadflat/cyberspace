@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.16"
+VERSION = "0.7.17"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which
@@ -1996,6 +1996,9 @@ class App:
             d.ops.extend(sig["head_ops"])             # still drawn, just not again
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
+        s = getattr(self, "audio", None)
+        if s:                                    # the player's controls, on every page
+            tip = ("M play  " if s["paused"] else "M pause  ") + ",/. seek  J stop  " + s["name"]
         cnt = p.count() if hasattr(p, "count") else ""
         foot = (k, t, bool(t), bool(getattr(p, "err", "")), tip, PREF["size"])
         if sig.get("foot") != foot:

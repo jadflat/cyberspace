@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.17
+
+- **The player's controls are in the footer on every page:** while music plays it shows
+  `M pause` (or `M play`), `,/. seek` and `J stop` with the track name.
+
 ## 0.7.16
 
 - **The music controls work from anywhere:** `M` pause/resume, `,`/`.` seek and `J` stop are
