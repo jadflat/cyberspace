@@ -38,7 +38,7 @@ def shortcut_rows():
             ("M", "Menu", False),
             ("S", "Side panel; in an entry: save", False),
             ("/", "Filter this list", False),
-            ("Home / End", "Top / bottom", False),
+            ("Home / End", "Top / bottom  (T: top)", False),
             ("I", "Picture viewer", False),
             ("J / M", "Audio: play / pause", False),
             ("K / L", "Audio: rewind / forward", False),

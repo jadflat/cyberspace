@@ -1116,6 +1116,8 @@ class List:
             self.gen += 1
             self.busy = False
             self.load()
+        elif k == "t":                   # top: the device has no Home key
+            self.jump("home")
         elif k == "enter" and n:
             self.open(self.items[self.sel])
         elif k == "n":

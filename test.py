@@ -262,6 +262,8 @@ go("esc", "down", "enter", "esc")
 for _ in range(45):
     go("down")
 assert len(P().items) == 40
+go("t")                                # T returns to the top (no Home key on the device)
+assert P().sel == 0, P().sel
 for n, i in (("topics", 1), ("notices", 2), ("saved", 3), ("more", 4)):
     a.view = i
     snap(n)
