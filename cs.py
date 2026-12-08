@@ -109,6 +109,7 @@ PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on"
         "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on", "avatars": "on"}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
+WARM_ITEMS = 120                                    # feed items cached while the intro plays
 MAXLEN = 32768
 SHIFT = {"1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
          "minus": "_", "equal": "+", "comma": "<", "dot": ">", "slash": "?", "semicolon": ":",
@@ -1182,7 +1183,7 @@ class Thumbs:
                     for k in [k for k, t in self.failed.items() if now - t >= 60]:
                         self.failed.pop(k, None)
             self.app.dirty = True
-        self.app.job(lambda a: a.picture(url, w, h), done)
+        self.app.job(lambda a: a.picture(url, w, h), done, low=True)
 
     def clear_failed(self):
         """R: the failed urls may be tried again (a cached image stays)."""
@@ -1254,7 +1255,7 @@ class Entry:
                 self.pstate[url] = err or "picture can't be shown"
             self.layouts.clear()
             self.app.dirty = True
-        self.app.job(work, done)
+        self.app.job(work, done, low=True)        # a page load goes first
 
     def load_visible(self, scroll=None):
         """Auto-load the pictures on the screen: opening a post loads its first pictures,
@@ -1797,7 +1798,8 @@ class App:
         self.cache = cache.install(self.api, path=CACHE) if CACHE else None
         self.reads = unread.ReadStore(READS)
         self.reads_fresh = not os.path.exists(READS)
-        self.todo, self.done = queue.Queue(), queue.Queue()
+        self.todo, self.done = queue.PriorityQueue(), queue.Queue()
+        self._jobs = 0                            # keeps same-priority jobs in order
         self.stack, self.views, self.view, self.dirty, self.toast = [], None, 0, True, ("", 0)
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
         self.multi = None                    # the czmulti client when two-app mode is on
@@ -1822,12 +1824,14 @@ class App:
             self.stack = [Login(self)]
 
     # ---- network jobs: one at a time, results handled on the main thread
-    def job(self, fn, done):
-        self.todo.put((fn, done))
+    def job(self, fn, done, low=False):
+        """Queue work for the worker. low: background pictures, which never delay a page."""
+        self._jobs += 1
+        self.todo.put((1 if low else 0, self._jobs, fn, done))
 
     def work(self):
         while True:
-            fn, done = self.todo.get()
+            _, _, fn, done = self.todo.get()
             r, err, st = None, None, 0
             try:
                 r = fn(self.api)
@@ -1888,6 +1892,27 @@ class App:
             self.restyle()
         self.job(lambda a: a.call("GET", "/users/me"), me)
         self.job(lambda a: a.call("GET", "/settings"), opts)
+
+    def warm(self):
+        """While the intro plays: fill the feed pages and their pictures in the background."""
+        v = self.views[0] if self.views else None
+        if not isinstance(v, List):
+            return
+        if v.cursor and not v.busy and len(v.items) < WARM_ITEMS:
+            v.load(True)
+        import tiles
+        rh = tiles.row_h()
+        sz = tiles._avh(rh)
+        for it in v.items:
+            if not isinstance(it, dict):
+                continue
+            uid = str(it.get("authorId") or "")
+            if uid:
+                self.av.get(uid, sz)
+            u = tiles._pic_url(it)
+            tw = tiles._thumb_w(rh, it) if u else 0
+            if tw:
+                self.thumbs.want(u, tw, rh - 6)
 
     def remember(self):
         """Save the five view positions for the next launch."""

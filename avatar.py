@@ -10,6 +10,7 @@ Wiring: Avatars(app) needs app.job(fn, done), app.dirty and app.api
 (.tok, .picture(url, w, h))."""
 from collections import OrderedDict
 import json
+import os
 import ssl
 import time
 import urllib.error
@@ -22,7 +23,8 @@ import cs
 
 RTDB = "https://cyberspace-cyberspace-default-rtdb.europe-west1.firebasedatabase.app"
 FS = "https://firestore.googleapis.com/v1/projects/cyberspace-cyberspace/databases/(default)/documents"
-TTL = 600          # seconds a looked-up url / the pfp index stays valid
+TTL = 600          # seconds a looked-up url / the pfp index stays fresh
+KEEP = 7 * 86400   # a saved url is still shown this long (it refreshes in the background)
 RETRY = 60         # seconds a failed key waits before it is tried again
 SIZE = 64          # the website renders 64 px
 
@@ -138,7 +140,8 @@ class Avatars:
     URL_CAP = 512         # uid -> url entries kept
     FAIL_CAP = 128        # failure marks kept
     IMG_CAP = 4 << 20     # bytes of dithered pictures kept
-    IMG_MAX = 256         # ...and at most this many
+    IMG_MAX = 256        # ...and at most this many
+    MAX_JOBS = 3         # jobs in flight at once (the worker also serves the feed)
 
     def __init__(self, app):
         self.app = app
@@ -149,6 +152,44 @@ class Avatars:
         self.busy = set()     # keys with a job in flight
         self.fails = {}       # key -> when it last failed
         self.gen = 0          # clear() drops answers from work started before it
+        self.path = os.path.join(os.path.dirname(os.path.expanduser(str(cs.PICS))), "avatars.json")
+        self.saved = 0.0
+        self._load()
+
+    def _load(self):
+        """The url map and the index saved last time (old ones still show, then refresh)."""
+        try:
+            with open(self.path) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return
+        now = time.time()
+        for k, v in (d.get("urls") or {}).items() if isinstance(d.get("urls"), dict) else ():
+            try:
+                if isinstance(v, list) and len(v) == 2 and now - float(v[0]) < KEEP:
+                    self.urls[str(k)] = (float(v[0]), str(v[1]))
+            except (TypeError, ValueError):
+                pass
+        p = d.get("pfp")
+        try:
+            if isinstance(p, list) and len(p) == 2 and now - float(p[0]) < KEEP:
+                self.pfp = (float(p[0]), set(map(str, p[1] or [])))
+        except (TypeError, ValueError):
+            pass
+
+    def _save(self):
+        """Write the caches for the next launch (atomic, 0600), at most every 5 s."""
+        now = time.time()
+        if now - self.saved < 5:
+            return
+        self.saved = now
+        d = {"urls": {k: [v[0], v[1]] for k, v in self.urls.items() if now - v[0] < KEEP}}
+        if self.pfp:
+            d["pfp"] = [self.pfp[0], sorted(self.pfp[1])]
+        try:
+            cs.write_json(self.path, d, 0o600)
+        except OSError:
+            pass
 
     def _prune_urls(self):
         """Drop expired urls, then the oldest until URL_CAP remain (the newest stays)."""
@@ -189,6 +230,8 @@ class Avatars:
         now = time.time()
         if key in self.busy or now - self.fails.get(key, 0) < RETRY:
             return False
+        if len(self.busy) >= self.MAX_JOBS:
+            return False                 # the worker also serves the feed: never flood it
         self.busy.add(key)
         gen = self.gen
 
@@ -202,7 +245,7 @@ class Avatars:
             else:
                 done(r)
             self.app.dirty = True
-        self.app.job(fn, finish)
+        self.app.job(fn, finish, low=True)   # pictures never delay a page load
         return True
 
     def _pfp_lookup(self, tok):
@@ -248,6 +291,7 @@ class Avatars:
                     self._prune_fails()
             self.urls[uid] = (time.time(), url or "")
             self._prune_urls()
+            self._save()                 # next launch shows them without asking again
         self._job(("url", uid), work, done)
 
     def get(self, uid, size):

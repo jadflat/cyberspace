@@ -437,7 +437,7 @@ class App(cs.App):
         self.ops_all = set()
 
 
-def opening(screens, keys, fallback=4.5):
+def opening(screens, keys, fallback=4.5, app=None):
     """The opening on every screen at once: one loop, one clock, one key poll.
 
     Each screen gets its own Intro (its fonts and status band are sized for it), but
@@ -461,6 +461,12 @@ def opening(screens, keys, fallback=4.5):
             t = time.monotonic() - t0
             if t > end + 0.8:      # + short hold after "Connected 56k"
                 return
+            if app is not None:   # the intro's time is free: warm the feed behind it
+                app.pump()
+                try:
+                    app.warm()
+                except Exception:
+                    pass
             for scr, i in intros:
                 scr.show(i.frame(t))
             # Key polling with time-aware timeout
@@ -706,7 +712,7 @@ def run(screens, keys, shift, client=None):
                     app.multi = client
                     app.screens = screens
                     app.draw()                   # starts loading behind the intro
-                    opening(screens, keys)       # both screens at once, one span
+                    opening(screens, keys, app=app)       # both screens at once, one span
                     for scr in screens.all():
                         scr.old = None           # one full frame over any launcher leftovers
                     app.dirty = True
@@ -817,6 +823,16 @@ def run(screens, keys, shift, client=None):
                     hold[1] = mono + rate
             elif hold[0] is not None:
                 hold[0] = None
+            if os.path.exists("/tmp/czkeys.on"):     # a debug switch on the device, no redeploy
+                try:
+                    with open("/tmp/czkeys.log", "a") as fl:
+                        fl.write("%.2f evs=%s held=%s hold=%s page=%s sel=%s top=%s items=%d cursor=%s busy=%s err=%r\n" % (
+                            mono, list(evs), sorted(held), hold[0], type(page).__name__,
+                            getattr(page, "sel", ""), getattr(page, "top", ""),
+                            len(getattr(page, "items", []) or []), bool(getattr(page, "cursor", None)),
+                            getattr(page, "busy", ""), getattr(page, "err", "")))
+                except OSError:
+                    pass
             for k in evs:
                 if not app.key(k, shift()):
                     return

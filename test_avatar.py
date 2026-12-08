@@ -17,6 +17,8 @@ import cs
 import avatar
 
 TOK = "test-token"
+TMP = tempfile.mkdtemp(prefix="cz-avatar-")
+cs.PICS = os.path.join(TMP, "pics")          # the saved caches stay out of the real home
 P1 = "https://bunker.cyberspace.online/uploads/profile/u1/1-x.webp"
 PFP = {"u1": True, "u2": True, "u9": True}
 DOCS = {"u1": {"fields": {"profilePictureUrl": {"stringValue": P1}}},
@@ -60,7 +62,7 @@ class FakeApp:
         self.api = api or FakeApi()
         self.dirty = False
 
-    def job(self, fn, done):
+    def job(self, fn, done, low=False):
         r, err = None, None
         try:
             r = fn(self.api)
@@ -228,7 +230,7 @@ def test_clear(av):
 class SlowApp(FakeApp):
     """Keeps each job: the test decides when the worker and its answer run."""
 
-    def job(self, fn, done):
+    def job(self, fn, done, low=False):
         self.pending = (fn, done)
 
 
@@ -328,6 +330,23 @@ def test_picstore():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_persist():
+    """The url map and the pfp index are written and read back on the next launch."""
+    d = tempfile.mkdtemp(prefix="czav-")
+    old = cs.PICS
+    cs.PICS = os.path.join(d, "pics")
+    avatar.fetch_json = fake_fetch
+    try:
+        av = avatar.Avatars(FakeApp())
+        check(av.url("u1") is None, "persist: the first lookup is a miss")
+        av2 = avatar.Avatars(FakeApp())       # a new launch reads the saved file
+        check(av2.urls.get("u1", ("", ""))[1] == P1, "persist: the url survives a restart")
+        check(av2.pfp is not None and "u1" in av2.pfp[1], "persist: the pfp index survives too")
+    finally:
+        cs.PICS = old
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
     test_fetch_json()
     av = test_lookup()
@@ -341,6 +360,8 @@ def main():
     test_caps()
     test_clear_inflight()
     test_picstore()
+    test_persist()
+    shutil.rmtree(TMP, ignore_errors=True)
     print("ok", PASSED)
 
 
