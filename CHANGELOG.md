@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.1
+
+- **Song posts stand out:** a song's feed row shows its YouTube thumbnail (watch, youtu.be,
+  shorts and embed links) as the preview picture, and falls back to the post's own image
+  attachment when it has one; `i.ytimg.com` joins the allowed picture hosts. Its text is
+  drawn in the theme's accent colour (brighter in the terminal themes), its first line in
+  bold, so a song reads differently from a post. Opening one shows that picture too, as
+  tall as the body.
+- **Pictures load in parallel:** the API still has one worker, but picture fetches (feed
+  thumbnails, avatars, entry pictures) run on two workers of their own, so a screen fills
+  in about a third of the time instead of one fetch after another. Feed thumbnails always
+  use the two-colour look (an icon, not a photo), even when full pictures keep their
+  colours, and are processed on the worker.
+
 ## 0.8.0
 
 - **HDMI feed thumbnails:** a picture entry reserves a thumbnail column in the feed

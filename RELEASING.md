@@ -20,8 +20,8 @@ submission, but leave the manifest on the upstream version.
 ## 2. Test
 
 ```sh
-python -B test.py /tmp/cztest hd        # ok hd 118
-python -B test.py /tmp/cztest panel     # ok panel 117
+python -B test.py /tmp/cztest hd        # ok hd 119
+python -B test.py /tmp/cztest panel     # ok panel 118
 python native/test_czfast.py            # 15/15 on the PC DLL
 python perf/runloop/test_run.py         # headless run-loop smoke
 ```

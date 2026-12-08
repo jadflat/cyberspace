@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which
@@ -148,7 +148,7 @@ def set_theme(name):
     BG, FG, DIM, LINE, CODE = [tuple(bytes.fromhex(x)) for x in THEMES[name]]
     SEL = mix(BG, FG, .17)
     BAD = (255, 120, 110) if sum(BG) < 380 else (190, 20, 20)
-    SONG = mix(FG, BG, .35)               # song posts: a shade of the text colour, still readable
+    SONG = CODE if CODE != FG else mix(FG, (255, 255, 255) if sum(BG) < 380 else (0, 0, 0), .5)
 
 
 def set_size(name, key=None):
@@ -1277,10 +1277,15 @@ class Thumbs:
             return
         self.pending.add(url)
 
+        def work(a):
+            # the feed shows the pixel version; a thumbnail is an icon, so it keeps the
+            # two-colour look even when full pictures keep their colours
+            return raster(a.picture(url, w, h), dict(self.app.opts, imageColor=False))
+
         def done(r, err):
             self.pending.discard(url)
             if isinstance(r, Image.Image):
-                self.put(url, raster(r, self.app.opts))   # the feed shows the pixel version
+                self.put(url, r)
             else:
                 now = time.time()
                 self.failed[url] = now
@@ -1464,7 +1469,9 @@ class Entry:
             else:
                 for x in wrap(clean(e["title"])) if e.get("title") else ():
                     add(LH, "t", x, FG, True)
-                for it in md(e.get("content")) + [("p", s, "") for s in pics(e)]:
+                # the song's own picture first (a cover for the post), then its images
+                _sp = song_thumb(e)
+                for it in md(e.get("content")) + [("p", s, "") for s in ([_sp] if _sp else []) + pics(e)]:
                     if it[0] == "t":
                         add(LH, *it)
                         continue
@@ -1773,7 +1780,10 @@ class Entry:
             if hidden(cur) and self.mark not in self.shown:
                 self.app.say("Hidden: H shows it")
                 return True
-            src = [x[1] for x in md(cur.get("content")) if x[0] == "p"] + pics(cur)
+            src = [x[1] for x in md(cur.get("content")) if x[0] == "p"]
+            if song_thumb(cur):
+                src.append(song_thumb(cur))
+            src += pics(cur)
             if not src:
                 self.app.say("No pictures here")
                 return True
@@ -1996,6 +2006,7 @@ class App:
         self.reads = unread.ReadStore(READS)
         self.reads_fresh = not os.path.exists(READS)
         self.todo, self.done = queue.PriorityQueue(), queue.Queue()
+        self.pics = queue.PriorityQueue()         # background pictures: their own workers
         self._jobs = 0                            # keeps same-priority jobs in order
         self.stack, self.views, self.view, self.dirty, self.toast = [], None, 0, True, ("", 0)
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
@@ -2015,28 +2026,38 @@ class App:
         self.av = avatar.Avatars(self)              # profile pictures (Firestore url + dither)
         self.img = Image.new("RGB", (W, H))
         threading.Thread(target=self.work, daemon=True).start()
+        for _ in range(2):                        # pictures wait on the network, so run them in parallel
+            threading.Thread(target=self.work_pics, daemon=True).start()
         if self.api.ref:
             self.start()
         else:
             self.stack = [Login(self)]
 
-    # ---- network jobs: one at a time, results handled on the main thread
+    # ---- network jobs: API work one at a time, pictures on their own workers
     def job(self, fn, done, low=False):
         """Queue work for the worker. low: background pictures, which never delay a page."""
         self._jobs += 1
-        self.todo.put((1 if low else 0, self._jobs, fn, done))
+        (self.pics if low else self.todo).put((1 if low else 0, self._jobs, fn, done))
+
+    def _job_run(self, fn):
+        r, err, st = None, None, 0
+        try:
+            r = fn(self.api)
+        except Err as e:
+            err, st = str(e), e.status
+        except Exception as e:
+            err = f"{type(e).__name__}: {e}"
+        return r, err, st
 
     def work(self):
         while True:
             _, _, fn, done = self.todo.get()
-            r, err, st = None, None, 0
-            try:
-                r = fn(self.api)
-            except Err as e:
-                err, st = str(e), e.status
-            except Exception as e:
-                err = f"{type(e).__name__}: {e}"
-            self.done.put((done, r, err, st))
+            self.done.put((done,) + self._job_run(fn))
+
+    def work_pics(self):
+        while True:
+            _, _, fn, done = self.pics.get()
+            self.done.put((done,) + self._job_run(fn))
 
     def pump(self):
         while True:

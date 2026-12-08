@@ -104,8 +104,8 @@ built as a DLL by `native/build-pc.sh` for the tests.
 ## Tests
 
 ```sh
-python test.py /tmp/cztest hd        # ok hd 118
-python test.py /tmp/cztest panel     # ok panel 117
+python test.py /tmp/cztest hd        # ok hd 119
+python test.py /tmp/cztest panel     # ok panel 118
 python native/test_czfast.py         # 15/15 (PC DLL)
 python perf/runloop/test_run.py      # headless ui.run smoke
 ```

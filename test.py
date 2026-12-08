@@ -255,11 +255,13 @@ import tiles as _tiles
 assert _tiles._pic_url({"attachments": [{"type": "audio", "src": "https://youtu.be/x1"}]}) == C.yt_thumb("https://youtu.be/x1")
 assert _tiles._pic_url({"attachments": [{"type": "audio", "src": "https://x/y.mp3"},
                                         {"type": "image", "src": "https://bunker.cyberspace.online/z.png"}]}) == "https://bunker.cyberspace.online/z.png"
-# a song row is painted in the song shade, a plain row is not
+# a song row is painted in the song shade, a plain row is not (the header is the accent too,
+# so only the preview block is compared)
 def _row_px(song):
     im = C.Image.new("RGB", (C.W + 1, 2 * C.LH + 8))
     _tiles._paint_list(C.FastDraw(im), ("h", "r", "\u266a A - T", ""), im.height, song=song)
-    return [c for _, c in im.getcolors(1 << 20)]
+    body = im.crop((0, C.LH + 2, im.width, im.height))
+    return [c for _, c in body.getcolors(1 << 20)]
 assert C.SONG in _row_px(True)
 assert C.SONG not in _row_px(False)
 assert a.av.get("u0", _tiles._evh() - 2) is not None, "no avatar on the entry header"
@@ -994,6 +996,16 @@ assert shown is not None
 for u in urls:                              # new urls push the shown one out of the LRU
     e8.put_pic(u + "?2", C.Image.new("RGB", (800, 600), (9, 9, 9)))
 assert v.pic() is shown, "the shown picture did not survive eviction"
+a.stack = []
+# a song post's entry shows its own picture (the YouTube thumbnail), full height
+e9 = C.Entry(a, "p3", dict(post(3), content="",
+                           attachments=[{"type": "audio", "src": "https://youtu.be/x1"}]))
+e9.replies, e9.busy = [], False
+a.stack = [e9]
+a.draw(); settle()
+yt = C.yt_thumb("https://youtu.be/x1")
+assert yt in [u for _, u in e9.pic_at], e9.pic_at
+assert cnt(yt) == 1, PICS["calls"]
 a.stack = []
 # a long thread: every page loads, and the scroll reaches the true bottom
 e2 = C.Entry(a, "p2", post(2))
