@@ -145,12 +145,12 @@ def set_theme(name):
 
 
 def set_size(name, key=None):
-    """Sets the text size - one size for both screens. key=None means the screen being
-    used now; the other screen only stores the name (ui.setup() applies it when it is drawn)."""
+    """Sets one screen's text size. key=None means the screen being used now; the other
+    screen only stores the name (ui.setup() applies it when that screen is drawn)."""
     global F, FB, LH, COLS, TOP, BOT
     key = key or SIZE_KEY
     name = name if name in SIZES else "Normal"
-    PREF["size"] = PREF["size_hdmi"] = name      # the same size everywhere
+    PREF[key] = name
     if key != SIZE_KEY:
         return
     p = SIZES[name]
@@ -328,7 +328,6 @@ def load_ui():
         PREF["keys"] = keys_now()                # drop missing/duplicate entries
         if "size_hdmi" not in d:                 # first run after the split: inherit the panel's size
             PREF["size_hdmi"] = PREF["size"]
-        PREF["size_hdmi"] = PREF["size"]         # one text size everywhere now
     except (OSError, ValueError, TypeError):
         pass
     set_theme(PREF["theme"])
