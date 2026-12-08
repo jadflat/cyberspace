@@ -343,9 +343,8 @@ def _full_draw(self, d):
     """Full post mode: every row is as tall as its post, a pixel scroll."""
     page = cs.BOT - cs.TOP
     hs, pos, total = _full_geom(self)
-    key = cs.look()
     end = max(0, total - page)
-    top = max(0, min(int(self.tops.get(key, 0) or 0), end))
+    top = max(0, min(int(getattr(self, "fscroll", 0) or 0), end))
     sy = pos[self.sel] if self.sel < len(pos) else 0
     sh = hs[self.sel] if self.sel < len(hs) else cs.LH
     if sy + sh <= top:                  # the selected post is entirely above: bring it back
@@ -353,7 +352,7 @@ def _full_draw(self, d):
     elif sy >= top + page:              # entirely below: show it
         top = min(sy + sh - page if sh < page else sy, end)
     # otherwise it is at least partly visible: leave the scroll alone (a tall post is read)
-    self.tops[key] = top
+    # display only: fscroll belongs to the keys, and the other screen clamps for its own page
     i = 0
     while i + 1 < len(pos) and pos[i + 1] <= top:
         i += 1
@@ -377,25 +376,36 @@ def list_key(self, k):
         return _plain_key(self, k)
     page = cs.BOT - cs.TOP
     hs, pos, total = _full_geom(self)
-    key = cs.look()
     end = max(0, total - page)
-    top = max(0, min(int(self.tops.get(key, 0) or 0), end))
+    top = max(0, min(int(getattr(self, "fscroll", 0) or 0), end))
     sel = max(0, min(self.sel, len(hs) - 1))
     if step > 0 and pos[sel] + hs[sel] > top + page:
-        self.tops[key] = min(top + 2 * cs.LH, end)          # more of this post below: read on
+        self.fscroll = min(top + 2 * cs.LH, end)            # more of this post below: read on
     elif step < 0 and pos[sel] < top:
-        self.tops[key] = max(pos[sel], top - 2 * cs.LH)
+        self.fscroll = max(pos[sel], top - 2 * cs.LH)
     else:
         sel = max(0, min(len(hs) - 1, sel + step))
         self.sel = sel
         if step > 0 and pos[sel] + hs[sel] > top + page:
-            self.tops[key] = min(pos[sel] if hs[sel] >= page else max(0, pos[sel] + hs[sel] - page), end)
+            self.fscroll = min(pos[sel] if hs[sel] >= page else max(0, pos[sel] + hs[sel] - page), end)
         elif step < 0:
-            self.tops[key] = max(0, min(top, pos[sel]))
+            self.fscroll = max(0, min(top, pos[sel]))
     return True
 
 
+_plain_jump = cs.List.jump
+
+
+def list_jump(self, k):
+    """Home/End in full mode: move the shared scroll too (the draw clamps it per screen)."""
+    r = _plain_jump(self, k)
+    if _full():
+        self.fscroll = 0 if k == "home" else 1 << 30
+    return r
+
+
 cs.List.key = list_key
+cs.List.jump = list_jump
 
 
 def list_draw(self, d):

@@ -984,6 +984,7 @@ class List:
         self.app, self.title, self.path, self.row, self.open = app, title, path, row, open_
         self.extra, self.pagekey, self.keys, self.tip, self.pick = extra or {}, page, keys or {}, tip, pick
         self.size = max(1, min(100, int(size)))   # items per request (the feed asks 50)
+        self.fscroll = 0                 # Full post mode: the one scroll both screens show
         self.items, self.sel, self.top = [], 0, 0
         self.tops = {}
         self.rcache = {}
@@ -1020,6 +1021,8 @@ class List:
                 self.app.reads_fresh = False
             self.rcache.clear()
             self.tops.clear()
+            if not more:
+                self.fscroll = 0         # a fresh list starts at the top
             new = r.get("cursor")
             self.cursor = new if new != cur else None    # the same page again: the end
         if more:                                     # a page seen before costs no request
@@ -1350,8 +1353,8 @@ class Entry:
         got = self.layouts.get(k)
         if got is None:
             self.build()
-            got = self.layouts[k] = (self.rows, self.starts, self.total, self.pic_at)
-        self.rows, self.starts, self.total, self.pic_at = got
+            got = self.layouts[k] = (self.rows, self.starts, self.total, self.pic_at, self._page())
+        self.rows, self.starts, self.total, self.pic_at = got[:4]
 
     def build(self):
         self.rows, self.starts, self.pic_at, y = [], [], [], 0
@@ -1417,15 +1420,20 @@ class Entry:
         scroll = self.scroll if scroll is None else scroll
         return max([n for n, y in enumerate(self.starts) if y <= scroll] or [0])
 
-    def _view(self):
+    def _view(self, shared=False):
         """(scroll, stops, last): the scroll stops - row starts, and the exact bottom.
 
         The exact bottom is total - page, so the last row reaches the bottom of the
         screen like the feed's last item does, not just the first position where the
-        rest happens to fit."""
+        rest happens to fit. shared: keys may reach the furthest bottom of any built
+        layout, since the other screen's page can need more (its draw clamps for show)."""
         starts = [r[0] for r in self.rows] or [0]
         page = self._page()
         end = max(0, self.total - page)
+        if shared:
+            for got in self.layouts.values():
+                if len(got) > 4:
+                    end = max(end, got[2] - got[4])
         stops = [s for s in starts if s <= end]
         if not stops or stops[-1] < end:
             stops.append(end)
@@ -1491,7 +1499,7 @@ class Entry:
         self.layout()
         kk = look()
         self.scroll = self.ys.get(kk, self.scroll)
-        scroll, starts, last = self._view()
+        scroll, starts, last = self._view(shared=True)
         if k == "home":
             self.scroll, self.mark = 0, 0
         else:
@@ -1562,7 +1570,7 @@ class Entry:
         self.err = "" if k != "esc" else self.err
         step = {"up": -2, "down": 2, "left": -9, "right": 9, "space": 9}.get(k)
         if step:
-            scroll, stops, last = self._view()
+            scroll, stops, last = self._view(shared=True)
             page = self._page()
             i = 0
             for j, s in enumerate(stops):
@@ -2534,6 +2542,13 @@ class App:
         elif k in ("esc", "backspace"):
             if self.stack:
                 self.pop()
+            elif k == "esc" and self.big_screen() and side_on() and not self.side_focus:
+                # Esc moves from the page into the side panel (Tab does too, and Tab comes back)
+                self.side_focus = True
+                mk = list(menu_keys())
+                cur = VIEW_KEYS[self.view] if 0 <= self.view < len(VIEW_KEYS) else ""
+                self.side_sel = mk.index(cur) if cur in mk else 0
+                self.say("Side menu: up/down, Enter opens, Esc back")
             elif k == "esc":
                 return self.quit_key()
         else:

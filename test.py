@@ -272,6 +272,7 @@ a.view = 1
 go("enter")
 assert P().items
 go("esc")
+a.side_focus = False                    # Esc at the top focused the side menu (HDMI)
 a.view = 2
 go("enter")
 assert P().e
@@ -577,12 +578,12 @@ a.resize(*SIZE)
 a.draw()
 kk = C.look()
 assert feed_f.marker is not None, "full mode should set the marker"
-t0 = feed_f.tops[kk]
+t0 = feed_f.fscroll
 a.key("down"); a.draw()
-assert feed_f.tops[kk] > t0 and feed_f.sel == 0, "a press reads inside the tall post first"
+assert feed_f.fscroll > t0 and feed_f.sel == 0, "a press reads inside the tall post first"
 hs, pos, total = tiles._full_geom(feed_f)
 assert hs[0] > C.BOT - C.TOP, "the tall post is taller than one screen"
-feed_f.tops[kk] = pos[0] + hs[0] - (C.BOT - C.TOP)   # its end is visible now
+feed_f.fscroll = pos[0] + hs[0] - (C.BOT - C.TOP)   # its end is visible now
 a.key("down")
 assert feed_f.sel == 1, "the next press moves to the next post"
 a.key("up")
@@ -686,6 +687,11 @@ if HD:
     a.key("tab")
     assert a.side_focus                 # Enter had left the side menu, so Tab focuses it again
     a.key("tab")
+    assert not a.side_focus
+    # Esc moves from the page into the side panel too, and Esc there comes back
+    a.key("esc")
+    assert a.side_focus, "Esc should move into the side panel"
+    a.key("esc")
     assert not a.side_focus
 # HTML entities from the API are decoded; glyphs the font has no shape for are dropped
 assert C.clean("a &gt; b &lt; c &amp; d") == "a > b < c & d", C.clean("a &gt; b &lt; c &amp; d")

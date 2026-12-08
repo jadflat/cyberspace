@@ -34,6 +34,7 @@
   They show left of feed rows (as tall as the post's preview block) and entry headers (a little
   bigger) and on the profile page; Display > Avatars turns them off.
   Off-site picture URLs are skipped (only the picture hosts are fetched).
+- **Esc moves into the side panel** on HDMI (Esc there comes back; at the top of the menu it still asks to quit).
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **Keys match the official app where the hardware allows:** `E` shows hidden text (`H`
   stays), `W` watches the thread, and `S` saves in an entry (outside one it still toggles the

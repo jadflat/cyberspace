@@ -1276,6 +1276,12 @@ def feed_lines(app):
             for x in app.views or []:
                 if hasattr(x, "rcache"):
                     x.rcache.clear()          # the cached row strings were cut for the old count
+                if hasattr(x, "tops"):
+                    x.tops.clear()            # an index in one mode, pixels in the other
+                if hasattr(x, "fscroll"):
+                    x.fscroll = 0
+                if hasattr(x, "_hc"):
+                    x._hc.clear()
             app.restyle()
             app.say("Feed preview: full post" if v == "full"
                     else f"Feed preview: {v} line" + ("s" if v > 1 else ""))
