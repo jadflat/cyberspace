@@ -139,6 +139,7 @@ class Avatars:
 
     URL_CAP = 512         # uid -> url entries kept
     FAIL_CAP = 128        # failure marks kept
+    SRC_MAX = 256        # 64 px avatar sources kept (one download per url)
     IMG_CAP = 4 << 20     # bytes of dithered pictures kept
     IMG_MAX = 256        # ...and at most this many
     MAX_JOBS = 3         # jobs in flight at once (the worker also serves the feed)
@@ -146,6 +147,7 @@ class Avatars:
     def __init__(self, app):
         self.app = app
         self.urls = {}        # uid -> (when, url or "")
+        self.srcs = OrderedDict()   # url -> the 64 px source, LRU
         self.imgs = OrderedDict()   # (url, size, theme) -> picture, LRU
         self.ibytes = 0       # bytes held by imgs
         self.pfp = None       # (when, uids) the has-a-pfp index
@@ -305,25 +307,38 @@ class Avatars:
         im = self.imgs.get(k)
         if im is not None:
             self.imgs.move_to_end(k)      # a shown picture is the last to be evicted
-        else:
-            self._want_img(u, size)
+            return im
+        src = self._src(u)                # one download per url, then local dithers
+        if src is None:
+            return None
+        im = dither(src, size, cs.FG, cs.BG)
+        self._put_img(k, im)
         return im
 
-    def _want_img(self, url, size):
-        k = self._img_key(url, size)
-        fg, bg = cs.FG, cs.BG       # the colours of the theme now, not when the worker runs
+    def _src(self, url):
+        """The 64 px source of one url, or None (a miss starts the one fetch)."""
+        im = self.srcs.get(url)
+        if im is not None:
+            self.srcs.move_to_end(url)
+        else:
+            self._want_src(url)
+        return im
 
+    def _want_src(self, url):
         def work(api):
-            return dither(api.picture(url, size, size), size, fg, bg)
+            return api.picture(url, SIZE, SIZE)
 
         def done(r):
-            self._put_img(k, r)
-        self._job(("img",) + k, work, done)
+            self.srcs[url] = r
+            while len(self.srcs) > self.SRC_MAX:
+                self.srcs.popitem(last=False)
+        self._job(("src", url), work, done)
 
     def clear(self):
         """Forget everything: urls, pictures, the index and any failure."""
         self.gen += 1
         self.urls.clear()
+        self.srcs.clear()
         self.imgs.clear()
         self.ibytes = 0
         self.pfp = None

@@ -788,6 +788,26 @@ for _ in range(50):
     e2.key("up")
     assert -1 <= e2.mark - old <= 0, ("the highlight skipped a reply going up", old, e2.mark)
 a.stack = []
+# a rate-limited page (429) falls back to the cached answer instead of stopping the feed
+cd = os.path.join(T, "c429")
+oc = K.Cache(cd, ttl=600)
+
+
+class Api429:
+    def call(self, *a, **k):
+        raise C.Err("Too many requests: wait a minute", 429)
+
+
+o = K.Offline(Api429(), oc)
+key429 = oc.key("GET", "/posts", {"limit": 20}, None)
+oc.put(key429, {"data": [1], "cursor": "x"})
+got = o.call("GET", "/posts", limit=20)
+assert got.get("_offline") and got.get("data") == [1], got
+try:
+    o.call("GET", "/uncached")
+    assert False, "an uncached 429 was swallowed"
+except C.Err as ex:
+    assert ex.status == 429, ex.status
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))
 assert C.Api().tok == "stale"

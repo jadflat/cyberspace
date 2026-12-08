@@ -115,6 +115,7 @@ def test_lookup():
     check(av.url("u1") == P1, "the looked-up url is cached")
     check(sum(is_index(u) for u in CALLS) == 1, "the pfp index is fetched once")
     check(av.get("u1", 16) is None, "the first get() is a miss")
+    av.get("u1", 16)                        # the 64 px source lands, then the dither
     im = av.get("u1", 16)
     check(im is not None and im.size == (16, 16) and im.mode == "RGB",
           "get() returns a 16x16 RGB avatar")
@@ -176,8 +177,8 @@ def test_failure(av):
     check(av2.get("u1", 16) is None, "a picture miss is None")
     av2.get("u1", 16)
     check(api.tries == 1, "a picture failure is not retried at once")
-    check(("img", P1, 16, cs.PREF.get("theme", "")) in av2.fails,
-          "the picture failure is remembered under its theme key")
+    check(("src", P1) in av2.fails,
+          "the picture failure is remembered under its url key")
 
 
 def test_toggle(av):
@@ -246,8 +247,7 @@ def test_theme_key():
         a = av.get("u1", 16)
         check(a is not None, "theme A: the picture landed")
         cs.set_theme("High contrast")
-        check(av.get("u1", 16) is None, "theme B: the same url is a miss again")
-        b = av.get("u1", 16)
+        b = av.get("u1", 16)              # the source is cached: only a local redither
         check(b is not None and b.tobytes() != a.tobytes(), "theme B gives its own colours")
         check(len([k for k in av.imgs if k[0] == P1]) == 2, "two themes, two images")
     finally:

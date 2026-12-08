@@ -333,6 +333,13 @@ class Offline:
                 r = self.call0(m, path, body, **params)
             except Exception as e:
                 if not _net(e):
+                    if key is not None and getattr(e, "status", 0) == 429:
+                        old = self.cache.stale(key)      # rate limited: the saved page still reads
+                        if old is not None:
+                            if isinstance(old, dict):
+                                old = dict(old)
+                                old["_offline"] = True
+                            return old
                     raise                   # a refusal keeps its status: 401 still logs out
                 err = e
                 continue

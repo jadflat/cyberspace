@@ -981,7 +981,7 @@ class List:
         self.cursor, self.busy, self.loaded, self.err, self.gen = None, False, False, "", 0
 
     def load(self, more=False):
-        if self.busy or (more and not self.cursor):
+        if self.busy or (more and not self.cursor) or (more and getattr(self.app, "hold", 0) > time.time()):
             return
         self.busy, self.err = True, ""
         cur = self.cursor if more else None
@@ -1802,6 +1802,7 @@ class App:
         self._jobs = 0                            # keeps same-priority jobs in order
         self.stack, self.views, self.view, self.dirty, self.toast = [], None, 0, True, ("", 0)
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
+        self.hold = 0                        # no more page loads before this time (a 429)
         self.multi = None                    # the czmulti client when two-app mode is on
         self.audio = None                    # the music player: keeps playing after a post is left
         self.audio_dl = None                 # (got, total) while a track downloads
@@ -1850,6 +1851,8 @@ class App:
             self.dirty = True
             if isinstance(r, dict) and r.get("_offline"):
                 self.say("Offline: showing cached")
+            if st == 429:
+                self.hold = time.time() + 60      # the API said wait: stop asking for pages
             done(r, err)
             if st == 401 and not self.api.ref and self.views:
                 self.clear()
