@@ -794,7 +794,10 @@ oc = K.Cache(cd, ttl=600)
 
 
 class Api429:
+    calls = 0
+
     def call(self, *a, **k):
+        Api429.calls += 1
         raise C.Err("Too many requests: wait a minute", 429)
 
 
@@ -803,11 +806,35 @@ key429 = oc.key("GET", "/posts", {"limit": 20}, None)
 oc.put(key429, {"data": [1], "cursor": "x"})
 got = o.call("GET", "/posts", limit=20)
 assert got.get("_offline") and got.get("data") == [1], got
+assert Api429.calls == 1, Api429.calls
+n = Api429.calls
+assert o.call("GET", "/posts", limit=20).get("data") == [1], "the cached page reads during the hold"
+assert Api429.calls == n, "a request was made during the rate-limit hold"
 try:
     o.call("GET", "/uncached")
     assert False, "an uncached 429 was swallowed"
 except C.Err as ex:
     assert ex.status == 429, ex.status
+assert Api429.calls == n, "the hold still made a request"
+o.until = 0                             # the minute is over: it asks again
+try:
+    o.call("GET", "/uncached")
+    assert False
+except C.Err:
+    pass
+assert Api429.calls == n + 1, Api429.calls
+# a page already on disk costs no request (what the intro warm is for while scrolling)
+cpg = a.cache = K.Cache(os.path.join(T, "cpages"))
+feed2 = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
+a.views, a.stack, a.view = [feed2], [], 0
+cpg.put(cpg.key("GET", "/posts", {"limit": 20, "cursor": "dz"}, None),
+        {"data": [post(77)], "cursor": "dy"})
+feed2.cursor = "dz"
+nposts = len([l for l in log if l[1] == "/v1/posts"])
+feed2.load(True)
+assert len([l for l in log if l[1] == "/v1/posts"]) == nposts, "a cached page went to the network"
+assert any(x.get("postId") == "p77" for x in feed2.items), feed2.items
+a.cache = None
 # logging out must also drop the legacy copy, or adopt() logs the user back in
 C.json.dump({"idToken": "stale", "refreshToken": "r"}, open(C.OLD_CONF, "w"))
 assert C.Api().tok == "stale"

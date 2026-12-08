@@ -314,6 +314,7 @@ class Offline:
         self.api, self.cache = api, cache
         self.tries, self.delay = max(1, int(tries)), delay
         self.read_through = read_through    # False: always ask the network first
+        self.until = 0                     # a 429 holds the network off until this time
 
     def call(self, method, path, body=None, **params):
         m = str(method).upper()
@@ -321,6 +322,13 @@ class Offline:
         key = None
         if get and not str(path).startswith(NEVER):
             key = self.cache.key(m, path, params, body)
+            if time.time() < self.until:
+                # rate limited: the saved answer if we have it, and no request that would
+                # keep the limit running
+                hit = self.cache.stale(key)
+                if hit is not None:
+                    return hit
+                raise Err("Too many requests: wait a minute", 429)
             if self.read_through:
                 hit = self.cache.get(key)
                 if hit is not None:
@@ -334,7 +342,8 @@ class Offline:
             except Exception as e:
                 if not _net(e):
                     if key is not None and getattr(e, "status", 0) == 429:
-                        old = self.cache.stale(key)      # rate limited: the saved page still reads
+                        self.until = time.time() + 60     # wait out the limit
+                        old = self.cache.stale(key)      # the saved page still reads
                         if old is not None:
                             if isinstance(old, dict):
                                 old = dict(old)

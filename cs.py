@@ -964,6 +964,14 @@ def rows_of(r):
     return [x for x in d if isinstance(x, dict) and not x.get("deleted")] if isinstance(d, list) else []
 
 
+def cached_call(app, method, path, body=None, **q):
+    """A fresh answer already on disk, or None: paging re-reads what it has (R stays fresh)."""
+    c = getattr(app, "cache", None)
+    if c is None:
+        return None
+    return c.get(c.key(method, path, q, body))
+
+
 def new_entry(app):
     import more
     return more.new_entry(app)
@@ -971,17 +979,18 @@ def new_entry(app):
 
 class List:
     """A list from the API, 20 at a time. row(item) = (header, right, line 1, line 2)."""
-    def __init__(self, app, title, path, row, open_, extra=None, page="cursor", keys=None, tip="", pick=None, fill=None):
+    def __init__(self, app, title, path, row, open_, extra=None, page="cursor", keys=None, tip="", pick=None, fill=None, size=20):
         self.fill = fill                 # called for each row on the screen
         self.app, self.title, self.path, self.row, self.open = app, title, path, row, open_
         self.extra, self.pagekey, self.keys, self.tip, self.pick = extra or {}, page, keys or {}, tip, pick
+        self.size = max(1, min(100, int(size)))   # items per request (the feed asks 50)
         self.items, self.sel, self.top = [], 0, 0
         self.tops = {}
         self.rcache = {}
         self.cursor, self.busy, self.loaded, self.err, self.gen = None, False, False, "", 0
 
     def load(self, more=False):
-        if self.busy or (more and not self.cursor) or (more and getattr(self.app, "hold", 0) > time.time()):
+        if self.busy or (more and not self.cursor):
             return
         self.busy, self.err = True, ""
         cur = self.cursor if more else None
@@ -989,7 +998,7 @@ class List:
         g = self.gen
         if not more and hasattr(self.app, "thumbs"):
             self.app.thumbs.clear_failed()        # re-opening a list retries a failed picture
-        q = dict(self.extra, limit=20)
+        q = dict(self.extra, limit=self.size)
         q[self.pagekey] = cur
 
         def done(r, err):
@@ -1013,6 +1022,11 @@ class List:
             self.tops.clear()
             new = r.get("cursor")
             self.cursor = new if new != cur else None    # the same page again: the end
+        if more:                                     # a page seen before costs no request
+            hit = cached_call(self.app, "GET", self.path, **q)
+            if hit is not None:
+                done(hit, None)
+                return
         self.app.job(lambda a: a.call("GET", self.path, **q), done)
 
     def rowof(self, it):
@@ -1296,7 +1310,13 @@ class Entry:
             self.mark = min(self.mark, len(self.replies))
             new = r.get("cursor")
             self.cursor = new if new != c else None    # the same page again: the end
-        self.app.job(lambda a: a.call("GET", f"/posts/{quote(self.pid, safe='')}/replies", limit=20, cursor=c), done)
+        path = f"/posts/{quote(self.pid, safe='')}/replies"
+        if more:
+            hit = cached_call(self.app, "GET", path, limit=20, cursor=c)
+            if hit is not None:
+                done(hit, None)
+                return
+        self.app.job(lambda a: a.call("GET", path, limit=20, cursor=c), done)
 
     def layout(self):
         """Builds (or reuses) the rows for the screen that is drawing now."""
@@ -1523,14 +1543,16 @@ class Entry:
             top = self._top_block(scroll)
             lo = self.starts[self.mark] if self.mark < n else 0
             hi = self.starts[self.mark + 1] if self.mark + 1 < n else self.total
+            # inside one reply a press moves half a page, so a long one passes in a few presses
+            span = max(abs(step), (page // LH) // 2)
             if step > 0 and hi > scroll + page:
                 # more of this reply below the fold: keep reading it
-                self.scroll = self.ys[kk] = stops[max(0, min(last, i + step))]
-                self.mark = max(self.mark, self._top_block(self.scroll))
+                self.scroll = self.ys[kk] = stops[max(0, min(last, i + span))]
+                self.mark = max(self.mark, min(self._top_block(self.scroll), self.mark + 1))
             elif step < 0 and self.mark > top:
                 self.mark -= 1              # walk the highlight back before moving the view
             elif step < 0 and scroll > lo:
-                self.scroll = self.ys[kk] = stops[max(0, min(last, i + step))]
+                self.scroll = self.ys[kk] = stops[max(0, min(last, i - span))]
             elif step > 0 and self.mark < n - 1:
                 # the reply is read: the next one, scrolling only when it is not on screen
                 self.mark += 1
@@ -1802,7 +1824,6 @@ class App:
         self._jobs = 0                            # keeps same-priority jobs in order
         self.stack, self.views, self.view, self.dirty, self.toast = [], None, 0, True, ("", 0)
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
-        self.hold = 0                        # no more page loads before this time (a 429)
         self.multi = None                    # the czmulti client when two-app mode is on
         self.audio = None                    # the music player: keeps playing after a post is left
         self.audio_dl = None                 # (got, total) while a track downloads
@@ -1851,8 +1872,6 @@ class App:
             self.dirty = True
             if isinstance(r, dict) and r.get("_offline"):
                 self.say("Offline: showing cached")
-            if st == 429:
-                self.hold = time.time() + 60      # the API said wait: stop asking for pages
             done(r, err)
             if st == 401 and not self.api.ref and self.views:
                 self.clear()
@@ -1867,7 +1886,7 @@ class App:
         import more
         self.clear()
         self.view = 0
-        self.views = [List(self, "Feed", "/posts", self.post_row, self.open_post),
+        self.views = [List(self, "Feed", "/posts", self.post_row, self.open_post, size=50),
                       List(self, "Topics", "/topics", self.topic_row, self.open_topic),
                       List(self, "Notices", "/notifications", self.note_row, self.open_note),
                       List(self, "Saved", "/bookmarks", self.saved_row, self.open_saved),
