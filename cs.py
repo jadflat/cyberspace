@@ -1083,10 +1083,10 @@ class List:
         if self.tip:
             return self.tip
         if self.path == "/notifications":
-            return "Enter open  A all read  O only new  / filter"
+            return "Enter open  A all read  O only new  T top  / filter"
         if self.path == "/bookmarks":
-            return "Enter open  Del remove  / filter  R refresh"
-        return "Enter open  N write  / filter  R refresh"
+            return "Enter open  Del remove  T top  / filter  R refresh"
+        return "Enter open  N write  T top  / filter  R refresh"
 
     def jump(self, k):
         self.sel = 0 if k == "home" else max(0, len(self.items) - 1)
@@ -1519,7 +1519,7 @@ class Entry:
         self.app.job(fetch, done)
 
     def hint(self):
-        return self.err or "N/P replies  R reply  S save  U author  I viewer  H hidden  Enter menu"
+        return self.err or "R reply  S save  W watch  N/P reply  I viewer  E hidden  T top  Enter menu"
 
     def key(self, k):
         if self.e is None:
@@ -1594,6 +1594,8 @@ class Entry:
         elif k == "enter":
             import more
             more.entry_menu(self, cur, rid)
+        elif k == "t":                   # top: the device has no Home key
+            self.jump("home")
         elif k in ("c", "h", "e"):        # E is the official key, H (and C) stay aliases
             self.shown ^= {self.mark}
             self.layouts.clear()
@@ -2322,7 +2324,11 @@ class App:
             d.line((0, BOT, W, BOT), fill=LINE)
             tw = d.textlength(cnt, font=UF) if cnt else 0
             n = max(8, int((W - 18 - tw) / UF.getlength("M")))   # keep the counter's room
-            d.text((5, BOT + 1), (t or tip)[:n], font=UF,
+            s = t or tip
+            if len(s) > n:                                    # cut on a word, never mid-word
+                cut = s[:n - 1]
+                s = (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "\u2026"
+            d.text((5, BOT + 1), s, font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
             sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
             sig["count"] = None                       # the foot fill covered the counter

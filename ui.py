@@ -196,8 +196,6 @@ class App(cs.App):
         for key, lab in reversed(segs):
             cw = UF.getlength(key) + S(20)
             self._foot_x -= S(20) + cw + S(8) + UF.getlength(lab)
-        foot = (t or tip, bool(t), bool(getattr(p, "err", "")), segs)
-        self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
         # The list's "4/20" would keep the damage box full-screen while scrolling, so it is
         # a part of its own and holds still during a key burst (it updates when the burst ends).
         cnt = p.count() if hasattr(p, "count") else ""
@@ -205,11 +203,13 @@ class App(cs.App):
                 and getattr(self, "_cnt", None) is not None):
             cnt = self._cnt
         self._cnt, self._cnt_page = cnt, p
+        ctw = int(UF.getlength(cnt)) if cnt and not t else 0
+        foot = (t or tip, bool(t), bool(getattr(p, "err", "")), segs, ctw)
+        self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
         if cnt and not t:
             cx = self._foot_x - S(8)
-            tw = int(UF.getlength(cnt))
             # the counter's own box only: the old 200 px wipe erased the hint under it
-            self.part("count", (cnt, cx), (cx - tw - S(4), y1, cx + S(2), h),
+            self.part("count", (cnt, cx), (cx - ctw - S(4), y1, cx + S(2), h),
                       lambda d: d.text((cx - d.textlength(cnt, font=UF), y1 + S(12)), cnt,
                                        font=UF, fill=cs.DIM))
         else:
@@ -310,7 +310,7 @@ class App(cs.App):
         d.text((x, y1 - S(38)), clock, font=UF, fill=cs.DIM)
 
     def foot(self, d, foot, y1):
-        t, toast, bad, segs = foot
+        t, toast, bad, segs, ctw = foot
         y = y1 + S(8)
         if toast:
             d.rectangle((S(MX) - S(8), y, self.w - S(MX) + S(8), y + S(34)), fill=cs.FG)
@@ -325,8 +325,8 @@ class App(cs.App):
             d.text((x + S(10), y + S(4)), key, font=UF, fill=cs.FG)
             d.text((x + cw + S(8), y + S(4)), lab, font=UF, fill=cs.DIM)
             x += cw + S(8) + d.textlength(lab, font=UF) + S(20)
-        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF,
-                                      self._foot_x - S(MX) - S(10)),
+        room = self._foot_x - S(MX) - S(10) - (ctw + S(14) if ctw else 0)
+        d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF, room),
                font=UF, fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
 
     def launch_guest(self, name, screen):
