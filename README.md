@@ -14,8 +14,8 @@ On HDMI (1280×720), the wide layout with the side bar:
 
 - Feed, topics, notices, saved posts, user profiles and long entries (markdown,
   code blocks, pictures, a picture viewer). The HDMI feed shows a thumbnail for
-  picture posts, and pictures are cached on disk (Display shows the size and can
-  clear it).
+  picture posts, a post's pictures load as it opens, and pictures are cached on
+  disk (Display shows the size and can clear it).
 - Reply, write a post, C-Mail and cIRC chat; replies are threaded, unread feed
   posts get a dot, and `/` filters any list.
 - Works offline for ten minutes on the last answers, and autosaves drafts.
@@ -49,7 +49,7 @@ Manual install without the package manager: copy the folder to
 
 | Key | What |
 |---|---|
-| `Tab` | the side menu takes up/down (scrolling opens each entry); `Tab` again goes back across |
+| `Tab` | the side menu takes up/down (the five views switch as it scrolls); `Tab` again goes back across |
 | `1`–`2` / `3`–`4` | panel / HDMI text size down-up |
 | `5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
 | `1`–`8` while the side menu is focused | open that entry, in the order the side bar lists it |

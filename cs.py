@@ -1188,6 +1188,7 @@ class Entry:
         self.layouts, self.shown = {}, set()
         self.imgs, self.pstate = OrderedDict(), {}   # url -> picture (LRU) and loading/error marks
         self.ibytes, self.igen = 0, 0     # bytes held, and the generation that drops a late answer
+        self.pic_at = []                 # (row y, url) of the pictures in the layout being drawn
         if e is None:
             def done(r, err):
                 if err:
@@ -1234,6 +1235,17 @@ class Entry:
             self.app.dirty = True
         self.app.job(lambda a: a.picture(url, w or PICW), done)
 
+    def load_visible(self):
+        """Auto-load the pictures on the screen: opening a post loads its first pictures,
+        scrolling loads the rest as they come into view (loaded ones cost nothing)."""
+        page = self._page()
+        end = self.scroll + page
+        for y, url in self.pic_at:
+            if y > end:
+                break
+            if y + LH >= self.scroll:
+                self.want_pic(url)
+
     def drop_pics(self):
         """Leaving the entry: free its pictures and drop the answers still on their way."""
         self.igen += 1
@@ -1268,11 +1280,11 @@ class Entry:
         got = self.layouts.get(k)
         if got is None:
             self.build()
-            got = self.layouts[k] = (self.rows, self.starts, self.total)
-        self.rows, self.starts, self.total = got
+            got = self.layouts[k] = (self.rows, self.starts, self.total, self.pic_at)
+        self.rows, self.starts, self.total, self.pic_at = got
 
     def build(self):
-        self.rows, self.starts, y = [], [], 0
+        self.rows, self.starts, self.pic_at, y = [], [], [], 0
 
         def add(h, *r):
             nonlocal y
@@ -1295,6 +1307,7 @@ class Entry:
                     if it[0] == "t":
                         add(LH, *it)
                         continue
+                    self.pic_at.append((y, it[1]))
                     im = self.pic(it[1])
                     if isinstance(im, Image.Image):
                         add(im.height + 4, "i", raster(im, self.app.opts))
@@ -1350,6 +1363,7 @@ class Entry:
         end = TOP + page
         scroll, _, _ = self._view()
         self.scroll = self.ys[kk] = scroll
+        self.load_visible()
         blk = 0
         for r in self.rows:
             while blk + 1 < len(self.starts) and self.starts[blk + 1] <= r[0]:
@@ -2207,8 +2221,8 @@ class App:
         return bool(getattr(scr, "big", None)) if scr is not None else W >= 640
 
     def side_key(self, k, shift=False):
-        """Tab focuses the HDMI side menu: up/down move in it and open the entry, Enter opens
-        it too, Tab goes across. True when the key was used here (so the page never sees it)."""
+        """Tab focuses the HDMI side menu: up/down move in it (the five views switch as they
+        scroll), Enter opens the entry, Tab goes across. True when the key was used here."""
         if self.stack or not (self.big_screen() and side_on()):
             self.side_focus = False
             return False
@@ -2218,7 +2232,7 @@ class App:
             if self.side_focus:
                 cur = VIEW_KEYS[self.view] if 0 <= self.view < len(VIEW_KEYS) else ""
                 self.side_sel = mk.index(cur) if cur in mk else 0
-                self.say("Side menu: up/down opens, Tab goes back")
+                self.say("Side menu: up/down, Enter opens, Tab goes back")
             else:
                 self.say("")
             return True
@@ -2226,8 +2240,10 @@ class App:
             return False
         if k in ("up", "down") and mk:
             self.side_sel = ((self.side_sel - 1) if k == "up" else (self.side_sel + 1)) % len(mk)
-            import more
-            more.menu_open(self, mk[min(self.side_sel, len(mk) - 1)])   # scrolling opens too
+            key = mk[min(self.side_sel, len(mk) - 1)]
+            if key in VIEW_KEYS:        # a view switches as it scrolls; a page waits for Enter
+                import more
+                more.menu_open(self, key)
             return True
         if k in ("enter", "space", "right") and mk:
             key = mk[min(self.side_sel, len(mk) - 1)]

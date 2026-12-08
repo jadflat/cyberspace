@@ -11,10 +11,12 @@
 - **The viewer reaches every picture:** `I` opens the viewer over all of an entry's pictures
   and loads them on demand (an 8 MB LRU in the entry), so an entry with 30 pictures works;
   the page keeps the picture it shows even when the cache evicts it.
+- **Pictures load when a post opens:** the pictures on screen start loading as soon as an
+  entry is shown (and more as you scroll), so `I` is only for the viewer.
 - **The marked post or reply is highlighted as a whole block** (tint plus a left bar), so it
   is clear which one R replies to, B saves and U opens.
-- **Scrolling the side bar opens its entries:** while Tab focuses the HDMI side menu, up/down
-  opens each entry as it is highlighted (Enter still works).
+- **Scrolling the side bar switches views:** while Tab focuses the HDMI side menu, up/down
+  moves and the five views switch as they scroll; a page (Chat, Display...) still opens with Enter.
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **The version shows under the title on both intros**, HDMI included and scaled for the
   big screen.

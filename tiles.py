@@ -356,6 +356,7 @@ def entry_draw(self, d):
     end = cs.TOP + page
     scroll, _, _ = self._view()
     self.scroll = scroll
+    self.load_visible()
     blk = 0
     for r in self.rows:
         while blk + 1 < len(self.starts) and self.starts[blk + 1] <= r[0]:

@@ -21,10 +21,12 @@
   url in the entry and loads them on demand (the first four eagerly). The viewer keeps the
   picture on screen even after an LRU eviction. `ui.App.push` drops the other entries'
   pictures through `Entry.drop_pics()` (which also drops answers still on their way).
+- **Pictures load when a post opens:** `Entry.load_visible()` wants the pictures of the rows
+  on screen as soon as an entry is drawn (and more as it scrolls); `I` is only the viewer.
 - **The marked post or reply is highlighted as a whole block** in an entry (SEL tint plus a
   3 px CODE bar), not just its header, so it is clear which one R replies to, B saves, U opens.
-- **Scrolling the HDMI side bar opens its entries:** with Tab focus on the side menu,
-  up/down opens each entry as it is highlighted (Enter still works).
+- **Scrolling the HDMI side bar switches views:** with Tab focus on the side menu, up/down
+  moves and the five views switch as they scroll; a page still opens with Enter.
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **The intro shows the version under the title on both screens**, HDMI included and scaled
   for the big screen.

@@ -617,7 +617,7 @@ if HD:
     assert not C.side_on() and C.W >= old_w, (C.side_on(), C.W, old_w)
     a.key("s")
     assert C.side_on()
-    # Tab focuses the side bar; scrolling opens each entry (a view switches at once)
+    # Tab focuses the side bar: the five views switch as it scrolls, a page waits for Enter
     a.stack, a.view = [], 0
     a.views = [feed] * 5
     C.set_menu(C.MENU_DEFAULT)
@@ -627,6 +627,14 @@ if HD:
     assert a.view == 1, a.view
     a.key("up")
     assert a.view == 0, a.view
+    for _ in range(5):              # the 6th entry is Search: a page, not a view
+        a.key("down")
+    assert not a.stack, a.stack
+    a.key("enter")
+    assert a.stack and isinstance(a.page(), M.Form) and a.page().title == "Search", type(a.page())
+    a.key("esc")
+    a.key("tab")
+    assert a.side_focus                 # Enter had left the side menu, so Tab focuses it again
     a.key("tab")
     assert not a.side_focus
 # HTML entities from the API are decoded; glyphs the font has no shape for are dropped
