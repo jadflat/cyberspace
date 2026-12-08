@@ -4,6 +4,8 @@ A reader and writer for **cyberspace.online** on the M5Stack **Cardputer Zero**:
 the feed, topics, notices, saved posts, long entries, replies, C-Mail and cIRC —
 on the built-in **320×170** panel and a **1280×720** HDMI screen at the same time.
 
+![The opening](screenshots/intro.gif)
+
 ![Feed on the Cardputer Zero](screenshots/feed.png)
 
 On HDMI (1280×720), the wide layout with the side bar:
@@ -13,9 +15,10 @@ On HDMI (1280×720), the wide layout with the side bar:
 ## Features
 
 - Feed, topics, notices, saved posts, user profiles and long entries (markdown,
-  code blocks, pictures, a picture viewer). The HDMI feed shows a thumbnail for
-  picture posts, a post's pictures load as it opens, and pictures are cached on
-  disk (Display shows the size and can clear it).
+  code blocks, pictures, a picture viewer). Both feeds show a thumbnail for
+  picture and song posts (a song's is its YouTube picture), a post's pictures
+  load as it opens, and pictures are cached on disk (Display shows the size and
+  can clear it).
 - Profile pictures are read from Firebase with your own token and dithered in the
   theme's two colours beside entry author names and on profiles (Display > Avatars).
 - Reply, write a post, C-Mail and cIRC chat; replies are threaded, unread feed
@@ -25,7 +28,8 @@ On HDMI (1280×720), the wide layout with the side bar:
   two screens; `Alt+Tab` moves the keyboard and the version dot shows who has
   it. Without the broker nothing changes.
 - Both screens live at once: the panel keeps the text UI, HDMI gets the wide
-  layout with a side bar. Each screen has its own text size (nine steps, up to 34 px on HDMI).
+  layout with a side bar. Each screen has its own text size (fifteen steps on
+  the panel, ten on the HDMI, up to 34 px there).
 - The **More** tab is a section grid (Discussions, Interests, Notices, Saved,
   Forums, Following, Friends, Watching, Mail, Chat, My guilds, Notes, Programs,
   New entry, Me, Search, Display, Settings) so the whole site is one key away.
@@ -37,7 +41,7 @@ On HDMI (1280×720), the wide layout with the side bar:
 The release ships as a Debian package (the Cardputer Zero store format):
 
 ```sh
-sudo apt install ./cyberspace_0.7.4_arm64.deb
+sudo apt install ./cyberspace_0.8.0_arm64.deb
 ```
 
 The app then appears as **Cyberspace** in APPLaunch. It needs `python3`,
@@ -100,8 +104,8 @@ built as a DLL by `native/build-pc.sh` for the tests.
 ## Tests
 
 ```sh
-python test.py /tmp/cztest hd        # ok hd 116
-python test.py /tmp/cztest panel     # ok panel 115
+python test.py /tmp/cztest hd        # ok hd 118
+python test.py /tmp/cztest panel     # ok panel 117
 python native/test_czfast.py         # 15/15 (PC DLL)
 python perf/runloop/test_run.py      # headless ui.run smoke
 ```

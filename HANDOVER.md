@@ -36,17 +36,39 @@
   page entry preloads it (`App.preload`, `App.pre`), and Enter switches to the ready page.
 - **An entry scrolls to the true bottom:** `Entry._view` returns row starts plus the exact
   bottom (`total - page`), and partially visible top rows are drawn (Pillow clips them).
+- **Both screens scroll an entry to their own bottom:** `Entry.ys` is per layout
+  (`look()`), keys move in the panel's own line height (`screens.primary()`), and
+  `Entry.sync_scroll` gives every other layout the same place - `Entry._same_place` maps the
+  top edge (the first visible line) to the same part of the same block in its own line
+  height and clamps to its own `total - page`; the HDMI (taller page) reaches its end first
+  and holds. `entry_draw` fills a missing place from another layout (the smallest page is
+  the panel), never from a pixel value of a different line height. A post of many short
+  lines is taller on the HDMI; both screens reach their own bottom together. `jump` and
+  `goto_end` set each screen's own top/end. A two-screen test loop must `setup()` the panel
+  again before the next key, like `ui.run()` does after drawing both screens.
+- **Song posts:** `cs.song_thumb` gives a song's own picture (the YouTube thumbnail of an
+  audio attachment or a YouTube link in the text; `i.ytimg.com` is an allowed picture
+  host) and `tiles._pic_url` falls back to the post's image attachment. `cs.is_song` marks
+  the row: its text is drawn in `cs.SONG`, a shade of the theme's text colour
+  (`mix(FG, BG, .35)`), and the row-tile key carries that flag.
+- **Feed rows fill the body:** `tiles.row_h` grows the configured preview lines to share
+  the body height, and `_paint_list` draws `(rh - 4) // LH - 1` lines; `_avh` follows.
+- **Feed thumbnails are contained, per size:** `Thumbs.fits` keeps each screen's fitted
+  copy (`(url, w, h)`), and `put` drops the stale ones - a fit is never written back over
+  the fetched picture (that write-back zoomed and degraded it on every screen switch).
+  Entry pictures are fitted per screen too, up to the full body height.
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **The intro shows the version under the title on both screens**, HDMI included and scaled
-  for the big screen.
+  for the big screen. `tools/intro_gif.py` renders the opening as `screenshots/intro.gif`.
 
 ## State right now
 
-- `0.8.0` is committed and pushed, deployed to both board copies
+- `0.8.0` is the released tree (tag `v0.8.0`), deployed to both board copies
   (`/home/pi/czapps/cyberspace` and `/usr/share/cyberspace`) and running.
-- Tests: PC `ok hd 116` and `ok panel 115` on this tree (the picture, viewer,
-  entry-highlight and side-bar tests included); the module tests (`find`, `threads`,
-  `unread`, `cache`, the UI integration script) and `native/test_czfast.py` (15/15) pass.
+- Tests: PC `ok hd 118` and `ok panel 117` on this tree (the picture, viewer,
+  entry-highlight and side-bar tests included); `ok 63` for the avatar tests, the
+  module tests (`find`, `threads`, `unread`, `cache`, the UI integration script)
+  and `native/test_czfast.py` (15/15) pass.
 - Device re-baseline (both screens, key-frame ms): feed move **56.2** (min 40.9),
   feed page **45.4**, entry scroll **9.0**, compose **12.2**. On the feed move,
   the panel's synchronous present is **22.8 ms** of it (the panel's damage box is
@@ -64,11 +86,13 @@
   the panel, the mirror reflects that app — the mirror is not independently
   broken. Do not restart the launcher/mirror under another session's use.
 - Current UI config: `{"theme":"VT320","size":"Normal","size_hdmi":"Normal","hdmi":"on"}`.
-- Text sizes (seven, halves of the old gaps): panel **10/11/12/13/14/15/16 px**,
-  HDMI **18/20/21/23/25/26/28 px** for Small, Small+, Normal, Normal+, Large,
-  Large+, Huge. Panel and HDMI are independent (`size` / `size_hdmi`). Every
+- Text sizes: panel **8 to 20 px** (Tiny, Tiny+, Small-, Small, Small+, Small++,
+  Small+++, Normal, Normal+, Large, Large+, Huge, Huge+, Max, Max+), HDMI
+  **18 to 34 px** (Small to Max). A font size is whole pixels, so Small++ and
+  Small+++ are Small+'s letters with one and two more pixels of line spacing
+  (`cs.GAP`). Panel and HDMI are independent (`size` / `size_hdmi`). Every
   label (header, side menu, hints, version) follows its screen's chosen size;
-  the panel's bars grow with it, so Huge does not clip.
+  the panel's bars grow with it.
 - Live check: the panel and HDMI scanout were captured showing `v0.7.2` and the
   live feed. The M5 launcher stays paused (`T`) while the app runs and is
   mirrored to HDMI again after the app exits.
@@ -80,8 +104,6 @@
   page 45.4, entry 9.0, compose 12.2. The feed move is dominated by the panel's
   synchronous present (22.8 ms); the panel redraws its whole body on a move
   because only three rows fit. `STATUS.md` has the table and phase split.
-- `libczfast.so` is deployed next to `display.py`; without it `display.py` uses
-  the pure-PIL path.
 - `libczfast.so` is deployed next to `display.py`; without it `display.py` uses
   the pure-PIL path.
 - The old `cyberspace.v04` deployment and the separate `cz-website` web app are

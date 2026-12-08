@@ -16,7 +16,7 @@ import urllib.request
 from shutil import which as shutil_which
 from collections import OrderedDict
 from datetime import datetime, timezone
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
 from PIL import Image, ImageDraw, ImageFont
@@ -24,7 +24,8 @@ from PIL import Image, ImageDraw, ImageFont
 W, H = 320, 170
 PICW = W - 12
 HOST = "api.cyberspace.online"
-PIC_HOSTS = ("bunker.cyberspace.online", "pub-6d312fed03304cce937c1e39e10a3500.r2.dev")
+PIC_HOSTS = ("bunker.cyberspace.online", "pub-6d312fed03304cce937c1e39e10a3500.r2.dev",
+             "i.ytimg.com")                  # a song's YouTube thumbnail
 CONF = os.path.expanduser("~/.config/cyberspace/config.json")
 UI = os.path.expanduser("~/.config/cyberspace/ui.json")
 OLD_CONF = os.path.expanduser("~/.config/cardputerzero/cyberspace.json")
@@ -92,8 +93,13 @@ THEMES = {
     "VT220 Green": ("000a00", "33ff33", "22b822", "0c4d0c", "8cff66"),
     "VT220 Amber": ("0c0600", "ffb000", "c48700", "573b00", "ffd35c"),
     "High contrast": ("000000", "ffffff", "b8b8b8", "404040", "ffd400")}
-SIZES = {"Small": 11, "Small+": 12, "Normal": 13, "Normal+": 14, "Large": 15, "Large+": 16, "Huge": 17,
-         "Huge+": 18, "Max": 19}
+SIZES = {"Tiny": 8, "Tiny+": 9, "Small-": 10, "Small": 11, "Small+": 12,
+         "Small++": 12, "Small+++": 12, "Normal": 13,
+         "Normal+": 14, "Large": 15, "Large+": 16, "Huge": 17, "Huge+": 18, "Max": 19,
+         "Max+": 20}
+# Extra line spacing for a size: a font size is whole pixels, so the only thing between
+# two neighbours is a taller line (Small++ = Small+'s letters with one more pixel of gap).
+GAP = {"Small++": 1, "Small+++": 2}
 VIEWS = ["Feed", "Topics", "Notices", "Saved", "More"]
 VIEW_KEYS = ["feed", "topics", "notices", "saved", "more"]
 # What the side menu may list: the five views, then the More sections.
@@ -136,12 +142,13 @@ def mix(a, b, k):
 
 
 def set_theme(name):
-    global BG, FG, DIM, LINE, CODE, SEL, BAD
+    global BG, FG, DIM, LINE, CODE, SEL, BAD, SONG
     name = name if name in THEMES else "VT320"
     PREF["theme"] = name
     BG, FG, DIM, LINE, CODE = [tuple(bytes.fromhex(x)) for x in THEMES[name]]
     SEL = mix(BG, FG, .17)
     BAD = (255, 120, 110) if sum(BG) < 380 else (190, 20, 20)
+    SONG = mix(FG, BG, .35)               # song posts: a shade of the text colour, still readable
 
 
 def set_size(name, key=None):
@@ -156,6 +163,7 @@ def set_size(name, key=None):
     p = SIZES[name]
     gap = {"tight": max(1, p * 15 // 100), "normal": max(3, p * 27 // 100),
            "loose": max(4, p * 40 // 100)}.get(PREF.get("line", "normal"), max(3, p * 27 // 100))
+    gap += GAP.get(name, 0)
     F, FB, LH = mono(False, p), mono(True, p), p + gap
     if H < 300:                          # the small panel: the heavier face reads better
         F = mono(True, p)
@@ -845,6 +853,53 @@ def is_yt(url):
     return h.endswith(("youtube.com", "youtu.be", "youtube-nocookie.com"))
 
 
+def yt_id(url):
+    """The video id of a YouTube link, or ""."""
+    u = urlsplit(str(url))
+    h = (u.hostname or "").lower()
+    if h.endswith("youtu.be"):
+        return u.path.strip("/").split("/")[0]
+    if h.endswith(("youtube.com", "youtube-nocookie.com")):
+        if u.path.rstrip("/") == "/watch":
+            return parse_qs(u.query).get("v", [""])[0]
+        seg = u.path.strip("/").split("/")
+        if len(seg) > 1 and seg[0] in ("embed", "shorts", "live", "v"):
+            return seg[1]
+    return ""
+
+
+def yt_thumb(url):
+    """A YouTube link's preview picture, or "" (not a YouTube link)."""
+    i = yt_id(url)
+    return "https://i.ytimg.com/vi/%s/mqdefault.jpg" % i if i else ""
+
+
+def is_song(e):
+    """A post of a song: an audio attachment, or a YouTube link (the player plays both)."""
+    a = e.get("attachments") if isinstance(e, dict) else None
+    for x in a if isinstance(a, list) else ():
+        if isinstance(x, dict) and x.get("type") == "audio" and x.get("src"):
+            return True
+    text = str(e.get("content") or "") if isinstance(e, dict) else ""
+    return any(is_yt(u) for u in re.findall(r"https?://[^\s<>()\[\]]+", text))
+
+
+def song_thumb(e):
+    """A song's own preview picture: its YouTube thumbnail, or ""."""
+    a = e.get("attachments") if isinstance(e, dict) else None
+    for x in a if isinstance(a, list) else ():
+        if isinstance(x, dict) and x.get("type") == "audio" and x.get("src"):
+            t = yt_thumb(x["src"])
+            if t:
+                return t
+    text = str(e.get("content") or "") if isinstance(e, dict) else ""
+    for u in re.findall(r"https?://[^\s<>()\[\]]+", text):
+        t = yt_thumb(u)
+        if t:
+            return t
+    return ""
+
+
 def yt_url(url):
     """The audio stream URL of a YouTube link, through yt-dlp (installed with the app)."""
     r = subprocess.run(["yt-dlp", "-f", "bestaudio", "-g", "--no-playlist", str(url)],
@@ -1166,6 +1221,31 @@ class Thumbs:
     def __init__(self, app, cap=4 << 20, jobs=2):
         self.app, self.cap, self.jobs = app, cap, jobs
         self.imgs, self.pending, self.failed, self.bytes = OrderedDict(), set(), {}, 0
+        self.fits = OrderedDict()                # (url, w, h) -> the copy fitted for a row
+
+    def fitted(self, url, tw, th):
+        """The thumbnail fitted inside a (tw, th) column, kept per size.
+
+        The whole picture is shown (no crop, no zoom): the feed preview only has to
+        hint at it. The two screens show the same url at different sizes, so a fitted
+        copy is never written back over the fetched one: fitting a fit would lose a
+        little more on every screen switch."""
+        k = (url, tw, th)
+        im = self.fits.get(k)
+        if im is not None and self.get(url) is not None:   # the source must still be cached
+            self.fits.move_to_end(k)
+            return im
+        self.fits.pop(k, None)
+        src = self.get(url)
+        if src is None:
+            return None
+        kk = min(tw / float(src.width), th / float(src.height))
+        im = src.resize((max(1, int(round(src.width * kk))), max(1, int(round(src.height * kk)))),
+                        Image.NEAREST)           # keeps the two theme colours, no blur
+        self.fits[k] = im
+        while len(self.fits) > 64:                # small copies: a short LRU is plenty
+            self.fits.popitem(last=False)
+        return im
 
     def get(self, url):
         im = self.imgs.get(url)
@@ -1181,6 +1261,8 @@ class Thumbs:
         old = self.imgs.pop(url, None)
         if old is not None:
             self.bytes -= old.width * old.height * 3
+        for k in [k for k in self.fits if k[0] == url]:
+            self.fits.pop(k, None)           # a new source: its fitted copies are stale
         self.imgs[url] = im
         self.bytes += im.width * im.height * 3
         while self.bytes > self.cap and len(self.imgs) > 1:
@@ -1390,7 +1472,15 @@ class Entry:
                     im = self.pic(it[1])
                     if isinstance(im, Image.Image):
                         px = self.pix.get(it[1])          # the pixelated copy, made once on the worker
-                        add(im.height + 4, "i", px if px is not None else raster(im, self.app.opts))
+                        if px is None:
+                            px = raster(im, self.app.opts)
+                        # one fetch serves both screens: fit this screen's copy to its body
+                        room = (max(1, W - 10), max(LH, self._page()))
+                        if px.width > room[0] or px.height > room[1]:
+                            k = min(room[0] / float(px.width), room[1] / float(px.height))
+                            px = px.resize((max(1, int(px.width * k)), max(1, int(px.height * k))),
+                                           Image.NEAREST)
+                        add(px.height + 4, "i", px)
                     else:
                         st = self.pstate.get(it[1])
                         if st:
@@ -1420,20 +1510,15 @@ class Entry:
         scroll = self.scroll if scroll is None else scroll
         return max([n for n, y in enumerate(self.starts) if y <= scroll] or [0])
 
-    def _view(self, shared=False):
+    def _view(self):
         """(scroll, stops, last): the scroll stops - row starts, and the exact bottom.
 
         The exact bottom is total - page, so the last row reaches the bottom of the
         screen like the feed's last item does, not just the first position where the
-        rest happens to fit. shared: keys may reach the furthest bottom of any built
-        layout, since the other screen's page can need more (its draw clamps for show)."""
+        rest happens to fit."""
         starts = [r[0] for r in self.rows] or [0]
         page = self._page()
         end = max(0, self.total - page)
-        if shared:
-            for got in self.layouts.values():
-                if len(got) > 4:
-                    end = max(end, got[2] - got[4])
         stops = [s for s in starts if s <= end]
         if not stops or stops[-1] < end:
             stops.append(end)
@@ -1444,6 +1529,50 @@ class Entry:
             else:
                 break
         return stops[i], stops, len(stops) - 1
+
+    def _map(self, y, src, dst):
+        """The place in dst for pixel y of src: the block, then the same part of it.
+
+        Both layouts hold the same blocks (one entry, then its replies) in the same
+        order; only the line height, and so each block's pixel height, differs."""
+        s_st, d_st = src[1], dst[1]
+        n = min(len(s_st), len(d_st))
+        if not n:
+            return 0
+        b = 0
+        for j in range(n):
+            if s_st[j] <= y:
+                b = j
+            else:
+                break
+        a = s_st[b]
+        h = (s_st[b + 1] if b + 1 < n else src[2]) - a
+        f = 0.0 if h <= 0 else max(0.0, min(1.0, (y - a) / float(h)))
+        d = d_st[b]
+        dh = (d_st[b + 1] if b + 1 < n else dst[2]) - d
+        return d + f * dh
+
+    def _same_place(self, scroll, src, dst):
+        """The same place in another layout, read from the top of the view.
+
+        Mapping the top edge keeps the first visible line the same on both screens,
+        which is what a reader follows; the destination clamps at its own end, and it
+        reaches that end before the source does (its page is the taller one), so both
+        screens always finish together."""
+        d_end = max(0, dst[2] - dst[4])
+        if scroll >= max(0, src[2] - src[4]):     # the source is at its end: so is the other
+            return d_end
+        return int(round(max(0, min(self._map(scroll, src, dst), d_end))))
+
+    def sync_scroll(self, kd):
+        """Gives every other screen the same place, each in its own line height."""
+        src = self.layouts.get(kd)
+        if src is None:
+            return
+        at = self.ys.get(kd, self.scroll)
+        for k2, got in self.layouts.items():
+            if k2 != kd:
+                self.ys[k2] = self._same_place(at, src, got)
 
     def draw(self, d):
         if self.e is None:
@@ -1497,15 +1626,10 @@ class Entry:
         if self.e is None:              # still loading: there is nothing to jump in yet
             return True
         self.layout()
-        kk = look()
-        self.scroll = self.ys.get(kk, self.scroll)
-        scroll, starts, last = self._view(shared=True)
-        if k == "home":
-            self.scroll, self.mark = 0, 0
-        else:
-            self.scroll = starts[last]
-            self.mark = len(self.starts) - 1 if self.starts else 0
-        self.ys[kk] = self.scroll
+        self.mark = 0 if k == "home" else (len(self.starts) - 1 if self.starts else 0)
+        for k2, got in self.layouts.items():       # each screen to its own top or bottom
+            self.ys[k2] = 0 if k == "home" else max(0, got[2] - got[4])
+        self.scroll = self.ys.get(look(), 0)
         return True
 
     def audio_tracks(self):
@@ -1566,12 +1690,13 @@ class Entry:
             return True
         self.layout()
         kk = look()
-        self.scroll = self.ys.get(kk, self.scroll)
+        self.scroll = self.ys.get(kk, self.scroll)   # this screen's own place and units
+        was = self.scroll
         self.err = "" if k != "esc" else self.err
         step = {"up": -2, "down": 2, "left": -9, "right": 9, "space": 9}.get(k)
         if step:
-            scroll, stops, last = self._view(shared=True)
             page = self._page()
+            scroll, stops, last = self._view()
             i = 0
             for j, s in enumerate(stops):
                 if s <= scroll:
@@ -1586,23 +1711,30 @@ class Entry:
             span = max(abs(step), (page // LH) // 2)
             if step > 0 and hi > scroll + page:
                 # more of this reply below the fold: keep reading it
-                self.scroll = self.ys[kk] = stops[max(0, min(last, i + span))]
+                self.scroll = stops[max(0, min(last, i + span))]
                 self.mark = max(self.mark, min(self._top_block(self.scroll), self.mark + 1))
             elif step < 0 and self.mark > top:
                 self.mark -= 1              # walk the highlight back before moving the view
             elif step < 0 and scroll > lo:
-                self.scroll = self.ys[kk] = stops[max(0, min(last, i - span))]
+                self.scroll = stops[max(0, min(last, i - span))]
             elif step > 0 and self.mark < n - 1:
                 # the reply is read: the next one, scrolling only when it is not on screen
                 self.mark += 1
                 s = self.starts[self.mark]
                 h = (self.starts[self.mark + 1] if self.mark + 1 < n else self.total) - s
                 if s + h > scroll + page:
-                    self.scroll = self.ys[kk] = min(max(0, self.total - page),
-                                                   max(scroll, s + h - page if h <= page else s))
+                    self.scroll = min(max(0, self.total - page),
+                                      max(scroll, s + h - page if h <= page else s))
             elif step < 0 and self.mark > 0:
                 self.mark -= 1
-                self.scroll = self.ys[kk] = self.starts[self.mark]
+                self.scroll = self.starts[self.mark]
+            if self.scroll > was:             # a down step never jumps over a picture row
+                for py, _ in self.pic_at:
+                    if was < py < self.scroll:
+                        self.scroll = py
+                        break
+            self.ys[kk] = self.scroll
+            self.sync_scroll(kk)                 # every screen to the same place
             return True
         cur = ([self.e] + self.replies)[self.mark]
         rid = (cur.get("replyId") or cur.get("id")) if self.mark else None
@@ -1652,6 +1784,7 @@ class Entry:
         else:
             return False
         self.ys[kk] = self.scroll
+        self.sync_scroll(kk)                 # every screen to the same place
         return True
 
 
@@ -1976,7 +2109,7 @@ class App:
             u = tiles._pic_url(it)
             tw = tiles._thumb_w(rh, it) if u else 0
             if tw:
-                self.thumbs.want(u, tw, rh - 6)
+                self.thumbs.want(u, tw, tiles._thumb_h(rh))
 
     def remember(self):
         """Save the five view positions for the next launch."""
@@ -2182,10 +2315,10 @@ class App:
         pid = e.get("postId") or e.get("id")
         pre = unread.prefix("feed", str(pid), self.reads) if pid else ""
         meta = (f"{n} repl{'y' if n == 1 else 'ies'}  " if n else "")
+        tp = e.get("topics") if isinstance(e.get("topics"), list) else []
+        if tp:                                   # the web card's topic tags, on both screens
+            b = "#" + " #".join(clean(x) for x in tp[:5]) + ("  " + b if b else "")
         if W >= 640:                              # HDMI has the room of the web card; the panel stays short
-            tp = e.get("topics") if isinstance(e.get("topics"), list) else []
-            if tp:
-                b = "#" + " #".join(clean(x) for x in tp[:5]) + ("  " + b if b else "")
             bm = e.get("bookmarksCount") or 0
             if bm:
                 meta = f"{bm} saved  " + meta
@@ -2363,9 +2496,11 @@ class App:
             tw = d.textlength(cnt, font=UF) if cnt else 0
             n = max(8, int((W - 18 - tw) / UF.getlength("M")))   # keep the counter's room
             s = t or tip
-            if len(s) > n:                                    # cut on a word, never mid-word
-                cut = s[:n - 1]
-                s = (cut.rsplit(" ", 1)[0] if " " in cut else cut) + "\u2026"
+            if len(s) > n:                                    # drop whole items, never half of one
+                segs = s.split("  ")
+                while segs and len("  ".join(segs)) > n:
+                    segs.pop()
+                s = "  ".join(segs) if segs else s[:n - 1] + "\u2026"
             d.text((5, BOT + 1), s, font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
             sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
@@ -2524,9 +2659,9 @@ class App:
                 self.say("Text size: " + z[n])
                 return True
             elif i == 4:                         # Fn+5: the HDMI side panel
-                if W >= 640 and hasattr(self, "toggle_side"):
+                if self.big_screen() and hasattr(self, "toggle_side"):
                     self.toggle_side()
-                elif W >= 640:
+                elif self.big_screen():
                     set_side(not side_on())
                     b = getattr(self, "buf", None)
                     if b:
@@ -2535,6 +2670,8 @@ class App:
                 else:
                     self.say("The side panel is on the HDMI screen")
                 return True
+        if k == "esc" and not self.stack and time.time() < self.ask:
+            return False                 # a second Esc within three seconds quits
         if self.side_key(k, shift):
             return True
         if k == "tab" and not self.stack:
@@ -2543,12 +2680,14 @@ class App:
             if self.stack:
                 self.pop()
             elif k == "esc" and self.big_screen() and side_on() and not self.side_focus:
-                # Esc moves from the page into the side panel (Tab does too, and Tab comes back)
+                # Esc moves from the page into the side panel and arms the quit ask:
+                # a second Esc within three seconds quits, Tab goes back
                 self.side_focus = True
                 mk = list(menu_keys())
                 cur = VIEW_KEYS[self.view] if 0 <= self.view < len(VIEW_KEYS) else ""
                 self.side_sel = mk.index(cur) if cur in mk else 0
-                self.say("Side menu: up/down, Enter opens, Esc back")
+                self.ask = time.time() + 3
+                self.say("Esc again quits, Tab goes back")
             elif k == "esc":
                 return self.quit_key()
         else:

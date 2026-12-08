@@ -10,7 +10,7 @@ import cs, more, display
 
 W, H, MX = 1280, 720, 32                         # MX, 24 px above and below: TVs cut the edges
 SIDE, HEAD, FOOT = 254, 84, 64
-SIZES = {"Small": 18, "Small+": 20, "Normal": 21, "Normal+": 23, "Large": 25, "Large+": 26, "Huge": 28,
+SIZES = {"Small": 18, "Small+": 20, "Small++": 20, "Small+++": 20, "Normal": 21, "Normal+": 23, "Large": 25, "Large+": 26, "Huge": 28,
          "Huge+": 31, "Max": 34}
 PANEL = (cs.SIZES, cs.mono, cs.PICW)
 K = 1.0                                          # the screen's size against 1280x720

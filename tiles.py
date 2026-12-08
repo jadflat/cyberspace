@@ -113,15 +113,23 @@ def _line_cap():
 
 
 def _full_lines(self, it):
-    """The wrapped lines of one post in full mode (cached)."""
+    """The wrapped lines of one post in full mode (cached).
+
+    Counted at the width the row really draws at: the avatar and the thumbnail take
+    their columns, so the preview wraps narrower than COLS and a post needs more
+    lines (its tail was cut otherwise). The saturated height gives the columns'
+    width - full rows are tall - and the cache key follows every input that can
+    change it (an avatar arriving, a Display toggle, a new font)."""
     c = getattr(self, "_hc", None)
     if c is None:
         c = self._hc = {}
-    k = (id(it), cs.COLS)
+    tw, ax = _thumb_w(9999, it), _ax(self, it, 9999)
+    cw = cs.F.getlength("M")
+    k = (id(it), cs.COLS, tw, ax, cw)
     n = c.get(k)
     if n is None:
         row = self.rowof(it)
-        n = min(_line_cap(), len([row[0]] + cs.wrap(row[3])))
+        n = min(_line_cap(), len([row[0]] + cs.wrap(row[3], _row_cols(tw, ax)[1])))
         c[k] = n
         if len(c) > 400:
             c.clear()
@@ -138,9 +146,12 @@ def _full_geom(self):
 
 
 def _pic_url(it):
-    """The first picture of a feed item: an image attachment or a markdown image."""
+    """The picture of a feed item: a song's YouTube thumbnail, an image attachment or a markdown image."""
     if not isinstance(it, dict):
         return ""
+    t = cs.song_thumb(it)
+    if t:
+        return t
     a = it.get("attachments")
     for x in a if isinstance(a, list) else ():
         if isinstance(x, dict) and x.get("type") == "image" and x.get("src"):
@@ -154,21 +165,35 @@ def _pic_url(it):
 
 
 def _thumb_w(rh, it):
-    """The thumbnail column: HDMI only, picture rows only, and not when Display hides them."""
-    if cs.W < 640 or not cs.pics_on() or not _pic_url(it):
+    """The thumbnail column: picture rows only, and not when Display hides them."""
+    if not cs.pics_on() or not _pic_url(it):
         return 0
+    if cs.W < 640:                                # the panel: a small one, as tall as the avatar
+        return min(_avh(rh), cs.W // 4)
     rh = min(rh, 5 * cs.LH + 4)                    # a full-post row keeps a normal picture
     return min(4 * (rh - 6) // 3, cs.W // 4)
 
 
+def _thumb_h(rh):
+    """The thumbnail's height: the avatar's on the panel, the row's inner height on the HDMI."""
+    return _avh(rh) if cs.W < 640 else rh - 6
+
+
 def row_h():
-    """One list row: header + preview lines + the separator. ui.body draws its marker with this."""
-    return (1 + _plines()) * cs.LH + 4
+    """One list row: header + preview lines + the separator, grown to fill the body.
+
+    The configured preview lines set the minimum; the leftover height would be a black
+    strip under the last row, so the rows share it (and draw the extra lines it makes)."""
+    rh = (1 + _plines()) * cs.LH + 4
+    body = cs.BOT - cs.TOP
+    n = max(1, body // rh)
+    return max(rh, body // n)
 
 
 def _avh(rh):
     """The avatar square in a list row: as tall as the post's preview block."""
-    return max(cs.LH, min(rh - 6, min(4, _plines()) * cs.LH))
+    lines = max(1, min(4, (rh - 4) // cs.LH - 1))
+    return max(cs.LH, min(rh - 6, lines * cs.LH))
 
 
 def _ax(self, it, rh):
@@ -180,20 +205,25 @@ def _ax(self, it, rh):
     return _avh(rh) + 8 if uid and av.url(uid) else 0
 
 
-def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0):
+def _row_cols(tw, ax):
+    """(header cols, preview cols) of a row: the thumbnail and the avatar take their columns."""
+    charw = max(1, int(cs.F.getlength("M")))
+    ccols = cs.COLS - (int(tw // cs.F.getlength("M")) + 1 if tw else 0)
+    return ccols, max(8, ccols - ax // charw)
+
+
+def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0, song=False):
     h, r, a, b = row
     if sel:
         td.rectangle((0, oy, cs.W - 1, oy + rh - 2), fill=cs.SEL)
-    charw = max(1, int(cs.F.getlength("M")))
-    ccols = cs.COLS - (int(tw // cs.F.getlength("M")) + 1 if tw else 0)
-    pcols = max(8, ccols - ax // charw)
-    lines = max(1, (rh - 4) // cs.LH - 1) if _full() else 0   # a full row shows all it holds
+    ccols, pcols = _row_cols(tw, ax)
+    lines = max(1, (rh - 4) // cs.LH - 1)        # as many as the row really holds
     xr = cs.W - 5 - tw - td.textlength(r, font=cs.F)
     td.text((5, oy + 1), h[:max(1, ccols - len(r) - 1)], font=cs.FB, fill=cs.CODE)
     td.text((xr, oy + 1), r, font=cs.F, fill=cs.DIM)
     for j, ln in enumerate(_preview(a, b, pcols, lines)):
         td.text((5 + ax, oy + 1 + (j + 1) * cs.LH), ln[:pcols], font=cs.F,
-                fill=cs.FG if j == 0 else cs.DIM)
+                fill=cs.SONG if song else cs.FG if j == 0 else cs.DIM)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
 
 
@@ -215,10 +245,10 @@ def _avatar(self, d, it, y, rh):
         d.touch(box, ("av", uid, "wait"))
 
 
-def _list_tile(row, rh, tw=0, ax=0):
+def _list_tile(row, rh, tw=0, ax=0, song=False):
     """W+1: the separator line ends on the clip's right edge (x=W)."""
     img = Image.new("RGB", (cs.W + 1, rh), cs.BG)
-    _paint_list(cs.FastDraw(img), row, rh, tw=tw, ax=ax)
+    _paint_list(cs.FastDraw(img), row, rh, tw=tw, ax=ax, song=song)
     return img
 
 
@@ -234,10 +264,10 @@ def _thumb(self, d, it, y, rh, tw):
     url = _pic_url(it)
     if not tw or not url:
         return
+    th = _thumb_h(rh)
     thumbs = getattr(self.app, "thumbs", None)
-    im = thumbs.get(url) if thumbs is not None else None
+    im = thumbs.fitted(url, tw, th) if thumbs is not None else None
     if im is not None:
-        im = im.crop((0, 0, min(im.width, tw), min(im.height, rh - 6)))   # never spills into the next row
         x = cs.W - 4 - im.width
         yy = y + max(2, (rh - im.height) // 2)
         d._image.paste(im, (x, yy))
@@ -250,7 +280,7 @@ def _thumb(self, d, it, y, rh, tw):
     d.text((box[0], box[1]), "[pic]"[:max(1, int(tw // cs.F.getlength("M")))], font=cs.F, fill=cs.DIM)
     d.touch(box, ("th", url, st))
     if thumbs is not None:
-        thumbs.want(url, tw, rh - 6)
+        thumbs.want(url, tw * 2, th * 2)   # the dither halves it again
 
 
 def _thumb_hit(self, d, it, y, rh, tw):
@@ -259,9 +289,9 @@ def _thumb_hit(self, d, it, y, rh, tw):
     if not tw or not url:
         return
     thumbs = getattr(self.app, "thumbs", None)
-    im = thumbs.get(url) if thumbs is not None else None
-    if im is not None:
-        im = im.crop((0, 0, min(im.width, tw), min(im.height, rh - 6)))
+    th = _thumb_h(rh)
+    im = thumbs.fitted(url, tw, th) if thumbs is not None else None
+    if im is not None:                   # the same copy _thumb pasted
         x = cs.W - 4 - im.width
         yy = y + max(2, (rh - im.height) // 2)
         d._hit(("th", url, id(im)), (x, yy, x + im.width, yy + im.height))
@@ -271,18 +301,20 @@ def _paint_row(self, d, it, y, sel, rh):
     row = self.rowof(it)
     tw = _thumb_w(rh, it)
     ax = _ax(self, it, rh)
+    song = cs.is_song(it)
     hit = ("rc", y, sel, row, tw, ax)
     if sel and not display.can_recolor():
-        _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax)    # no native recolour: draw it exactly
+        _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax, song=song)    # no native recolour: draw it exactly
         _thumb(self, d, it, y, rh, tw)
         _avatar(self, d, it, y, rh)
         d._hit(hit, (0, y, cs.W + 1, y + rh))
         return
-    tile = _tile(self, (row, tw, ax), lambda row=row, rh=rh, tw=tw, ax=ax: _list_tile(row, rh, tw, ax))
+    tile = _tile(self, (row, tw, ax, rh, song),
+                 lambda row=row, rh=rh, tw=tw, ax=ax, song=song: _list_tile(row, rh, tw, ax, song))
     mask = lambda row=row, rh=rh, tw=tw, ax=ax: _list_mask(row, rh, tw, ax)
     _blit(d, tile, 0, y, hit, mask)               # paste (background is cs.BG)
     if sel and not display.recolor(d._image, (0, y, cs.W, y + rh), cs.BG, cs.SEL):
-        _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax)    # the helper failed at runtime
+        _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax, song=song)    # the helper failed at runtime
         d._hit(hit, (0, y, cs.W + 1, y + rh))
     _thumb(self, d, it, y, rh, tw)                # over the recolour: the picture keeps its colours
     _avatar(self, d, it, y, rh)
@@ -310,7 +342,7 @@ def _scroll_shift(self, d, top, sel, n, rh):
     tw = _thumb_w(rh, incoming)
     ax = _ax(self, incoming, rh)
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is None or (row, tw, ax) not in got[0]:
+    if got is None or (row, tw, ax, rh, cs.is_song(incoming)) not in got[0]:
         return None                      # the row is not built yet: a full paint is no worse
     img = d._image
     w = img.width
@@ -359,9 +391,36 @@ def _full_draw(self, d):
     self.top = i
     self.marker = (max(0, pos[self.sel] - top) if self.items else 0, sh)
     d.rectangle((0, cs.TOP, cs.W, cs.BOT - 1), fill=cs.BG)
+    i0 = i
     while i < len(self.items) and pos[i] - top < page:
         _paint_row(self, d, self.items[i], cs.TOP + pos[i] - top, i == self.sel, hs[i])
         i += 1
+    # A row taller than the body is painted whole; cut it at its last whole text line,
+    # so no line is half shown above the footer (the entry page does the same).
+    cut = None
+    if i > i0 and pos[i - 1] + hs[i - 1] - top > page:
+        y = cs.TOP + pos[i - 1] - top
+        first = y + 1 + cs.LH                 # a list row's header is one line
+        if first >= cs.BOT:
+            cut = y
+        else:
+            cut = first + ((cs.BOT - first) // cs.LH) * cs.LH
+        if cut < cs.BOT:
+            d.rectangle((0, cut, cs.W, cs.BOT - 1), fill=cs.BG)
+    if cut is not None and self.marker is not None:
+        my, mh = self.marker                  # the bar ui.body draws after the page
+        if mh > cut - cs.TOP - my:
+            self.marker = (my, max(cs.LH, cut - cs.TOP - my))
+    # A row taller than the strip paints above TOP (and below BOT); the header and the
+    # footer are cached parts, so their own paint would not cover the leftover next
+    # frame. Drop them once so the cached ops are repainted over it.
+    sig = getattr(self.app, "_psig", None)
+    if sig is not None:
+        if i0 < len(pos) and pos[i0] - top < 0:
+            sig.pop("head", None)
+        if i > i0 and pos[i - 1] + hs[i - 1] - top > page:
+            sig.pop("foot", None)
+            sig.pop("count", None)
     if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
         self.load(True)
 
@@ -459,7 +518,7 @@ def list_draw(self, d):
         for it in self.items[top:top + n + 1]:
             tw = _thumb_w(rh, it)
             if tw:
-                thumbs.want(_pic_url(it), tw, rh - 6)
+                thumbs.want(_pic_url(it), tw * 2, _thumb_h(rh) * 2)   # the dither halves it again
     if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
         self.load(True)
 
@@ -533,14 +592,24 @@ def entry_draw(self, d):
         self.app.center(d, self.err or "loading...", cs.BAD if self.err else cs.DIM)
         return
     self.layout()
+    kk = cs.look()
+    if kk not in self.ys:                     # a rebuilt layout: take the place from another
+        src = None
+        for k2, got in self.layouts.items():
+            if k2 != kk and (src is None or got[4] < src[1][4]):
+                src = (k2, got)               # the smallest page is the panel: the key screen
+        if src is not None:
+            self.ys[kk] = self._same_place(self.ys.get(src[0], self.scroll), src[1], self.layouts[kk])
+    self.scroll = self.ys.get(kk, self.scroll)   # this screen's own place
     page = self._page()
     end = cs.TOP + page
     scroll, _, _ = self._view()
     if getattr(self, "goto_end", False):      # a just-sent reply: show the end of the thread
         self.goto_end = False
         self.mark = max(0, len(self.starts) - 1)
-        self.scroll = scroll = max(0, self.total - self._page())
-        self.ys[cs.look()] = scroll
+        for k2, got in self.layouts.items():  # each screen to its own end
+            self.ys[k2] = max(0, got[2] - got[4])
+        self.scroll = scroll = self.ys.get(cs.look(), max(0, self.total - self._page()))
     self.load_visible(scroll)
     # display only: the shared scroll is never clamped back by this screen's layout
     blk = 0
@@ -601,10 +670,11 @@ def list_prefetch(self):
     row = self.rowof(self.items[i])
     tw = _thumb_w(rh, self.items[i])
     ax = _ax(self, self.items[i], rh)
+    song = cs.is_song(self.items[i])
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is not None and (row, tw, ax) in got[0]:
+    if got is not None and (row, tw, ax, rh, song) not in got[0]:
         return False
-    _tile(self, (row, tw, ax), lambda: _list_tile(row, rh, tw, ax))
+    _tile(self, (row, tw, ax, rh, song), lambda: _list_tile(row, rh, tw, ax, song))
     return True
 
 

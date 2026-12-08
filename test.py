@@ -214,7 +214,8 @@ snap("login")
 ty("Pw_1"); go("enter")
 assert not a.stack and "Pw_1" not in open(C.CONF).read() and len(P().items) == 20
 snap("feed")
-# HDMI feed thumbnails: one fetch per picture url, never on the panel, and no second fetch
+# feed picture previews: one fetch per picture url, never twice. The panel shows a small
+# one too (as tall as the avatar); the HDMI shows bigger ones.
 FEEDPIC = "https://bunker.cyberspace.online/x.png"
 ATTPIC = "https://bunker.cyberspace.online/feed.png"
 cnt = lambda u: len([c for c in PICS["calls"] if c[0] == u])
@@ -237,13 +238,42 @@ if HD:
     a.draw(); settle()
     assert cnt(FEEDPIC) == 4 and a.thumbs.get(FEEDPIC) is not None, PICS["calls"]
 else:
-    assert cnt(FEEDPIC) == 0 and cnt(ATTPIC) == 0, PICS["calls"]
+    assert cnt(FEEDPIC) == 1, PICS["calls"]     # the panel previews it too, once
+    assert cnt(ATTPIC) == 0, PICS["calls"]      # that row is off the panel's view
+    a.draw(); settle()
+    assert cnt(FEEDPIC) == 1, PICS["calls"]     # and never twice
+# a preview is the whole picture, fitted: never zoomed or cropped to fill the column
+a.thumbs.put("https://bunker.cyberspace.online/wide.png", C.Image.new("RGB", (40, 10), (200, 120, 40)))
+fit = a.thumbs.fitted("https://bunker.cyberspace.online/wide.png", 10, 10)
+assert fit.size == (10, 2), fit.size
+assert a.thumbs.fitted("https://bunker.cyberspace.online/wide.png", 10, 10) is fit   # per size
+assert a.thumbs.fitted("https://bunker.cyberspace.online/wide.png", 20, 20).size == (20, 5)
+a.thumbs.imgs.pop("https://bunker.cyberspace.online/wide.png")
 go("enter"); snap("entry")
 import tiles as _tiles
+# the feed's picture: a song's thumbnail first, then an image attachment
+assert _tiles._pic_url({"attachments": [{"type": "audio", "src": "https://youtu.be/x1"}]}) == C.yt_thumb("https://youtu.be/x1")
+assert _tiles._pic_url({"attachments": [{"type": "audio", "src": "https://x/y.mp3"},
+                                        {"type": "image", "src": "https://bunker.cyberspace.online/z.png"}]}) == "https://bunker.cyberspace.online/z.png"
+# a song row is painted in the song shade, a plain row is not
+def _row_px(song):
+    im = C.Image.new("RGB", (C.W + 1, 2 * C.LH + 8))
+    _tiles._paint_list(C.FastDraw(im), ("h", "r", "\u266a A - T", ""), im.height, song=song)
+    return [c for _, c in im.getcolors(1 << 20)]
+assert C.SONG in _row_px(True)
+assert C.SONG not in _row_px(False)
 assert a.av.get("u0", _tiles._evh() - 2) is not None, "no avatar on the entry header"
 go("i"); snap("picture")
 assert a.stack[0].imgs and a.stack[0].pix and P().srcs, (a.stack[0].imgs, P().srcs)
 go("esc")
+# a press never jumps over a picture row: it lands on it, so the picture is seen whole
+_pic = [r for r in P().rows if r[2] == "i"][0]
+_saved = (P().mark, P().scroll, dict(P().ys))
+for _ in range(8):
+    before = P().scroll
+    go("down")
+    assert not (before < _pic[0] < P().scroll), (before, _pic[0], P().scroll)
+P().mark, P().scroll, P().ys = _saved
 go("n", "n")
 assert P().mark == 2
 snap("replies")
@@ -381,6 +411,22 @@ if HD:
     assert C.side_on() != before, C.side_on()
 else:
     assert C.side_on() == before, C.side_on()
+# on the device the keys run with the panel's setup even while the HDMI is there:
+# 5 (and Fn+5) must still toggle the side panel, not say "it is on the HDMI screen"
+class _Screens:
+    panel, big = object(), object()
+
+old_screens, a.side_focus = getattr(a, "screens", None), False
+a.screens = _Screens()
+U.setup(320, 170); a.resize(320, 170)
+for k in ("5", "f5"):
+    before = C.side_on()
+    a.key(k)
+    assert C.side_on() != before, (k, "must toggle from the panel's keys")
+    a.key(k)
+    assert C.side_on() == before, k
+a.screens = old_screens
+U.setup(*SIZE); a.resize(*SIZE)
 C.set_side(True); a.buf.clear(); a.restyle()
 a.view = 0
 assert C.SYM["kp7"] == "-" and C.SYM["kp8"] == "+"
@@ -502,6 +548,58 @@ for size in ((320, 170), (1280, 720)):
     U.setup(*size); a.resize(*size); a.draw()
     assert id(e.rows) == first, size
 assert len(e.layouts) == 2, e.layouts.keys()
+# keys are read on the panel (screens.primary()) in its own line height, and every other
+# screen gets the same place in its own: a post of many short lines is taller on the HDMI,
+# and both screens must reach their own bottom together
+e.layouts.clear()
+e.e["content"] = "short line\n" * 60          # many short lines: taller on the HDMI
+a.stack = [e]
+keys, ends = {}, {}
+for size in ((320, 170), (1280, 720)):
+    U.setup(*size); a.resize(*size); a.draw()
+    keys[size] = C.look()
+    ends[size] = e.layouts[C.look()][2] - e.layouts[C.look()][4]
+assert ends[(1280, 720)] > ends[(320, 170)], ends
+U.setup(320, 170); a.resize(320, 170)          # the panel reads the keys (screens.primary)
+e.mark, e.ys, e.scroll = 0, {}, 0
+
+
+def _place(scroll, size):
+    st, tot = e.layouts[keys[size]][1], e.layouts[keys[size]][2]
+    b = max([j for j, y in enumerate(st) if y <= scroll] or [0])
+    h = (st[b + 1] if b + 1 < len(st) else tot) - st[b]
+    return b, ((scroll - st[b]) / h if h else 1.0)
+
+
+def _synced(n):
+    # after n presses the HDMI shows the same place - or its end, when it has none left
+    # (its page is the taller one, so it finishes first and holds)
+    for _ in range(n):
+        e.key("down")
+    pb, pf = _place(e.ys[keys[(320, 170)]], (320, 170))
+    hb, hf = _place(e.ys[keys[(1280, 720)]], (1280, 720))
+    got = e.layouts[keys[(1280, 720)]]
+    at_end = e.ys[keys[(1280, 720)]] >= got[2] - got[4]
+    assert at_end or (pb == hb and abs(pf - hf) < 0.1), \
+        ((pb, round(pf, 3)), (hb, round(hf, 3)))
+
+
+_synced(8)                                     # mid-document: both screens show the same place
+was = {s: e.ys[keys[s]] for s in keys}
+for _ in range(4):                              # the highlight walks back before the view moves
+    e.key("up")
+    if e.ys[keys[(1280, 720)]] != was[(1280, 720)]:
+        break
+for s in keys:                                 # a step back, not a jump to the middle
+    back = was[s] - e.ys[keys[s]]
+    assert 0 < back < e.layouts[keys[s]][4], (s, back, e.ys)
+_synced(12)                                    # the HDMI reaches its end first, then holds
+e.mark, e.ys, e.scroll = 0, {}, 0
+for _ in range(300):
+    e.key("down")
+assert e.ys.get(keys[(1280, 720)]) == ends[(1280, 720)], (e.ys, ends)
+assert e.ys.get(keys[(320, 170)]) == ends[(320, 170)], (e.ys, ends)
+assert e.mark == len(e.starts) - 1, e.mark
 U.setup(*SIZE); a.resize(*SIZE)
 # damage boxes: a supplied box is trusted/sent whole; a boxed change outside it is ignored
 sc2 = D.Screen(FakeOut()); im = C.Image.new("RGB", SIZE, C.BG)
@@ -578,9 +676,28 @@ a.resize(*SIZE)
 a.draw()
 kk = C.look()
 assert feed_f.marker is not None, "full mode should set the marker"
+# topic tags go in the feed row on both screens (the panel used to drop them)
+pv = C.PREF["preview"]                        # setup() reloads the saved prefs: keep "full"
+U.setup(320, 170); a.resize(320, 170)
+assert "#test" in feed_f.rowof(feed_f.items[1])[3], feed_f.rowof(feed_f.items[1])
+U.setup(*SIZE); a.resize(*SIZE)
+C.PREF["preview"] = pv
 t0 = feed_f.fscroll
 a.key("down"); a.draw()
 assert feed_f.fscroll > t0 and feed_f.sel == 0, "a press reads inside the tall post first"
+# the row crossing the footer is cut at a whole line: nothing is half shown above it
+hs_c, pos_c, _ = tiles._full_geom(feed_f)
+top = feed_f.fscroll
+i = 0
+while i + 1 < len(pos_c) and pos_c[i + 1] <= top:
+    i += 1
+while i < len(feed_f.items) and pos_c[i] - top < C.BOT - C.TOP:
+    i += 1
+y = C.TOP + pos_c[i - 1] - top
+first = y + 1 + C.LH                          # a list row's header is one line
+band = a.img.crop((0, first + ((C.BOT - first) // C.LH) * C.LH, C.W, C.BOT))
+cols = band.getcolors(1 << 20) or []
+assert cols in ([], [(band.width * band.height, C.BG)]), "a half line above the footer"
 hs, pos, total = tiles._full_geom(feed_f)
 assert hs[0] > C.BOT - C.TOP, "the tall post is taller than one screen"
 feed_f.fscroll = pos[0] + hs[0] - (C.BOT - C.TOP)   # its end is visible now
@@ -588,7 +705,53 @@ a.key("down")
 assert feed_f.sel == 1, "the next press moves to the next post"
 a.key("up")
 assert feed_f.sel == 0
+# a row taller than the strip paints over the cached header/footer: it must repaint them,
+# or a frozen line stays in the bar (seen on the panel, scrolling back up then down)
+a.key("down"); a.draw()                          # warm the cached bars
+feed_f.fscroll = (C.BOT - C.TOP) // 2            # the tall post straddles both edges
+a.draw()
+got = a.img.copy()
+a._psig.clear()                                  # a forced full repaint of the same state
+a.draw()
+assert got.tobytes() == a.img.tobytes(), "a bleeding row left a line in the cached bars"
+# a full row must hold every line of its post at its own preview width: the avatar column
+# wraps the text narrower than COLS, and the tail of a post was cut otherwise (both screens)
+class _Av:
+    def url(self, uid):
+        return "http://pic/" + (uid or "")
+    def get(self, uid, sz):
+        return None
+
+old_av = getattr(a, "av", None)
+a.av = _Av()
+hs_av, _, _ = tiles._full_geom(feed_f)
+for it, h in zip(feed_f.items, hs_av):
+    row = feed_f.rowof(it)
+    pcols = tiles._row_cols(tiles._thumb_w(h, it), tiles._ax(feed_f, it, h))[1]
+    need = len(tiles._preview(row[2], row[3], pcols, 10 ** 6))
+    assert (h - 4) // C.LH - 1 >= need, (h, need, pcols)
+a.av = old_av
+# a tile cached at one row height is never replayed at another (the Feed Lines switch):
+# two short posts, both painted as tiles in normal mode, then the same rows in Full post
 C.PREF["preview"] = 2
+old_av, a.av = a.av, None                       # no avatar indent: it differs per mode anyway
+feed_g = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
+feed_g.items = [post(0), post(1)]
+feed_g.items[0]["content"] = "short post zero"  # selected: it paints direct, never from a tile
+feed_g.items[1]["content"] = "line " * 100      # taller in Full post than a normal row
+feed_g.loaded, feed_g.busy = True, False
+a.views, a.view = [feed_g], 0
+a.draw()
+C.PREF["preview"] = "full"                      # the same rows want their full height now
+feed_g.rcache.clear(); getattr(feed_g, "_hc", {}).clear(); feed_g.fscroll = 0
+a.draw()
+got = a.img.copy()
+feed_g._rc.clear()                              # a forced tile rebuild of the same state
+a.draw()
+assert got.tobytes() == a.img.tobytes(), "a tile cached at another row height was replayed"
+C.PREF["preview"] = 2
+a.av = old_av
+a.views = [feed_f]
 # a one-row page step moves the body image; it must equal a full repaint
 feed = C.List(a, "Feed", "/posts", a.post_row, a.open_post)
 feed.items = [post(n) for n in range(20)]
@@ -688,9 +851,16 @@ if HD:
     assert a.side_focus                 # Enter had left the side menu, so Tab focuses it again
     a.key("tab")
     assert not a.side_focus
-    # Esc moves from the page into the side panel too, and Esc there comes back
+    # Esc moves from the page into the side panel and arms the quit ask: a second Esc
+    # within three seconds quits (tested at the root above), Tab goes back
     a.key("esc")
-    assert a.side_focus, "Esc should move into the side panel"
+    assert a.side_focus and a.ask, "Esc should move into the side panel"
+    a.key("tab")
+    assert not a.side_focus
+    a.ask = 0
+    a.key("esc")
+    assert a.side_focus and a.ask
+    a.ask = 0                        # the window lapses: Esc comes back again
     a.key("esc")
     assert not a.side_focus
 # HTML entities from the API are decoded; glyphs the font has no shape for are dropped
@@ -707,6 +877,26 @@ except C.Err:
     pass
 assert C.is_yt("https://youtu.be/x") and C.is_yt("https://www.youtube.com/watch?v=x")
 assert not C.is_yt("https://example.com/x.mp3")
+# a song's preview picture: its YouTube thumbnail (any link form), else its image attachment
+assert C.yt_id("https://youtu.be/x1") == "x1"
+assert C.yt_id("https://www.youtube.com/watch?v=x2&t=3") == "x2"
+assert C.yt_id("https://youtube.com/shorts/x3") == "x3"
+assert C.yt_id("https://example.com/x") == ""
+assert C.yt_thumb("https://youtu.be/x1") == "https://i.ytimg.com/vi/x1/mqdefault.jpg"
+assert C.song_thumb({"attachments": [{"type": "audio", "src": "https://youtu.be/x1"}]}) == C.yt_thumb("https://youtu.be/x1")
+assert C.song_thumb({"content": "listen https://youtu.be/x1"}) == C.yt_thumb("https://youtu.be/x1")
+assert C.song_thumb({"attachments": [{"type": "audio", "src": "https://x/y.mp3"}]}) == ""
+assert C.song_thumb({"attachments": [{"type": "image", "src": "https://bunker.cyberspace.online/x.png"}]}) == ""
+assert "i.ytimg.com" in C.PIC_HOSTS
+assert C.is_song({"attachments": [{"type": "audio", "src": "https://x/y.mp3"}]})
+assert C.is_song({"content": "https://youtu.be/x1"})
+assert not C.is_song({"content": "plain words"})
+# the song row uses a shade of the text colour, distinct from it in every theme
+_keep = C.PREF["theme"]
+for _name in C.THEMES:
+    C.set_theme(_name)
+    assert C.SONG != C.FG and C.SONG != C.BG, _name
+C.set_theme(_keep)
 # the player belongs to the app: M pauses, K/L seek, J stops, from any page
 class _Proc:
     returncode = None

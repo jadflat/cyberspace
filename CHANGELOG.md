@@ -22,19 +22,61 @@
   moves and the five views switch as they scroll; a page (Chat, Display...) still opens with Enter.
 - **Hovering a side bar page preloads it:** its content is built and loads in the background
   without leaving the menu; Enter switches to it.
+- **Song posts stand out:** a song's feed row shows its YouTube thumbnail (watch, youtu.be,
+  shorts and embed links) as the preview picture, and falls back to the post's own image
+  attachment when it has one; `i.ytimg.com` joins the allowed picture hosts. Its text is
+  drawn in a shade of the theme's text colour, so a song reads differently from a post.
+- **Full post feed rows:** Display > Feed Lines > Full post gives every feed row its post's
+  height, so a long post is read in the feed (a press reads a few lines inside it, then the
+  next post). A row taller than the body repaints the header and footer it covers, so no
+  frozen line stays in the bar when the feed scrolls back up then down. Every line of a post
+  is shown: a row counts its lines at the width it draws at (the avatar and thumbnail columns
+  wrap the text narrower than the plain width), and a cached row tile is never reused at
+  another row height (switching Feed Lines replayed a short row into a tall one). A row taller
+  than the body is cut at its last whole line (the marker bar too), so no line is half hidden
+  under the footer.
 - **An entry scrolls to the true bottom:** the last reply reaches the bottom of the screen
   (like the feed's last row) instead of stopping where the rest first fits. Down/up read a
   reply and then move to the next one: the highlight walks reply by reply and never skips.
-- **Both screens scroll an entry to their own bottom:** keys are measured on the smallest
-  page and a screen's draw no longer clamps the shared position back (the panel used to be
-  stuck at the HDMI layout's end).
+- **Both screens scroll an entry to their own bottom:** keys stay on the smallest page in
+  its own line height, and every other screen follows the same place (the same part of the
+  same block) in its own, read from the top of the view - so the first visible line is the
+  same on both screens - and clamped to each screen's own end (the HDMI, with the taller
+  page, reaches its end first and holds). A post of many short lines is taller on the HDMI
+  (its lines cost more height), and both screens now reach their own bottom together - the
+  panel used to leave the HDMI stuck near its top. A rebuilt layout takes its place from
+  the other screen instead of reusing a pixel value from a different line height.
+- **Feed pictures on the small screen:** the panel's feed rows show a small preview of the
+  post's picture too, as tall as the avatar (the HDMI keeps its bigger one); a row without
+  it yet shows a `[pic]` placeholder and loads in the background. The preview is the whole
+  picture fitted into its column, never zoomed or cropped to fill it, and each screen's
+  copy is cached per size and never written back over the fetched one (sharing one fit
+  between two sizes zoomed and degraded it on every switch). Entry pictures are fitted to
+  the screen that draws them too, up to the full height of its body: one fetch serves
+  both, so an HDMI-sized picture used to be cut off on the panel. A press never jumps
+  over a picture row - it lands on it, or the picture was only half seen once.
+- **Feed rows fill the body:** the preview lines are a minimum - the leftover height is
+  shared between the rows (and they draw the extra lines), so no black strip is left under
+  the last row.
+- **A tidier footer:** when the hint does not fit, whole items are dropped instead of
+  cutting one in half with an ellipsis.
+- **More text sizes:** Tiny, Tiny+, Small- and Max+ join the list (8 to 20 px), and
+  Small++ / Small+++ sit between Small+ and Normal (a font size is whole pixels, so these
+  keep Small+'s letters with one and two more pixels of line spacing). The feed can be
+  tuned to the screen: at 10 px three rows fit, at 13 px two.
+- **Topic tags in the feed on both screens:** the row's topic tags were only added at HDMI
+  width; the panel shows them too now.
 - **Profile pictures (avatars):** the picture URL is read from Firebase (Firestore
   `users/<uid>.profilePictureUrl`, with RTDB `pfp_users` as the index) using the app's own
   token, cached, and the picture is dithered in the theme's two colours as the website does.
   They show left of feed rows (as tall as the post's preview block) and entry headers (a little
   bigger) and on the profile page; Display > Avatars turns them off.
   Off-site picture URLs are skipped (only the picture hosts are fetched).
-- **Esc moves into the side panel** on HDMI (Esc there comes back; at the top of the menu it still asks to quit).
+- **Esc moves into the side panel** on HDMI: the first Esc focuses it (the page's
+  side menu takes the keys), a second Esc within three seconds quits, Tab goes back.
+- **`5` toggles the side panel again:** the key handler checked the width of the screen being
+  drawn, but keys are read on the panel (320 wide), so it always answered "the side panel is
+  on the HDMI screen". It now asks whether an HDMI screen exists.
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **Keys match the official app where the hardware allows:** `E` shows hidden text (`H`
   stays), `W` watches the thread, and `S` saves in an entry (outside one it still toggles the
