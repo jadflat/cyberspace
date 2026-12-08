@@ -570,6 +570,16 @@ if HD:
 assert C.clean("a &gt; b &lt; c &amp; d") == "a > b < c & d", C.clean("a &gt; b &lt; c &amp; d")
 assert C.clean("&#128512; ok") == " ok", repr(C.clean("&#128512; ok"))
 assert C.clean("\U0001F600\U0001F600") == "", repr(C.clean("\U0001F600"))
+# an audio attachment shows in the preview (it used to be a blank row); only https is fetched
+assert "\u266a A - T" in C.summary({"content": "", "attachments": [
+    {"type": "audio", "artist": "A", "title": "T", "src": "https://x/y.mp3"}]}), C.summary({"content": "", "attachments": []})
+try:
+    C.audio_get("http://example.com/a.mp3")
+    assert False, "http audio was accepted"
+except C.Err:
+    pass
+assert C.is_yt("https://youtu.be/x") and C.is_yt("https://www.youtube.com/watch?v=x")
+assert not C.is_yt("https://example.com/x.mp3")
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply

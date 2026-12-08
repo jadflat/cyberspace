@@ -10,8 +10,10 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.13"
-import html, http.client, io, json, os, queue, re, socket, ssl, sys, threading, time
+VERSION = "0.7.14"
+import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
+import urllib.request
+from shutil import which as shutil_which
 from collections import OrderedDict
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlsplit
@@ -168,6 +170,7 @@ def look():
 
 
 DRAFT = os.path.expanduser("~/.cache/cyberspace/drafts.json")
+AUDIO_DIR = os.path.expanduser("~/.cache/cyberspace/audio")
 
 
 def _drafts():
@@ -761,6 +764,45 @@ def _showable(ch):
     return hit
 
 
+def audio_get(url):
+    """Download an audio attachment once (https only); its cached path."""
+    u = urlsplit(str(url))
+    if u.scheme != "https" or not u.hostname:
+        raise Err("audio is not https")
+    os.makedirs(AUDIO_DIR, exist_ok=True)
+    ext = os.path.splitext(u.path)[1][:5] or ".mp3"
+    p = os.path.join(AUDIO_DIR, hashlib.sha1(str(url).encode()).hexdigest() + ext)
+    if os.path.exists(p) and os.path.getsize(p):
+        return p
+    req = urllib.request.Request(str(url), headers={"User-Agent": "cardputer-cyberspace/" + VERSION})
+    with urllib.request.urlopen(req, timeout=20, context=ssl.create_default_context()) as r:
+        data = r.read(20_000_001)
+    if len(data) > 20_000_000:
+        raise Err("audio too big")
+    tmp = p + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, p)
+    return p
+
+
+def is_yt(url):
+    """A YouTube (or youtu.be) link: yt-dlp can give its audio stream."""
+    h = (urlsplit(str(url)).hostname or "").lower()
+    return h.endswith(("youtube.com", "youtu.be", "youtube-nocookie.com"))
+
+
+def yt_url(url):
+    """The audio stream URL of a YouTube link, through yt-dlp (installed with the app)."""
+    r = subprocess.run(["yt-dlp", "-f", "bestaudio", "-g", "--no-playlist", str(url)],
+                       capture_output=True, text=True, timeout=60)
+    lines = (r.stdout or "").strip().splitlines()
+    if r.returncode != 0 or not lines:
+        why = ((r.stderr or "").strip().splitlines() or ["yt-dlp failed"])[-1][:40]
+        raise Err(why)
+    return lines[0]
+
+
 def clean(s):
     """Text that the font can show: entities decoded, no control characters or missing glyphs."""
     s = html.unescape(str(s or "")).replace("\r\n", "\n").replace("\t", "  ")
@@ -852,7 +894,16 @@ def summary(e):
     if hidden(e):
         return warn(e)
     t = PIC.sub("[picture]", clean(e.get("content")))
-    return inline(re.sub(r"\s+", " ", t)).strip() or ("[picture]" if pics(e) else "")
+    t = inline(re.sub(r"\s+", " ", t)).strip()
+    a = e.get("attachments")
+    for x in a if isinstance(a, list) else []:
+        if isinstance(x, dict) and x.get("type") == "audio":
+            who = clean(f"{x.get('artist') or ''} - {x.get('title') or ''}").strip(" -")
+            if not who:
+                who = os.path.basename(urlsplit(str(x.get("src") or "")).path) or "audio"
+            t = ("\u266a " + who + ("  " + t if t else "")).strip()   # the preview is never blank for music
+            break
+    return t or ("[picture]" if pics(e) else "")
 
 
 def rows_of(r):
@@ -1193,12 +1244,71 @@ class Entry:
         self.ys[kk] = self.scroll
         return True
 
+    def audio_tracks(self):
+        """[(kind, src, name)]: audio attachments (YouTube links too) and YouTube links in the text."""
+        out, seen = [], set()
+        a = self.e.get("attachments") if isinstance(self.e, dict) else None
+        for x in a if isinstance(a, list) else []:
+            if isinstance(x, dict) and x.get("type") == "audio" and x.get("src"):
+                src = str(x["src"])
+                out.append(("yt" if is_yt(src) else "file", src,
+                            clean(f"{x.get('artist') or ''} - {x.get('title') or ''}").strip(" - ")))
+                seen.add(src)
+        text = str(self.e.get("content") or "") if isinstance(self.e, dict) else ""
+        for u in re.findall(r"https?://[^\s<>()\[\]]+", text):
+            if is_yt(u) and u not in seen:
+                out.append(("yt", u, "YouTube"))
+                seen.add(u)
+        return out
+
+    def leave(self):
+        p = getattr(self, "player", None)
+        if p is not None and p.poll() is None:
+            p.terminate()
+        self.player = None
+
+    def audio_toggle(self):
+        """J: play the entry's audio (attachments and YouTube links), again to stop; each J plays the next."""
+        p = getattr(self, "player", None)
+        if p is not None and p.poll() is None:
+            self.leave()
+            self.app.say("Audio stopped")
+            return
+        tracks = self.audio_tracks()
+        if not tracks:
+            self.app.say("No audio here")
+            return
+        kind, src, name = tracks[getattr(self, "track_i", 0) % len(tracks)]
+        self.track_i = (getattr(self, "track_i", 0) + 1) % len(tracks)
+
+        def fetch(a):
+            return (yt_url(src) if kind == "yt" else audio_get(src)), kind
+
+        def done(r, err):
+            if err or not r:
+                self.app.say(str(err or "Audio failed")[:40])
+                return
+            url, k2 = r
+            cmd = (["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", url]
+                   if k2 == "yt" or shutil_which("ffplay") else ["pw-play", url])
+            try:
+                self.player = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as exc:
+                self.app.say("No player: " + str(exc)[:20])
+                return
+            self.app.say("Playing " + str(name or os.path.basename(url))[:18])
+        self.app.say("Loading audio\u2026")
+        self.app.job(fetch, done)
+
     def hint(self):
-        return self.err or "N/P replies  R reply  I viewer  H hidden  Enter menu"
+        return self.err or "N/P replies  R reply  J audio  I viewer  H hidden  Enter menu"
 
     def key(self, k):
         if self.e is None:
             return False
+        if k == "j":                     # 0.7.14: audio attachments
+            self.audio_toggle()
+            return True
         self.layout()
         kk = look()
         self.scroll = self.ys.get(kk, self.scroll)

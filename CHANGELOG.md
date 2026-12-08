@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.14
+
+- **Music in the post preview:** an audio attachment shows as `♪ artist - title` in the feed
+  row instead of a blank line.
+- **Audio playback:** `J` on an entry plays its audio (downloaded once to the cache), `J` again
+  stops it, and each `J` plays the next one.
+- **YouTube:** a YouTube audio attachment or link plays too, through `yt-dlp` (a Recommends).
+
 ## 0.7.13
 
 - **No more rows of blocks:** text is filtered against the font's real glyphs, so emoji and

@@ -3,10 +3,12 @@ Version: @VERSION@
 Architecture: arm64
 Maintainer: jadflat <3272531+jadflat@users.noreply.github.com>
 Depends: python3 (>= 3.11), python3-pil, python3-evdev, fonts-dejavu-core
+Recommends: yt-dlp, ffmpeg
 Section: misc
 Priority: optional
 Homepage: https://github.com/jadflat/cyberspace
 Description: Cyberspace reader for the Cardputer Zero
  Read and write on cyberspace.online from the Cardputer Zero: the feed,
  topics, notices, saved posts, entries, replies, C-Mail and cIRC, on the
- 320x170 panel and a 1280x720 HDMI screen at the same time.
+ 320x170 panel and a 1280x720 HDMI screen at the same time. Audio attachments
+ and YouTube links play on the device.
