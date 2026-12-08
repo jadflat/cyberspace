@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.15"
+VERSION = "0.7.16"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which
@@ -1261,52 +1261,10 @@ class Entry:
                 seen.add(u)
         return out
 
-    @staticmethod
-    def mmss(sec):
-        s = int(max(0, sec))
-        return f"{s // 60}:{s % 60:02d}"
-
-    def audio_kill(self):
-        s = getattr(self.app, "audio", None)
-        if s:
-            p = s.get("player")
-            if p is not None and p.poll() is None:
-                p.terminate()
-            s["player"] = None
-
-    def leave(self):
-        pass                        # the music keeps playing after leaving the post
-
-    def audio_pos(self):
-        s = getattr(self.app, "audio", None)
-        if not s:
-            return 0.0
-        return s["off"] + (0 if s["paused"] else time.monotonic() - s["t0"])
-
-    def audio_start(self, url, kind, name, off=0.0):
-        """Start (or restart, for a seek or resume) at off seconds."""
-        self.audio_kill()
-        cmd = (["ffplay", "-nodisp", "-autoexit", "-loglevel", "error"]
-               if kind == "yt" or shutil_which("ffplay") else ["pw-play"])
-        if off > 0.2 and cmd[0] == "ffplay":
-            cmd += ["-ss", f"{off:.1f}"]
-        try:
-            p = subprocess.Popen(cmd + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as exc:
-            self.app.say("No player: " + str(exc)[:20])
-            return False
-        self.app.audio = {"url": url, "kind": kind, "name": name, "t0": time.monotonic(),
-                          "off": off, "paused": False, "player": p}
-        self.app.say("Playing " + name)     # the whole name: the footer fits it, no slice
-        return True
-
     def audio_toggle(self):
         """J: play the entry's audio (attachments and YouTube links), again to stop; each J plays the next."""
-        s = getattr(self.app, "audio", None)
-        if s:
-            self.audio_kill()
-            self.app.audio = None
-            self.app.say("Audio stopped")
+        if getattr(self.app, "audio", None):
+            self.app.audio_stop()
             return
         tracks = self.audio_tracks()
         if not tracks:
@@ -1323,36 +1281,9 @@ class Entry:
                 self.app.say(str(err or "Audio failed")[:40])
                 return
             url, k2 = r
-            self.audio_start(url, k2, name or os.path.basename(url))
+            self.app.audio_play(url, k2, name or os.path.basename(url))
         self.app.say("Loading audio\u2026")
         self.app.job(fetch, done)
-
-    def audio_pause(self):
-        """M: pause where it is, again to carry on."""
-        s = getattr(self.app, "audio", None)
-        if not s:
-            self.app.say("J plays the audio first")
-            return
-        if s["paused"]:
-            if self.audio_start(s["url"], s["kind"], s["name"], s["off"]):
-                self.app.say("Resumed at " + self.mmss(s["off"]))
-        else:
-            s["off"], s["paused"] = self.audio_pos(), True
-            self.audio_kill()
-            self.app.say("Paused at " + self.mmss(s["off"]) + "  M plays on")
-
-    def audio_seek(self, delta):
-        """,/. : rewind / fast forward 10 s."""
-        s = getattr(self.app, "audio", None)
-        if not s:
-            self.app.say("J plays the audio first")
-            return
-        off = max(0.0, self.audio_pos() + delta)
-        if s["paused"]:
-            s["off"] = off
-            self.app.say("At " + self.mmss(off) + "  M plays on")
-            return
-        self.audio_start(s["url"], s["kind"], s["name"], off)
 
     def hint(self):
         return self.err or "N/P replies  R reply  J audio  M pause  ,/. seek  I viewer  H hidden  Enter menu"
@@ -1362,12 +1293,6 @@ class Entry:
             return False
         if k == "j":                     # 0.7.14: audio attachments
             self.audio_toggle()
-            return True
-        if k == "m":                     # 0.7.15: the player
-            self.audio_pause()
-            return True
-        if k in ("comma", "dot"):
-            self.audio_seek(-10 if k == "comma" else 10)
             return True
         self.layout()
         kk = look()
@@ -1822,6 +1747,77 @@ class App:
         self.toast = (t, time.time() + 3)
         self.dirty = True
 
+    # ---- the music player: it belongs to the app, so it outlives the post and its controls
+    # work from any page (M pause, ,/. seek, J stop)
+    @staticmethod
+    def mmss(sec):
+        s = int(max(0, sec))
+        return f"{s // 60}:{s % 60:02d}"
+
+    def audio_pos(self):
+        s = getattr(self, "audio", None)
+        if not s:
+            return 0.0
+        return s["off"] + (0 if s["paused"] else time.monotonic() - s["t0"])
+
+    def audio_kill(self):
+        s = getattr(self, "audio", None)
+        if s:
+            p = s.get("player")
+            if p is not None and p.poll() is None:
+                p.terminate()
+            s["player"] = None
+
+    def audio_play(self, url, kind, name, off=0.0):
+        """Start (or restart, for a seek or resume) at off seconds."""
+        self.audio_kill()
+        cmd = (["ffplay", "-nodisp", "-autoexit", "-loglevel", "error"]
+               if kind == "yt" or shutil_which("ffplay") else ["pw-play"])
+        if off > 0.2 and cmd[0] == "ffplay":
+            cmd += ["-ss", f"{off:.1f}"]
+        try:
+            p = subprocess.Popen(cmd + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            self.say("No player: " + str(exc)[:20])
+            return False
+        self.audio = {"url": url, "kind": kind, "name": name, "t0": time.monotonic(),
+                      "off": off, "paused": False, "player": p}
+        self.say("Playing " + name)     # the whole name: the footer fits it, no slice
+        return True
+
+    def audio_stop(self):
+        if getattr(self, "audio", None):
+            self.audio_kill()
+            self.audio = None
+            self.say("Audio stopped")
+
+    def audio_pause(self):
+        """M: pause where it is, again to carry on."""
+        s = getattr(self, "audio", None)
+        if not s:
+            self.say("J plays the audio first")
+            return
+        if s["paused"]:
+            if self.audio_play(s["url"], s["kind"], s["name"], s["off"]):
+                self.say("Resumed at " + self.mmss(s["off"]))
+        else:
+            s["off"], s["paused"] = self.audio_pos(), True
+            self.audio_kill()
+            self.say("Paused at " + self.mmss(s["off"]) + "  M plays on")
+
+    def audio_seek(self, delta):
+        """,/. : rewind / fast forward 10 s."""
+        s = getattr(self, "audio", None)
+        if not s:
+            self.say("J plays the audio first")
+            return
+        off = max(0.0, self.audio_pos() + delta)
+        if s["paused"]:
+            s["off"] = off
+            self.say("At " + self.mmss(off) + "  M plays on")
+            return
+        self.audio_play(s["url"], s["kind"], s["name"], off)
+
     def post_row(self, e):
         w = wrap(summary(e))
         t = clean(e.get("title")) if e.get("title") and not hidden(e) else ""
@@ -2099,6 +2095,16 @@ class App:
         if k == "esc" and getattr(p, "rawkeys", False):
             p.key(k)                     # a remap capture can cancel with Esc
             return True
+        if not getattr(p, "typing", False) and getattr(self, "audio", None):
+            if k == "m":                     # the player's controls work on any page
+                self.audio_pause()
+                return True
+            if k in ("comma", "dot"):
+                self.audio_seek(-10 if k == "comma" else 10)
+                return True
+            if k == "j":
+                self.audio_stop()
+                return True
         if k in ("home", "end") and hasattr(p, "jump"):
             p.jump(k)
             return True

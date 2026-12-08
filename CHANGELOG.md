@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.16
+
+- **The music controls work from anywhere:** `M` pause/resume, `,`/`.` seek and `J` stop are
+  handled by the app, so they still work after leaving the post (or swapping screens).
+
 ## 0.7.15
 
 - **The music keeps playing after you leave a post:** the player belongs to the app, not

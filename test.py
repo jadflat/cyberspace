@@ -580,20 +580,7 @@ except C.Err:
     pass
 assert C.is_yt("https://youtu.be/x") and C.is_yt("https://www.youtube.com/watch?v=x")
 assert not C.is_yt("https://example.com/x.mp3")
-# the music keeps playing after leaving a post; M pauses, ,/. seek, J stops
-class _App:
-    def __init__(self):
-        self.audio, self.said = None, []
-
-    def say(self, t):
-        self.said.append(t)
-
-
-class _Entry:
-    def __init__(self, app):
-        self.app = app
-
-
+# the player belongs to the app: M pauses, ,/. seek, J stops, from any page
 class _Proc:
     returncode = None
 
@@ -607,23 +594,19 @@ class _Proc:
 _old_pop = C.subprocess.Popen
 C.subprocess.Popen = lambda cmd, **kw: _Proc()
 try:
-    fa, fe = _App(), _Entry(_App())
-    fe.app = fa
-    fe.audio_kill = lambda: C.Entry.audio_kill(fe)
-    fe.audio_pos = lambda: C.Entry.audio_pos(fe)
-    fe.mmss = lambda s: C.Entry.mmss(s)
-    assert C.Entry.audio_start(fe, "https://x/y.mp3", "file", "Song")
-    assert fa.audio and fa.audio["player"] is not None
-    C.Entry.leave(fe)
-    assert fa.audio is not None, "leaving the post stopped the music"
-    C.Entry.audio_pause(fe)
-    assert fa.audio["paused"], "M did not pause"
-    C.Entry.audio_seek(fe, 10)
-    assert fa.audio["off"] >= 10, fa.audio["off"]
-    C.Entry.audio_toggle(fe)
-    assert fa.audio is None, "J did not stop it"
+    a.audio = None
+    assert a.audio_play("https://x/y.mp3", "file", "Song")
+    assert a.audio and a.audio["player"] is not None
+    a.audio_pause()
+    assert a.audio["paused"], "M did not pause"
+    a.audio_seek(10)
+    assert a.audio["off"] >= 10, a.audio["off"]
+    a.audio_pause()
+    a.audio_stop()
+    assert a.audio is None, "J did not stop it"
 finally:
     C.subprocess.Popen = _old_pop
+    a.audio = None
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply
