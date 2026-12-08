@@ -1174,7 +1174,7 @@ class Thumbs:
         def done(r, err):
             self.pending.discard(url)
             if isinstance(r, Image.Image):
-                self.put(url, r)
+                self.put(url, raster(r, self.app.opts))   # the feed shows the pixel version
             else:
                 now = time.time()
                 self.failed[url] = now
@@ -1320,8 +1320,13 @@ class Entry:
             to = names.get(e.get("parentReplyId")) if n else None
             pre = "" if n == 0 else pf.get(e.get("replyId") or e.get("id"), "")
             who = pre + "@" + clean(e.get("authorUsername") or "?") + "  " + ago(e.get("createdAt"))
-            add(LH, "h", who + (f"  > @{to}" if to else ""), n,
-                str(e.get("authorId") or e.get("userId") or ""))
+            uid = str(e.get("authorId") or e.get("userId") or "")
+            ah = LH
+            av = getattr(self.app, "av", None)
+            if uid and av is not None and avatars_on() and av.url(uid):
+                import tiles
+                ah = tiles._evh()          # room for a picture a little bigger than the feed's
+            add(ah, "h", who + (f"  > @{to}" if to else ""), n, uid)
             if hidden(e) and n not in self.shown:
                 add(LH, "t", warn(e)[:COLS - 12] + " (C shows it)", BAD, False)
             else:

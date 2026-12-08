@@ -5,6 +5,7 @@
 - **HDMI feed thumbnails:** a picture entry reserves a thumbnail column in the feed
   (Display > Feed Pictures hides it). The picture is fetched in the background, at most
   two at a time, and a failed one shows a dim `[pic]` without a retry for a minute (R retries).
+  The thumbnail is the pixelated version, like the post itself.
 - **A picture cache on disk:** processed pictures are kept as PNG under
   `~/.cache/cyberspace/pics` (32 MB, oldest pruned), so each one is decoded once and still
   shows offline. Display lists `Pictures: 12.3 MB` and `Clear Pictures` (behind a Yes).
@@ -30,7 +31,8 @@
 - **Profile pictures (avatars):** the picture URL is read from Firebase (Firestore
   `users/<uid>.profilePictureUrl`, with RTDB `pfp_users` as the index) using the app's own
   token, cached, and the picture is dithered in the theme's two colours as the website does.
-  They show left of feed rows (as tall as the post's preview block) and entry headers and on the profile page; Display > Avatars turns them off.
+  They show left of feed rows (as tall as the post's preview block) and entry headers (a little
+  bigger) and on the profile page; Display > Avatars turns them off.
   Off-site picture URLs are skipped (only the picture hosts are fetched).
 - **Audio seek is on K/L** (K rewinds, L fast-forwards 10 s) instead of `,`/`.`.
 - **Keys match the official app where the hardware allows:** `E` shows hidden text (`H`
