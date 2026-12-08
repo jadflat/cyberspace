@@ -183,6 +183,9 @@ class App(cs.App):
             self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
+        at = self.audio_tip()            # the player controls or the download bar, on every page
+        if at:
+            tip = at
         if t or getattr(p, "typing", False):
             segs = ()
         elif getattr(UF, "size", 21) >= 30:       # the biggest sizes keep the hint readable

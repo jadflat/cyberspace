@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.7.17"
+VERSION = "0.7.18"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which
@@ -764,8 +764,9 @@ def _showable(ch):
     return hit
 
 
-def audio_get(url):
-    """Download an audio attachment once (https only); its cached path."""
+def audio_get(url, progress=None):
+    """Download an audio attachment once (https only); its cached path.
+    progress(got, total) is called while it arrives (total 0 when the server does not say)."""
     u = urlsplit(str(url))
     if u.scheme != "https" or not u.hostname:
         raise Err("audio is not https")
@@ -776,9 +777,19 @@ def audio_get(url):
         return p
     req = urllib.request.Request(str(url), headers={"User-Agent": "cardputer-cyberspace/" + VERSION})
     with urllib.request.urlopen(req, timeout=20, context=ssl.create_default_context()) as r:
-        data = r.read(20_000_001)
-    if len(data) > 20_000_000:
-        raise Err("audio too big")
+        total = int(r.headers.get("Content-Length") or 0)
+        got, buf = 0, []
+        while True:
+            chunk = r.read(65536)
+            if not chunk:
+                break
+            got += len(chunk)
+            if got > 20_000_000:
+                raise Err("audio too big")
+            buf.append(chunk)
+            if progress:
+                progress(got, total)
+        data = b"".join(buf)
     tmp = p + ".tmp"
     with open(tmp, "wb") as f:
         f.write(data)
@@ -1266,6 +1277,9 @@ class Entry:
         if getattr(self.app, "audio", None):
             self.app.audio_stop()
             return
+        if getattr(self.app, "audio_dl", None):
+            self.app.say("Audio is loading")
+            return
         tracks = self.audio_tracks()
         if not tracks:
             self.app.say("No audio here")
@@ -1274,9 +1288,11 @@ class Entry:
         self.track_i = (getattr(self, "track_i", 0) + 1) % len(tracks)
 
         def fetch(a):
-            return (yt_url(src) if kind == "yt" else audio_get(src)), kind
+            return (yt_url(src) if kind == "yt" else
+                    audio_get(src, lambda got, total: self.app.audio_progress(got, total))), kind
 
         def done(r, err):
+            self.app.audio_dl = None
             if err or not r:
                 self.app.say(str(err or "Audio failed")[:40])
                 return
@@ -1567,6 +1583,7 @@ class App:
         self.me, self.opts, self.unread, self.polled, self.last = {}, {}, 0, 0, time.time()
         self.multi = None                    # the czmulti client when two-app mode is on
         self.audio = None                    # the music player: keeps playing after a post is left
+        self.audio_dl = None                 # (got, total) while a track downloads
         self.ask = 0                          # a second Esc before this time quits
         self.side_focus, self.side_sel = False, 0   # Tab: the HDMI side menu takes up/down
         self.names, self.solid = {}, []      # solid: boxes the rain stays out of
@@ -1818,6 +1835,23 @@ class App:
             return
         self.audio_play(s["url"], s["kind"], s["name"], off)
 
+    def audio_progress(self, got, total):
+        self.audio_dl = (got, total)
+        self.dirty = True
+
+    def audio_tip(self):
+        """The footer line while audio loads or plays ('' when neither)."""
+        dl = getattr(self, "audio_dl", None)
+        if dl:
+            got, total = dl
+            frac = (got / total) if total else 0.0
+            n = int(frac * 10)
+            return "Loading audio [" + "#" * n + "-" * (10 - n) + f"] {int(frac * 100)}%"
+        s = getattr(self, "audio", None)
+        if s:
+            return ("M play  " if s["paused"] else "M pause  ") + ",/. seek  J stop  " + s["name"]
+        return ""
+
     def post_row(self, e):
         w = wrap(summary(e))
         t = clean(e.get("title")) if e.get("title") and not hidden(e) else ""
@@ -1996,9 +2030,9 @@ class App:
             d.ops.extend(sig["head_ops"])             # still drawn, just not again
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        s = getattr(self, "audio", None)
-        if s:                                    # the player's controls, on every page
-            tip = ("M play  " if s["paused"] else "M pause  ") + ",/. seek  J stop  " + s["name"]
+        at = self.audio_tip()                    # the player's controls or the download bar, on every page
+        if at:
+            tip = at
         cnt = p.count() if hasattr(p, "count") else ""
         foot = (k, t, bool(t), bool(getattr(p, "err", "")), tip, PREF["size"])
         if sig.get("foot") != foot:
