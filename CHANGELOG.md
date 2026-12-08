@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.18
+
+- **A download shows its progress:** while a track is fetched the footer has a
+  `Loading audio [####------] 42%` bar (with the length when the server sends one),
+  then switches to the player controls.
+
 ## 0.7.17
 
 - **The player's controls are in the footer on every page:** while music plays it shows
