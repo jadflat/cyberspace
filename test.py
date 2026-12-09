@@ -927,6 +927,46 @@ try:
 finally:
     C.subprocess.Popen = _old_pop
     a.audio = None
+# video: the handed screen is reclaimed even when the player dies at once
+class _VS:
+    big = object()
+
+    def __init__(self):
+        self.got = []
+
+    def suspend(self, n):
+        self.got.append(("suspend", n))
+        return True
+
+    def reclaim_screen(self, n, now=None):
+        self.got.append(("reclaim", n))
+        return True
+
+
+class _VP:
+    def __init__(self, *a, **k):
+        pass
+
+    def poll(self):
+        return 0                    # already over: the socket wait stops
+
+    def terminate(self):
+        pass
+
+    def kill(self):
+        pass
+
+
+_old_pop = C.subprocess.Popen
+C.subprocess.Popen = _VP
+try:
+    for big, want in ((object(), "hdmi"), (None, "panel")):
+        vs = _VS()
+        vs.big = big
+        U.play_video(vs, type("K", (), {"poll": lambda self, t=0: []})(), a, "https://youtu.be/x")
+        assert vs.got == [("suspend", want), ("reclaim", want)], vs.got
+finally:
+    C.subprocess.Popen = _old_pop
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply

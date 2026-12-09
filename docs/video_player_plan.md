@@ -63,6 +63,36 @@ time. (a) is only worth it if mpv disappears from the image, and then only for t
 - Panel-only hand-off: mpv owns 320x170 and the app cannot draw. OSD on (small font), quality capped
   at 240p, letterboxed. Esc/J ends it and the app footer comes back on the entry.
 
+### Screen switch and keeping it playing (requested)
+
+Two toggles on top of the player:
+
+- **Switch screens while playing** (`V` again, or `T`): read `time-pos` over IPC, stop mpv, reclaim
+  the current screen, yield the other one, and relaunch mpv with `--start=<pos>`. HDMI <-> panel in
+  both directions. Cost: mpv's DRM/GPU startup is the slow part (M0 measured ~13.5 s on the HDMI
+  output), so the switch must show "Switching..." on the app screen first and must never lose the
+  position if the relaunch fails (fall back to the old screen at the same position).
+- **Keep playing after leaving the post** (`Display > Video After Leaving`, default off): when the
+  entry is popped (or the player is exited with `K`), mpv keeps the screen and the app keeps a global
+  `app.video` (declared like `app.audio`), so the feed returns on the other screen and the footer
+  shows the video bar (`M pause  K/L seek  J stop`); `J`/`Q` stops it and reclaims the screen. The
+  player page can be re-entered to get the full controls. This turns `play_video` from a blocking
+  loop into a small state machine owned by `App` (process handle, socket, screen yielded, position),
+  because the current plan blocks `run()` until the video ends.
+
+### Saving songs and videos to the device (requested)
+
+- A "Save to Device" action in an entry with a song or video (`S` in the entry menu, or a key on the
+  player page): yt-dlp fetches the audio or the video file (H.264, the screen's cap) into a persistent
+  media folder - `~/.local/share/cyberspace/media/` - not the throwaway cache, so it survives a
+  Clear Pictures and plays offline from disk (mpv on a local file; no stream expiry).
+- `More > Saved Media` lists what is on the device (name, size, total) with Enter to play and Del to
+  delete; Display shows the size. A per-file cap and a total cap keep the device from filling, and a
+  partial download is removed on failure.
+- Audio attachments that are plain files are saved as they are; YouTube ones go through yt-dlp.
+  The existing audio cache (`~/.cache/cyberspace/audio`) stays the temporary copy - a saved file is
+  moved/copied there and kept.
+
 ## 5. Sync and performance
 
 - mpv is the sync authority: audio clock, late video frames dropped. We never touch frames.
@@ -89,8 +119,14 @@ time. (a) is only worth it if mpv disappears from the image, and then only for t
 ## 7. Milestones, tests, risks
 
 Milestones:
-1. M0 board spike outside the app: mpv on card0 with a yt-dlp URL. Record vo flags, connector names,
-   fps at 720/480/360p (`--stats`) and CPU per core. Repeat on card1.
+1. M0 board spike outside the app: `mpv --vo=gpu --gpu-context=drm --drm-device=/dev/dri/card0 <yt-dlp url>`.
+   Done 2026-12-09: HDMI is card0 (HDMI-A-1), panel card1 (SPI-1); mpv 0.40 and VLC 3.0.23 are
+   installed. vo=gpu on card0 works (the dumb "high bit depth unsupported" mode; VT warnings are
+   harmless over SSH). Numbers, 480p H.264 (itag 135), 250 frames untimed: startup ~5-6 s from a
+   local file (~13.5 s including stream probing from a URL); after it, ~22 fps software, ~29 fps
+   with `--hwdec=v4l2m2m`; `--vo=drm` (no GPU) is far slower (~5 fps); `--hwdec=auto` tries
+   CUDA/Vulkan and fails. `--vo=null` decodes 28 fps, so the decode is fine and the render is the
+   cost. 720p is out; 360p is the safe default, 480p borderline at 25 fps. Audio sync is M2.
 2. M1 suspend/resume skeleton with `sleep 5` as the "player", HDMI-only and panel-only; SIGTERM,
    SIGKILL, stub crash; check panel.json, the launcher CRTC and the mirror.
 3. M2 HDMI mpv + panel status page + IPC controls.

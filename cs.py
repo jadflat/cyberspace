@@ -1709,7 +1709,7 @@ class Entry:
         self.app.job(fetch, done)
 
     def hint(self):
-        return self.err or "R reply  S save  W watch  I viewer  E hidden  N/P next  T top  Enter menu"
+        return self.err or "R reply  S save  W watch  I viewer  V video  E hidden  N/P next  T top  Enter menu"
 
     def key(self, k):
         if self.e is None:
@@ -1799,6 +1799,12 @@ class Entry:
         elif k in ("c", "h", "e"):        # E is the official key, H (and C) stay aliases
             self.shown ^= {self.mark}
             self.layouts.clear()
+        elif k == "v":                   # V plays a YouTube link as video
+            yt = [x for x in self.audio_tracks() if x[0] == "yt"]
+            if not yt:
+                self.app.say("No video here")
+            else:
+                self.app.want_video = (yt[0][1], yt[0][2] or "Video")
         elif k == "i":
             if hidden(cur) and self.mark not in self.shown:
                 self.app.say("Hidden: H shows it")
@@ -2036,6 +2042,7 @@ class App:
         self.multi = None                    # the czmulti client when two-app mode is on
         self.audio = None                    # the music player: keeps playing after a post is left
         self.audio_dl = None                 # (got, total) while a track downloads
+        self.want_video = None               # (url, title): ui.run hands a screen to mpv after the keys
         self.ask = 0                          # a second Esc before this time quits
         self.side_focus, self.side_sel = False, 0   # Tab: the HDMI side menu takes up/down
         self.pre, self._cap = {}, None            # side-menu pages preloaded by a hover

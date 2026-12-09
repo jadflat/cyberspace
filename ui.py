@@ -464,6 +464,81 @@ def opening(screens, keys, fallback=4.5, app=None):
         small.stop()              # never let modem.wav play on into the app
 
 
+def play_video(screens, keys, app, url, title=""):
+    """Hands one screen to mpv and plays url until it ends; the app keeps the other.
+
+    HDMI first; when it is the only screen the panel is handed over. Keys go over
+    mpv's IPC socket: M/space pause, left/right 5 s, ,/. 10 s, up/down volume,
+    J/Q/Esc stop. The yielded screen is always reclaimed before this returns."""
+    import json
+    import socket
+    import subprocess
+    if not url:
+        return
+    name = "hdmi" if screens.big is not None else "panel"
+    dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
+    sock = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "cz-video-%d.sock" % os.getpid())
+    if getattr(app, "audio", None):
+        app.audio_stop()
+    if not screens.suspend(name):
+        app.say("No screen for video")
+        return
+    proc = con = None
+    try:
+        try:
+            os.unlink(sock)
+        except OSError:
+            pass
+        cmd = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+               "--vo=gpu", "--gpu-context=drm", "--drm-device=" + dev,
+               "--osd-level=0", "--hwdec=v4l2m2m",
+               "--ytdl-format=bv*[height<=480]+ba/b[height<=480]/b", url]
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(150):                  # mpv makes the socket a moment after it starts
+            if proc.poll() is not None:
+                break
+            try:
+                con = socket.socket(socket.AF_UNIX)
+                con.connect(sock)
+                break
+            except OSError:
+                con = None
+                time.sleep(.1)
+
+        def send(*args):
+            if con is None:
+                return
+            try:
+                con.sendall((json.dumps({"command": list(args)}) + "\n").encode())
+            except OSError:
+                pass
+        while proc.poll() is None:
+            for k in keys.poll(.05):
+                if k in ("j", "q", "esc"):
+                    return
+                cmd = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
+                       "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
+                       ",": ("seek", -10, "relative"), ".": ("seek", 10, "relative"),
+                       "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
+                if cmd:
+                    send(*cmd)
+    finally:
+        if con is not None:
+            con.close()
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(2)
+            except Exception:
+                proc.kill()
+        try:
+            os.unlink(sock)
+        except OSError:
+            pass
+        screens.reclaim_screen(name, time.time())
+
+
 def get_keys():
     """cz.py's keyboard, without loading numpy for its screen code, which is not used here."""
     fake = "numpy" not in sys.modules
@@ -554,6 +629,31 @@ class Screens:
             self.yielded = "hdmi"
             return True
         return False
+
+    def suspend(self, name):
+        """Hands a screen to a guest even when it is the only one (video owns it).
+
+        The panel's launcher state is saved again before it closes, so a crash while
+        the guest owns it can still be undone by the wrapper."""
+        if name != "panel" or self.panel is None:
+            return self.yield_screen(name)
+        s, self.panel = self.panel, None
+        try:
+            if getattr(s.out, "mirror", False):
+                s.out.mirror = False
+        except Exception:
+            pass
+        try:
+            if hasattr(s.out, "save"):
+                s.out.save()
+        except Exception:
+            pass
+        try:
+            s.close()
+        except (OSError, ValueError):
+            pass
+        self.yielded = "panel"
+        return True
 
     def reclaim_screen(self, name, now=None):
         """Takes a yielded screen back after the guest exits."""
@@ -823,6 +923,13 @@ def run(screens, keys, shift, client=None):
             for k in evs:
                 if not app.key(k, shift()):
                     return
+            want = getattr(app, "want_video", None)
+            if want:                         # the entry asked for a video: hand a screen over
+                app.want_video = None
+                play_video(screens, keys, app, *want)
+                app.dirty = True
+                for scr in screens.all():
+                    scr.old = None           # one full frame over what the player left
             if app.dirty:
                 app.dirty = False
                 for scr in screens.all():
