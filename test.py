@@ -1176,8 +1176,9 @@ finally:
 # a resolver hands the urls over: no yt-dlp process, and mpv gets the video and audio urls
 class _Res:
     def __init__(self, rep):
-        self.rep = rep
+        self.rep, self.asked = rep, []
     def ask(self, url, fmt):
+        self.asked.append((url, fmt))
         return True
     def poll(self):
         return self.rep
@@ -1200,6 +1201,54 @@ assert argv_seen and argv_seen[0][0] == "mpv", argv_seen       # no yt-dlp run
 assert not any("yt-dlp" in x for x in argv_seen), argv_seen
 assert ("loadfile", "http://v", "replace") in _IPC.last.cmds, _IPC.last.cmds
 assert ("set_property", "audio-files", ["http://a"]) in _IPC.last.cmds, _IPC.last.cmds
+# the video prefetch: the post on top resolves ahead, and V reuses the reply without asking
+U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
+class _PRes:
+    def __init__(self):
+        self.asked, self.rep = [], None
+    def ask(self, url, fmt):
+        self.asked.append((url, fmt))
+        return True
+    def poll(self):
+        return self.rep
+e = C.Entry(a, "p1", post(1))
+e.e["content"] = "watch https://youtu.be/x1"
+class _PA:
+    def __init__(self, e):
+        self.stack, self.e, self.resolver = [e], e, _PRes()
+    def page(self):
+        return self.e
+pa = _PA(e)
+sc = type("S", (), {"big": object(), "panel": object()})()
+t = time.time()
+U._prefetch_tick(pa, t, sc)
+assert not pa.resolver.asked, pa.resolver.asked        # first sight only starts the dwell
+U._prefetch_tick(pa, t + 1.1, sc)
+assert len(pa.resolver.asked) == 1, pa.resolver.asked
+purl, pfmt = pa.resolver.asked[0]
+assert purl == "https://youtu.be/x1", pa.resolver.asked
+U._prefetch_tick(pa, t + 1.2, sc)
+assert len(pa.resolver.asked) == 1                     # already asked: nothing more
+pa.resolver.rep = {"v": "http://pv", "a": ""}
+U._prefetch_tick(pa, t + 2.0, sc)                      # the reply is collected
+assert U._prefetch_rep(purl, pfmt) == {"v": "http://pv", "a": ""}
+assert U._prefetch_rep(purl, "other") is None and U._prefetch_rep("x", pfmt) is None
+# V with that prefetch ready: mpv is loaded from it and the resolver is never asked
+U.PF.update(url=purl, fmt=pfmt, rep={"v": "http://pv2", "a": ""}, at=time.time(), live=False)
+argv_seen[:] = []
+r2 = _Res({"v": "http://never", "a": ""})
+a.resolver = r2
+U.MpvIPC, C.subprocess.Popen = _IPC, _VP3
+try:
+    vs = _VS2(); vs.big, vs.panel = _Scr(), _Scr()
+    ks = _KS(); ks.q = [[], [], []]
+    U.play_video(vs, ks, a, purl)
+finally:
+    a.resolver = None
+    U.MpvIPC, C.subprocess.Popen = _old_ipc, _old_pop
+assert not r2.asked, r2.asked
+assert ("loadfile", "http://pv2", "replace") in _IPC.last.cmds, _IPC.last.cmds
+U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply

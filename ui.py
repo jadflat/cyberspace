@@ -661,6 +661,61 @@ def _bar_frac(bar, lo, hi, part):
     return bar[0]
 
 
+# The video prefetch: the post on top resolves in the background, so V finds it ready.
+PF = {"url": None, "fmt": None, "rep": None, "at": 0.0, "live": False,
+      "dwell": None, "since": 0.0, "chk": 0.0}
+
+
+def _prefetch_tick(app, now, screens):
+    """Resolves the video of the post on top, once it has been there a second.
+
+    One request at a time, on the ui loop only (the resolver is single-threaded)."""
+    res = getattr(app, "resolver", None)
+    if res is None:
+        return
+    if PF["live"]:
+        r = res.poll()
+        if r is None:
+            return
+        PF["live"] = False
+        PF["rep"] = r if r.get("v") else None
+        PF["at"] = now
+        return
+    if now - PF["chk"] < .5:                  # the page lookup is not free: twice a second
+        return
+    PF["chk"] = now
+    p = app.page()
+    url = fmt = None
+    if app.stack and isinstance(p, cs.Entry):
+        yt = [x for x in p.audio_tracks() if x[0] == "yt"]
+        if yt:
+            url = yt[0][1]
+            fmt = ("bv[vcodec^=avc1][height<=720]+ba/b[height<=720]/b"
+                   if video_screen(screens) == "hdmi" else
+                   "bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b")
+    if url != PF["dwell"]:
+        PF["dwell"], PF["since"] = url, now
+        return
+    if not url or url == PF["url"] or now - PF["since"] < 1.0:
+        return
+    PF.update(url=url, fmt=fmt, rep=None, at=0.0)
+    if res.ask(url, fmt):
+        PF["live"] = True
+
+
+def _prefetch_rep(url, fmt):
+    """A finished prefetch for this exact request, if it is still fresh (30 min)."""
+    if PF["url"] == url and PF["fmt"] == fmt and PF["rep"] is not None \
+            and time.time() - PF["at"] < 1800:
+        return PF["rep"]
+    return None
+
+
+def _prefetch_waiting(url, fmt):
+    """The same request is already resolving: wait for it instead of asking again."""
+    return bool(PF["live"] and PF["url"] == url and PF["fmt"] == fmt)
+
+
 def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, bar):
     """Starts mpv idle (its cold start overlaps the resolve), resolves url and loads it.
 
@@ -691,7 +746,17 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
         vurl = aurl = ""
         t0, last = time.time(), 0.0
         _vlog("resolve start")
-        if res is not None and res.ask(url, fmt):
+        rep = _prefetch_rep(url, fmt)             # resolved already while the post was open
+        wait = rep is None and _prefetch_waiting(url, fmt)
+        if rep is not None:
+            _vlog("prefetch hit")
+            PF["rep"] = None                     # used once
+            vurl, aurl = rep["v"], rep.get("a") or ""
+        elif res is not None and (wait or res.ask(url, fmt)):
+            if wait:
+                _vlog("prefetch wait")
+            else:
+                PF.update(live=False, url=None, rep=None)   # this ask supersedes a prefetch
             rep = None
             while rep is None:
                 rep = res.poll()
@@ -705,6 +770,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                     if k in ("j", "q"):          # Esc is not a stop: it goes to the app
                         return                  # the child finishes; its reply is dropped by id
                     _load_key(app, screens, other, k)
+            PF.update(live=False, url=None, rep=None)
             if rep.get("err") or not rep.get("v"):
                 app.say(rep.get("err") or "No video found")
                 return None
@@ -1108,7 +1174,7 @@ class Screens:
         except Exception:
             pass
         try:
-            s.close()
+            s.close(restore=False)           # the loading page stays until mpv takes the screen
         except (OSError, ValueError):
             pass
         self.yielded = "panel"
@@ -1304,6 +1370,7 @@ def run(screens, keys, shift, client=None):
                         pref()
                     setup(*active, reload=False)
                     app.resize(*active)
+                _prefetch_tick(app, now, screens)         # the post on top resolves ahead
             page = app.page() if app else None
             typing = bool(page and getattr(page, "typing", False))
             raw = bool(page and getattr(page, "rawkeys", False))
