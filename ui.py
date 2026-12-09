@@ -464,12 +464,42 @@ def opening(screens, keys, fallback=4.5, app=None):
         small.stop()              # never let modem.wav play on into the app
 
 
+def _mmss(t):
+    t = max(0, int(t or 0))
+    return "%d:%02d" % (t // 60, t % 60)
+
+
+def _video_status(scr, title, line, frac):
+    """A small status page on the screen the video is not using, in that screen's size."""
+    if scr is None:
+        return
+    try:
+        setup(scr.w, scr.h, reload=False)
+        w, h = scr.w, scr.h
+        im = Image.new("RGB", (w, h), cs.BG)
+        d = Draw(im)
+        x = w // 16
+        d.text((x, h // 8), fit(title or "Video", cs.FB, w - 2 * x), font=cs.FB, fill=cs.CODE)
+        d.text((x, h // 8 + 2 * cs.LH), line, font=cs.F, fill=cs.FG)
+        y0, y1 = h // 2, h // 2 + max(8, cs.LH // 2)
+        d.rectangle((x, y0, w - x - 1, y1), outline=cs.LINE)
+        n = int((w - 2 * x - 2) * max(0.0, min(1.0, frac)))
+        if n > 0:
+            d.rectangle((x + 1, y0 + 1, x + n, y1 - 1), fill=cs.FG)
+        d.text((x, y1 + cs.LH), "M pause  J stop", font=cs.F, fill=cs.DIM)
+        scr.show(im, [])
+    except Exception:
+        pass          # a status page must never break the video
+
+
 def play_video(screens, keys, app, url, title=""):
     """Hands one screen to mpv and plays url until it ends; the app keeps the other.
 
-    HDMI first; when it is the only screen the panel is handed over. Keys go over
-    mpv's IPC socket: M/space pause, left/right 5 s, ,/. 10 s, up/down volume,
-    J/Q/Esc stop. The yielded screen is always reclaimed before this returns."""
+    HDMI first; when it is the only screen the panel is handed over. The free screen
+    shows the title, the state and a progress bar (the buffering percentage while it
+    loads, the position while it plays). Keys go over mpv's IPC socket: M/space pause,
+    left/right 5 s, ,/. 10 s, up/down volume, J/Q/Esc stop. The yielded screen is
+    always reclaimed before this returns."""
     import json
     import socket
     import subprocess
@@ -483,17 +513,19 @@ def play_video(screens, keys, app, url, title=""):
     if not screens.suspend(name):
         app.say("No screen for video")
         return
-    proc = con = None
+    other = screens.panel if name == "hdmi" else screens.big
+    proc = con = rd = None
     try:
         try:
             os.unlink(sock)
         except OSError:
             pass
-        cmd = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-               "--vo=gpu", "--gpu-context=drm", "--drm-device=" + dev,
-               "--osd-level=0",
-               "--ytdl-format=bv*[height<=480]+ba/b[height<=480]/b", url]
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+                "--vo=gpu", "--gpu-context=drm", "--drm-device=" + dev,
+                "--osd-level=0",
+                # H.264 first: YouTube often serves AV1/VP9, which this board cannot decode
+                "--ytdl-format=bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b", url]
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, start_new_session=True)
         for _ in range(150):                  # mpv makes the socket a moment after it starts
             if proc.poll() is not None:
@@ -501,29 +533,73 @@ def play_video(screens, keys, app, url, title=""):
             try:
                 con = socket.socket(socket.AF_UNIX)
                 con.connect(sock)
+                con.settimeout(.25)
+                rd = con.makefile("rb")
                 break
             except OSError:
                 con = None
                 time.sleep(.1)
 
+        def ask(names):
+            """Read properties; every command gets one reply line, so the replies stay in step."""
+            got = {}
+            if rd is None:
+                return got
+            try:
+                for nm in names:
+                    con.sendall((json.dumps({"command": ["get_property", nm]}) + "\n").encode())
+                for nm in names:
+                    line = rd.readline()
+                    if not line:
+                        break
+                    got[nm] = json.loads(line).get("data")
+            except (OSError, ValueError):
+                pass
+            return got
+
         def send(*args):
-            if con is None:
+            if rd is None:
                 return
             try:
                 con.sendall((json.dumps({"command": list(args)}) + "\n").encode())
-            except OSError:
+                rd.readline()                # the reply, kept in step with ask()
+            except (OSError, ValueError):
                 pass
+        t0, last = time.time(), 0.0
         while proc.poll() is None:
+            now = time.time()
+            if now - last >= .5:             # the status page: twice a second
+                last = now
+                st = ask(("time-pos", "duration", "cache-buffering-state",
+                          "paused-for-cache", "pause"))
+                pos, dur = st.get("time-pos"), st.get("duration")
+                if not isinstance(pos, (int, float)):
+                    line = "Starting the player..." if rd is None else "Loading video..."
+                    frac = min(.9, (now - t0) / 15.0)
+                elif st.get("paused-for-cache") or pos <= 0:
+                    b = st.get("cache-buffering-state")
+                    line = "Buffering" + (" %d%%" % b if isinstance(b, (int, float)) else "...")
+                    frac = (b / 100.0) if isinstance(b, (int, float)) else .5
+                else:
+                    line = ("Paused" if st.get("pause") else "Playing") + "  " + _mmss(pos) \
+                        + " / " + _mmss(dur)
+                    frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
+                _video_status(other, title, line, frac)
             for k in keys.poll(.05):
                 if k in ("j", "q", "esc"):
                     return
-                cmd = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
+                act = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
                        "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
                        ",": ("seek", -10, "relative"), ".": ("seek", 10, "relative"),
                        "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
-                if cmd:
-                    send(*cmd)
+                if act:
+                    send(*act)
     finally:
+        if rd is not None:
+            try:
+                rd.close()
+            except OSError:
+                pass
         if con is not None:
             con.close()
         if proc is not None and proc.poll() is None:

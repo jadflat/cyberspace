@@ -13,6 +13,9 @@
   in about a third of the time instead of one fetch after another. Feed thumbnails always
   use the two-colour look (an icon, not a photo), even when full pictures keep their
   colours, and are processed on the worker.
+- **A progress bar while a video loads:** the screen the video is not using shows the title,
+  the state (starting, buffering with mpv's own percentage, playing with the position) and a
+  bar, twice a second - so the long mpv startup is visible instead of a frozen page.
 - **Prefetch runs far ahead:** each feed draw requests the pictures and avatars of the
   next 100 rows, not just the visible ones, so a scroll lands on rows that are already
   cached; the job caps keep the visible rows first.

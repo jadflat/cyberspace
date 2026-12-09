@@ -930,6 +930,7 @@ finally:
 # video: the handed screen is reclaimed even when the player dies at once
 class _VS:
     big = object()
+    panel = None
 
     def __init__(self):
         self.got = []
