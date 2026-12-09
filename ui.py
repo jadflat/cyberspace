@@ -655,6 +655,118 @@ def _load_key(app, screens, other, k):
             _read_layout(app, screens)       # drawing the other screen left its sizes set
 
 
+def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev):
+    """Starts mpv idle (its cold start overlaps the resolve), resolves url and loads it.
+
+    Returns ((proc, ipc), vurl, aurl) ready for the first screen, or None when it was
+    cancelled or failed; the player is cleaned up here in that case."""
+    import subprocess
+    log = "/tmp/cz-video.log"
+    proc = ipc = None
+    ok = False
+    try:
+        try:
+            os.unlink(sock)
+        except OSError:
+            pass
+        errf = open(log, "wb")
+        try:
+            proc = subprocess.Popen(
+                ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+                 "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm",
+                 "--drm-device=" + dev, "--osd-level=0", "--osc=no", "--osd-bar=no",
+                 "--input-default-bindings=no", "--input-terminal=no"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=errf, start_new_session=True)
+        finally:
+            errf.close()
+        ipc = MpvIPC(sock)
+        stop = []                # a key asked to stop while the player was starting
+        def tick():
+            for k in keys.poll(0):
+                if k in ("j", "q"):
+                    stop.append(k)
+                    return False
+                _load_key(app, screens, other, k)
+            return True
+        if not ipc.connect(alive=lambda: proc.poll() is None, tick=tick):
+            if not stop:
+                app.say("The video player did not start")
+            return None
+        res = getattr(app, "resolver", None)      # one yt-dlp import for the app's life
+        vurl = aurl = ""
+        t0, last = time.time(), 0.0
+        _vlog("resolve start")
+        if res is not None and res.ask(url, fmt):
+            rep = None
+            while rep is None:
+                rep = res.poll()
+                if rep is not None:
+                    break
+                if time.time() - last >= 1.0:
+                    last = time.time()
+                    _video_status_load(screens, name, title, "Resolving the video...",
+                                       min(.9, (time.time() - t0) / 20.0))
+                for k in keys.poll(.02):
+                    if k in ("j", "q"):          # Esc is not a stop: it goes to the app
+                        return                  # the child finishes; its reply is dropped by id
+                    _load_key(app, screens, other, k)
+            if rep.get("err") or not rep.get("v"):
+                app.say(rep.get("err") or "No video found")
+                return None
+            vurl, aurl = rep["v"], rep.get("a") or ""
+        else:
+            try:
+                ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            except OSError:
+                app.say("yt-dlp is missing")
+                return None
+            while ytdl.poll() is None:
+                if time.time() - last >= 1.0:
+                    last = time.time()
+                    _video_status_load(screens, name, title, "Resolving the video...",
+                                       min(.9, (time.time() - t0) / 20.0))
+                for k in keys.poll(.02):
+                    if k in ("j", "q"):          # Esc is not a stop: it goes to the app
+                        ytdl.kill()
+                        ytdl.wait()
+                        return
+                    _load_key(app, screens, other, k)
+            got = (ytdl.stdout.read() or "").split()
+            if not got:
+                app.say("No video found")
+                return None
+            vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
+        _vlog("resolved in %.1fs" % (time.time() - t0))
+        if not vurl:
+            return None
+        if aurl:
+            r = ipc.cmd("set_property", "audio-files", [aurl])
+            _vlog("audio-files r=%r" % (r,))
+        r = ipc.cmd("loadfile", vurl, "replace")
+        _vlog("loadfile r=%r" % (r,))
+        if r is not None and r.get("error") not in (None, "success"):
+            app.say("The video did not start")
+            return None
+        ok = True
+        return (proc, ipc), vurl, aurl
+    finally:
+        if not ok:
+            if ipc is not None:
+                ipc.close()
+            if proc is not None and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(2)
+                except Exception:
+                    proc.kill()
+            try:
+                os.unlink(sock)
+            except OSError:
+                pass
+
+
 def play_video(screens, keys, app, url, title="", screen=None):
     """Hands one screen to mpv and plays url until it ends; the app keeps the other.
 
@@ -687,50 +799,10 @@ def play_video(screens, keys, app, url, title="", screen=None):
             show(app, screens, other)
         except Exception:
             pass
-    res = getattr(app, "resolver", None)      # one yt-dlp import for the app's life
-    vurl = aurl = ""
-    if res is not None and res.ask(url, fmt):
-        rep = None
-        while rep is None:
-            rep = res.poll()
-            if rep is not None:
-                break
-            if time.time() - last >= 1.0:
-                last = time.time()
-                _video_status_load(screens, name, title, "Resolving the video...",
-                                   min(.9, (time.time() - t0) / 20.0))
-            for k in keys.poll(.02):
-                if k in ("j", "q"):          # Esc is not a stop: it goes to the app
-                    return                  # the child finishes; its reply is dropped by id
-                _load_key(app, screens, other, k)
-        if rep.get("err") or not rep.get("v"):
-            app.say(rep.get("err") or "No video found")
-            return
-        vurl, aurl = rep["v"], rep.get("a") or ""
-    else:
-        try:
-            ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
-                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        except OSError:
-            app.say("yt-dlp is missing")
-            return
-        while ytdl.poll() is None:
-            if time.time() - last >= 1.0:
-                last = time.time()
-                _video_status_load(screens, name, title, "Resolving the video...",
-                                   min(.9, (time.time() - t0) / 20.0))
-            for k in keys.poll(.02):
-                if k in ("j", "q"):          # Esc is not a stop: it goes to the app
-                    ytdl.kill()
-                    ytdl.wait()
-                    return
-                _load_key(app, screens, other, k)
-        got = (ytdl.stdout.read() or "").split()
-        if not got:
-            app.say("No video found")
-            return
-        vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
-    _vlog("resolved in %.1fs" % (time.time() - t0))
+    got = _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev)
+    if got is None:
+        return
+    warm, vurl, aurl = got
     pos0 = 0.0
     while True:
         dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
@@ -741,39 +813,43 @@ def play_video(screens, keys, app, url, title="", screen=None):
         gave = False
         log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
         try:
-            try:
-                os.unlink(sock)
-            except OSError:
-                pass
-            # Load with no output at all (mpv switches it at runtime): cyberspace keeps the
-            # screen until the stream is buffered and the picture is ready.
-            argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-                    "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
-                    "--osd-level=0", "--osc=no", "--osd-bar=no",
-                    "--input-default-bindings=no", "--input-terminal=no", vurl]
-            if aurl:
-                argv += ["--audio-file=" + aurl]
-            if pos0 > 0:
-                argv += ["--start=%.1f" % pos0]
-            errf = open(log, "wb")
-            try:
-                proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                        stderr=errf, start_new_session=True)
-            finally:
-                errf.close()
-            ipc = MpvIPC(sock)
-            stop = []                # a key asked to stop while the player was starting
-            def tick():
-                for k in keys.poll(0):
-                    if k in ("j", "q"):
-                        stop.append(k)
-                        return False
-                    _load_key(app, screens, other, k)
-                return True
-            if not ipc.connect(alive=lambda: proc.poll() is None, tick=tick):
-                if not stop:
-                    app.say("The video player did not start")
-                return
+            if warm is not None:             # the idle mpv from the resolve: already loaded
+                proc, ipc = warm
+                warm = None
+            else:
+                try:
+                    os.unlink(sock)
+                except OSError:
+                    pass
+                # Load with no output at all (mpv switches it at runtime): cyberspace keeps the
+                # screen until the stream is buffered and the picture is ready.
+                argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+                        "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
+                        "--osd-level=0", "--osc=no", "--osd-bar=no",
+                        "--input-default-bindings=no", "--input-terminal=no", vurl]
+                if aurl:
+                    argv += ["--audio-file=" + aurl]
+                if pos0 > 0:
+                    argv += ["--start=%.1f" % pos0]
+                errf = open(log, "wb")
+                try:
+                    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=errf, start_new_session=True)
+                finally:
+                    errf.close()
+                ipc = MpvIPC(sock)
+                stop = []            # a key asked to stop while the player was starting
+                def tick():
+                    for k in keys.poll(0):
+                        if k in ("j", "q"):
+                            stop.append(k)
+                            return False
+                        _load_key(app, screens, other, k)
+                    return True
+                if not ipc.connect(alive=lambda: proc.poll() is None, tick=tick):
+                    if not stop:
+                        app.say("The video player did not start")
+                    return
             t0, last, chk = time.time(), 0.0, 0.0
             _vlog("mpv loading")
             while proc.poll() is None and time.time() - t0 < 40:
@@ -784,6 +860,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 if time.time() - chk >= .15:      # readiness: one cheap property, no redraw
                     chk = time.time()
                     if ipc.get("video-params/w") and (ipc.get("demuxer-cache-time") or 0) > 1.0:
+                        _vlog("buffer ready")
                         break                    # the picture is ready: take the screen now
                 if time.time() - last < 1.0:
                     continue
@@ -806,16 +883,26 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     return
             other = screens.panel if name == "hdmi" else screens.big
             gave = True
-            ipc.cmd("set_property", "vo", "gpu")   # the GPU output takes seconds to come up here
+            # The panel's tiny output makes the plain DRM vo (software scaling) cheap and it
+            # skips the ~10 s GL init; the HDMI needs the GPU vo to keep 720p up.
+            vo = "drm" if name == "panel" else "gpu"
+            r = ipc.cmd("set_property", "vo", vo)
+            if vo != "gpu" and (r is None or r.get("error") not in (None, "success")):
+                vo = "gpu"
+                ipc.cmd("set_property", "vo", vo)  # no DRM vo in this build: the GPU output
+            _vlog("vo %s r=%r" % (vo, r))
             ipc.cmd("set_property", "pause", False)
             t0, last = time.time(), 0.0
-            playing = keyed = False
+            playing = keyed = shown_pos = False
             while proc.poll() is None:
                 now = time.time()
                 if now - last >= 1.0:            # the status page: once a second, it costs CPU too
                     last = now
                     pos, dur = ipc.get("time-pos"), ipc.get("duration")
                     playing = isinstance(pos, (int, float))
+                    if playing and not shown_pos:
+                        shown_pos = True
+                        _vlog("first time-pos %.1f" % pos)
                     if playing and other is not None \
                             and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # it is playing: back to reading on its own

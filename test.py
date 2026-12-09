@@ -1069,17 +1069,33 @@ class _KS:
         return self.q.pop(0) if self.q else []
 
 
+class _IPCX:
+    def __init__(self, path):
+        self.cmds = []
+    def connect(self, wait=15.0, alive=None, tick=None):
+        return True
+    def cmd(self, *args):
+        self.cmds.append(args)
+        return {"error": "success"}
+    def get(self, name, wait=None):
+        return None
+    def close(self):
+        pass
+
+
 seen, drawn = [], []
 _old_key, _old_show, _old_pop = a.key, U.show, C.subprocess.Popen
+_old_ipc0 = U.MpvIPC
 a.key = lambda k, shift=False: (seen.append(k), True)[1]
 U.show = lambda app, screens, scr: drawn.append(scr)
-C.subprocess.Popen = _VR
+U.MpvIPC, C.subprocess.Popen = _IPCX, _VR
 try:
     vs = _VS()
     vs.big, vs.panel = object(), object()
     U.play_video(vs, _KS(), a, "https://youtu.be/x")
 finally:
     a.key, U.show, C.subprocess.Popen = _old_key, _old_show, _old_pop
+    U.MpvIPC = _old_ipc0
 assert seen == ["down", "q_not_stop"], seen
 assert drawn.count(vs.panel) >= 3, drawn        # once on entry, once per key
 # a V meanwhile is dropped, and a failing page cannot escape
@@ -1091,11 +1107,12 @@ def _boom(k, shift=False):
     if k == "down":
         raise RuntimeError("page")
     return True
-a.key, U.show, C.subprocess.Popen = _boom, lambda *x: None, _VR
+a.key, U.show, C.subprocess.Popen, U.MpvIPC = _boom, lambda *x: None, _VR, _IPCX
 try:
     U.play_video(vs, _ks, a, "https://youtu.be/x")
 finally:
     a.key, U.show, C.subprocess.Popen = _old_key, _old_show, _old_pop
+    U.MpvIPC = _old_ipc0
 assert getattr(a, "want_video", None) is None
 # keys still reach the app while the player starts: during the IPC wait and before the
 # first frame (time-pos) the app keeps the free screen; playback keys wait until then
@@ -1180,7 +1197,9 @@ finally:
     a.resolver = None
     U.MpvIPC, C.subprocess.Popen = _old_ipc, _old_pop
 assert argv_seen and argv_seen[0][0] == "mpv", argv_seen       # no yt-dlp run
-assert "http://v" in argv_seen[0] and "--audio-file=http://a" in argv_seen[0], argv_seen
+assert not any("yt-dlp" in x for x in argv_seen), argv_seen
+assert ("loadfile", "http://v", "replace") in _IPC.last.cmds, _IPC.last.cmds
+assert ("set_property", "audio-files", ["http://a"]) in _IPC.last.cmds, _IPC.last.cmds
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply
