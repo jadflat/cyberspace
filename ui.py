@@ -572,7 +572,7 @@ def _video_status(scr, title, line, frac):
         n = int((w - 2 * x - 2) * max(0.0, min(1.0, frac)))
         if n > 0:
             d.rectangle((x + 1, y0 + 1, x + n, y1 - 1), fill=cs.FG)
-        d.text((x, y1 + cs.LH), "M pause  J stop", font=cs.F, fill=cs.DIM)
+        d.text((x, y1 + cs.LH), "M pause  T screen  J stop", font=cs.F, fill=cs.DIM)
         scr.show(im, [])
     except Exception:
         pass          # a status page must never break the video
@@ -709,7 +709,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
                     _video_status(other, title, line, frac)
                 for k in keys.poll(.05):
-                    if k == "esc" and cs.PREF.get("videoKeep"):
+                    if k == "esc" and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # leave the post: the video stays on its screen
                         break
                     if k in ("j", "q", "esc"):
