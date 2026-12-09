@@ -927,6 +927,20 @@ try:
 finally:
     C.subprocess.Popen = _old_pop
     a.audio = None
+# V on a song plays it here (its picture is already shown); a plain link still opens video
+a.audio = {"player": _Proc(), "paused": False, "off": 0, "name": "x"}
+_old_stack, a.want_video = a.stack, None
+_ev = C.Entry(a, "p3", dict(post(3), content="", attachments=[{"type": "audio", "src": "https://youtu.be/x1"}]))
+_ev.replies, _ev.busy = [], False
+a.stack = [_ev]
+_ev.key("v")
+assert a.want_video is None, "a song must not open the video player"
+_ev2 = C.Entry(a, "p3", dict(post(3), content="https://youtu.be/x1", attachments=[]))
+_ev2.replies, _ev2.busy = [], False
+a.stack = [_ev2]
+_ev2.key("v")
+assert a.want_video and a.want_video[0] == "https://youtu.be/x1", a.want_video
+a.stack, a.audio, a.want_video = _old_stack, None, None
 # video: a player that dies at once never takes the screen (nothing is left yielded)
 class _VS:
     big = object()

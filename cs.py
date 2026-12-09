@@ -1804,9 +1804,17 @@ class Entry:
             self.shown ^= {self.mark}
             self.layouts.clear()
         elif k == "v":                   # V plays a YouTube link as video
+            att = self.e.get("attachments") if isinstance(self.e, dict) else None
+            song = any(isinstance(x, dict) and x.get("type") == "audio" and x.get("src")
+                       for x in (att if isinstance(att, list) else ()))
             yt = [x for x in self.audio_tracks() if x[0] == "yt"]
             if not yt:
                 self.app.say("No video here")
+            elif song:
+                # a song's video is a still picture: play it here, its picture is already shown
+                if not getattr(self.app, "audio", None) and not getattr(self.app, "audio_dl", None):
+                    self.audio_toggle()
+                self.app.say("Song plays here - J stops it")
             else:
                 self.app.want_video = (yt[0][1], yt[0][2] or "Video")
         elif k == "i":

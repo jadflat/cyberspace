@@ -15,7 +15,10 @@
   colours, and are processed on the worker.
 - **A progress bar while a video loads:** the screen the video is not using shows the title,
   the state (starting, buffering with mpv's own percentage, playing with the position) and a
-  bar, twice a second - so the long mpv startup is visible instead of a frozen page.
+  bar, once a second - so the long mpv startup is visible instead of a frozen page.
+- **A song stays in the app:** `V` on a post with an audio attachment plays the song here (the
+  entry already shows its big picture) instead of opening the video player; a YouTube link in
+  the text still opens the video.
 - **Prefetch runs far ahead:** each feed draw requests the pictures and avatars of the
   next 100 rows, not just the visible ones, so a scroll lands on rows that are already
   cached; the job caps keep the visible rows first.
