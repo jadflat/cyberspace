@@ -1077,6 +1077,8 @@ class _IPCX:
     def cmd(self, *args):
         self.cmds.append(args)
         return {"error": "success"}
+    def cmd_wait(self, wait, *args):
+        return self.cmd(*args)
     def get(self, name, wait=None):
         return None
     def close(self):
@@ -1136,6 +1138,8 @@ class _IPC:
                 "demuxer-cache-time": 2.0}.get(name)     # time-pos: still starting
     def cmd(self, *args):
         self.cmds.append(args)
+    def cmd_wait(self, wait, *args):
+        return self.cmd(*args)
     def close(self):
         pass
 class _VP2:
@@ -1249,6 +1253,24 @@ finally:
 assert not r2.asked, r2.asked
 assert ("loadfile", "http://pv2", "replace") in _IPC.last.cmds, _IPC.last.cmds
 U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
+# the warm player: started early, taken once, and gone from the pool afterwards
+class _WP:
+    def poll(self):
+        return None
+class _K0:
+    def poll(self, t=0):
+        return []
+w = _WP()
+U.WARM["proc"] = w
+_old_ipc2 = U.MpvIPC
+U.MpvIPC = _IPCX
+try:
+    got = U._warm_take(_K0(), a, None, None)
+finally:
+    U.MpvIPC = _old_ipc2
+assert got is not None and got[0] is w, got
+assert U.WARM["proc"] is None
+
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply
