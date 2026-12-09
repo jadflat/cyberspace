@@ -491,7 +491,7 @@ def play_video(screens, keys, app, url, title=""):
             pass
         cmd = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                "--vo=gpu", "--gpu-context=drm", "--drm-device=" + dev,
-               "--osd-level=0", "--hwdec=v4l2m2m",
+               "--osd-level=0",
                "--ytdl-format=bv*[height<=480]+ba/b[height<=480]/b", url]
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, start_new_session=True)
