@@ -65,7 +65,7 @@ Manual install without the package manager: copy the folder to
 | `H` / `E` | show / hide warned or NSFW text |
 | `J` / `M` | audio: play / pause (stop with `J` while playing) |
 | `K` / `L` | audio: rewind / forward 10 s |
-| `Home` / `End` | jump to the top / bottom of the current list, entry, text or help page (the device has no Home key: `T` is the top of any page, and at the top level it returns to the Feed) |
+| `Home` / `End` | jump to the top / bottom of the current list, entry, text or help page (the device has no Home key: `T` returns to the top of the Feed from anywhere, except while typing or in chat) |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
 | `/` | filter the current list by any words in its rows (Esc clears, then closes) |
 | `I` | open the picture viewer over every picture in the entry (arrows, ± zoom); they load on demand |

@@ -2818,15 +2818,13 @@ class App:
         if self.side_key(k, shift):
             return True
         if k == "t" and not getattr(p, "typing", False):
-            # T is the top everywhere: the page's own top, or the Feed at the top level
-            if self.stack:
-                if hasattr(p, "jump"):
-                    p.jump("home")
-                    return True
-            else:
-                if self.view != 0:
-                    self.view = 0
-                    p = self.page()
+            # T returns to the top of the Feed from anywhere; chat and writing keep T
+            import more
+            if not isinstance(p, (more.Chat, Compose)) and self.views:
+                while self.stack:
+                    self.pop()
+                self.view = 0
+                p = self.page()
                 if hasattr(p, "jump"):
                     p.jump("home")
                 return True
