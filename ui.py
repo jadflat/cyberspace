@@ -578,9 +578,8 @@ def _video_status(scr, title, line, frac):
         pass          # a status page must never break the video
 
 
-def _video_status_all(screens, name, other, title, line, frac):
-    """The status page on every screen the app owns: the video's is not gone yet."""
-    _video_status(other, title, line, frac)
+def _video_status_load(screens, name, title, line, frac):
+    """The loading page on the screen the video will take; the other keeps the app."""
     _video_status(screens.big if name == "hdmi" else screens.panel, title, line, frac)
 
 
@@ -618,6 +617,11 @@ def play_video(screens, keys, app, url, title="", screen=None):
     fmt = ("bv[vcodec^=avc1][height<=720]+ba/b[height<=720]/b" if name == "hdmi"
            else "bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b")
     t0, last = time.time(), 0.0
+    if other is not None:                     # the menu is gone: show the post while it loads
+        try:
+            show(app, screens, other)
+        except Exception:
+            pass
     try:
         ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -627,7 +631,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
     while ytdl.poll() is None:
         if time.time() - last >= 1.0:
             last = time.time()
-            _video_status_all(screens, name, other, title, "Resolving the video...",
+            _video_status_load(screens, name, title, "Resolving the video...",
                                min(.9, (time.time() - t0) / 20.0))
         for k in keys.poll(.02):
             if k in ("j", "q", "esc"):
@@ -680,7 +684,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     continue
                 last = time.time()
                 vw, b = ipc.get("video-params/w"), ipc.get("cache-buffering-state")
-                _video_status_all(screens, name, other, title, "Loading video...",
+                _video_status_load(screens, name, title, "Loading video...",
                                    (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
                 if vw and (b is None or b >= 99) and (ipc.get("demuxer-cache-time") or 0) > .3:
                     break                        # the picture is ready: take the screen now

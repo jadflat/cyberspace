@@ -227,9 +227,11 @@ def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0, song=False):
         fnt = cs.FB if song and j == 0 else cs.F
         fill = cs.SONG if song else cs.FG if j == 0 else cs.DIM
         x, y = 5 + ax, oy + 1 + (j + 1) * cs.LH
-        if ln.startswith("\u266a"):            # the music note: its own colour
-            td.text((x, y), "\u266a", font=fnt, fill=cs.NOTE_FG)
-            x += int(cs.F.getlength("\u266a"))
+        if ln.startswith("\u266a"):            # the music note: a chip in its own colour
+            nw = int(cs.F.getlength("\u266a"))
+            td.rectangle((x, y, x + nw - 1, y + cs.LH - 1), fill=cs.NOTE_FG)
+            td.text((x, y), "\u266a", font=fnt, fill=cs.BG)
+            x += nw
             ln = ln[1:]
         td.text((x, y), ln[:pcols], font=fnt, fill=fill)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
@@ -553,9 +555,11 @@ def _text_mask(r):
 
 def _paint_text(td, r):
     t, x, fnt = r[3], 5, cs.FB if r[5] else cs.F
-    if t.startswith("\u266a"):               # the music note: its own colour
-        td.text((x, 0), "\u266a", font=fnt, fill=cs.NOTE_FG)
-        x += int(cs.F.getlength("\u266a"))
+    if t.startswith("\u266a"):               # the music note: a chip in its own colour
+        nw = int(cs.F.getlength("\u266a"))
+        td.rectangle((x, 0, x + nw - 1, r[1] - 1), fill=cs.NOTE_FG)
+        td.text((x, 0), "\u266a", font=fnt, fill=cs.BG)
+        x += nw
         t = t[1:]
     td.text((x, 0), t, font=fnt, fill=r[4])
 
