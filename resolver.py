@@ -22,6 +22,11 @@ import json
 import os
 import sys
 
+try:
+    import yt_dlp   # prewarm: paid once at child start
+except Exception:
+    pass
+
 
 def _proto():
     """The pipe to the parent; fd 1 goes to /dev/null so nothing yt-dlp prints corrupts it."""
@@ -41,21 +46,47 @@ def _short(e):
     return (lines[0][:160] if lines else "") or e.__class__.__name__
 
 
+_BOT = ("sign in to confirm", "not a bot", "bot", "cookies")
+
+
+def _is_bot(err):
+    s = str(err).lower()
+    return any(b in s for b in _BOT)
+
+
 def _resolve(msg):
     """The stream urls for one request: (video, audio) or (single url, "")."""
     fmt = msg.get("fmt") or "bv*+ba/b"
     import yt_dlp                          # the expensive import: paid once, then cached
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
-            "skip_download": True, "format": fmt}
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(msg.get("url") or "", download=False) or {}
-    parts = info.get("requested_formats") or []
-    if parts:
-        v = parts[0].get("url") or ""
-        a = (parts[1].get("url") or "") if len(parts) > 1 else ""
-    else:
-        v, a = info.get("url") or "", ""
-    return {"v": v, "a": a}
+    url = msg.get("url") or ""
+    clients = [None, ["tv_simply"]]
+    last_err = None
+    for ci, client in enumerate(clients):
+        opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
+                "skip_download": True, "format": fmt,
+                "socket_timeout": 8, "retries": 1}
+        if client is not None:
+            opts["extractor_args"] = {"youtube": {"player_client": client}}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False) or {}
+            parts = info.get("requested_formats") or []
+            if parts:
+                v = parts[0].get("url") or ""
+                a = (parts[1].get("url") or "") if len(parts) > 1 else ""
+            else:
+                v, a = info.get("url") or "", ""
+            if v:
+                return {"v": v, "a": a}
+            last_err = "no url"
+        except Exception as e:
+            last_err = e
+            if not _is_bot(e) or ci == len(clients) - 1:
+                break
+            continue
+    if isinstance(last_err, Exception):
+        raise last_err
+    raise Exception(str(last_err))
 
 
 def main():
