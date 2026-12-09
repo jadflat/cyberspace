@@ -2432,7 +2432,12 @@ class App:
             pass
         scr = getattr(self, "screens", None)
         ok = scr.reclaim_screen(v["name"], now) if scr is not None else False
-        if not ok and v.get("tries", 0) < 3:  # the guest may still hold it: try again
+        try:
+            with open("/tmp/cz-video.log", "a") as f:
+                f.write("\n[app] reclaim %s: %r (try %d)\n" % (v["name"], ok, v.get("tries", 0) + 1))
+        except OSError:
+            pass
+        if not ok and v.get("tries", 0) < 15:  # the guest may still hold it: keep trying
             v["tries"] = v.get("tries", 0) + 1
             v["retry_at"] = now + 1.0
             return
