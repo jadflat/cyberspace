@@ -287,9 +287,9 @@ assert log[-1][2] == {"replyId": "r2", "type": "reply"}
 go("u", "p"); snap("user"); assert a.av.get("u", 64 if HD else 44) is not None, "no avatar on the profile"; go("esc", "esc")
 assert not a.stack
 go("down", "enter")
-assert "C shows" in str(P().rows)
+assert "H shows" in str(P().rows)
 snap("cw"); go("h")
-assert "C shows" not in str(P().rows)
+assert "H shows" not in str(P().rows)
 go("esc", "down", "enter", "esc")
 for _ in range(45):
     go("down")
@@ -680,7 +680,7 @@ assert feed_f.marker is not None, "full mode should set the marker"
 # topic tags go in the feed row on both screens (the panel used to drop them)
 pv = C.PREF["preview"]                        # setup() reloads the saved prefs: keep "full"
 U.setup(320, 170); a.resize(320, 170)
-assert "#test" in feed_f.rowof(feed_f.items[1])[3], feed_f.rowof(feed_f.items[1])
+assert "#test" in feed_f.rowof(feed_f.items[1])[0], feed_f.rowof(feed_f.items[1])
 U.setup(*SIZE); a.resize(*SIZE)
 C.PREF["preview"] = pv
 t0 = feed_f.fscroll

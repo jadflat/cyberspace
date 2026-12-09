@@ -99,7 +99,8 @@
   keep Small+'s letters with one and two more pixels of line spacing). The feed can be
   tuned to the screen: at 10 px three rows fit, at 13 px two.
 - **Topic tags in the feed on both screens:** the row's topic tags were only added at HDMI
-  width; the panel shows them too now.
+  width; the panel shows them too now, in the header line after the author instead of mixed
+  into the post text.
 - **Profile pictures (avatars):** the picture URL is read from Firebase (Firestore
   `users/<uid>.profilePictureUrl`, with RTDB `pfp_users` as the index) using the app's own
   token, cached, and the picture is dithered in the theme's two colours as the website does.

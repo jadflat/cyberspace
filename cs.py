@@ -1488,7 +1488,7 @@ class Entry:
                 ah = tiles._evh()          # room for a picture a little bigger than the feed's
             add(ah, "h", who + (f"  > @{to}" if to else ""), n, uid)
             if hidden(e) and n not in self.shown:
-                add(LH, "t", warn(e)[:COLS - 12] + " (C shows it)", BAD, False)
+                add(LH, "t", warn(e)[:COLS - 12] + " (H shows it)", BAD, False)
             else:
                 for x in wrap(clean(e["title"])) if e.get("title") else ():
                     add(LH, "t", x, FG, True)
@@ -2385,16 +2385,17 @@ class App:
         pid = e.get("postId") or e.get("id")
         pre = unread.prefix("feed", str(pid), self.reads) if pid else ""
         meta = (f"{n} repl{'y' if n == 1 else 'ies'}  " if n else "")
+        h = pre + "@" + clean(e.get("authorUsername") or "?")
         tp = e.get("topics") if isinstance(e.get("topics"), list) else []
-        if tp:                                   # the web card's topic tags, on both screens
-            b = "#" + " #".join(clean(x) for x in tp[:5]) + ("  " + b if b else "")
+        if tp:                                   # the web card's topic tags, in the header line
+            h += "  #" + " #".join(clean(x) for x in tp[:5])
         if W >= 640:                              # HDMI has the room of the web card; the panel stays short
             bm = e.get("bookmarksCount") or 0
             if bm:
                 meta = f"{bm} saved  " + meta
             if e.get("isNSFW"):
                 meta = "NSFW  " + meta
-        return pre + "@" + clean(e.get("authorUsername") or "?"), meta + ago(e.get("createdAt")), a, b
+        return h, meta + ago(e.get("createdAt")), a, b
 
     def open_post(self, e):
         pid = e.get("postId") or e.get("id")
