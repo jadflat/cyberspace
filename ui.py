@@ -516,6 +516,30 @@ def play_video(screens, keys, app, url, title=""):
     if getattr(app, "audio", None):
         app.audio_stop()
     other = screens.panel if name == "hdmi" else screens.big
+    # Resolve here first: YouTube's extraction inside mpv is slow and blocks its command
+    # socket, so cyberspace keeps both screens while yt-dlp runs.
+    fmt = ("bv[vcodec^=avc1][height<=720]+ba/b[height<=720]/b" if name == "hdmi"
+           else "bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b")
+    t0, last = time.time(), 0.0
+    try:
+        ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        app.say("yt-dlp is missing")
+        return
+    while ytdl.poll() is None:
+        if time.time() - last >= 1.0:
+            last = time.time()
+            _video_status(other, title, "Resolving the video...", min(.9, (time.time() - t0) / 20.0))
+        for k in keys.poll(.02):
+            if k in ("j", "q", "esc"):
+                ytdl.kill()
+                return
+    got = (ytdl.stdout.read() or "").split()
+    if not got:
+        app.say("No video found")
+        return
+    vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
     proc = con = rd = None
     gave = False
     log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
@@ -528,9 +552,9 @@ def play_video(screens, keys, app, url, title=""):
         # screen until the stream is buffered and the picture is ready.
         argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                 "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
-                "--osd-level=0",
-                # H.264 first: YouTube often serves AV1/VP9, which this board cannot decode
-                "--ytdl-format=bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b", url]
+                "--osd-level=0", vurl]
+        if aurl:
+            argv += ["--audio-file=" + aurl]
         errf = open(log, "wb")
         try:
             proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -550,45 +574,33 @@ def play_video(screens, keys, app, url, title=""):
                 con = None
                 time.sleep(.1)
 
-        def reply():
-            """The next answer; mpv's event lines in between are skipped."""
-            for _ in range(50):
-                line = rd.readline()
-                if not line:
-                    return None
-                try:
+        rid = [0]
+
+        def request(*args):
+            """One command, matched by its request id: events and late replies are skipped."""
+            rid[0] += 1
+            n = rid[0]
+            try:
+                con.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
+                for _ in range(200):
+                    line = rd.readline()
+                    if not line:
+                        return None
                     j = json.loads(line)
-                except ValueError:
-                    return None
-                if "event" not in j:
-                    return j
+                    if j.get("request_id") == n:
+                        return j
+            except OSError:
+                return None
             return None
 
         def ask(names):
-            """Read properties; every command gets one reply, events are skipped."""
             got = {}
-            if rd is None:
-                return got
-            try:
-                for nm in names:
-                    con.sendall((json.dumps({"command": ["get_property", nm]}) + "\n").encode())
-                for nm in names:
-                    j = reply()
-                    if j is None:
-                        break
-                    got[nm] = j.get("data")
-            except OSError:
-                pass
+            for nm in names:
+                r = request("get_property", nm)
+                if r is None:
+                    break
+                got[nm] = r.get("data")
             return got
-
-        def send(*args):
-            if rd is None:
-                return None
-            try:
-                con.sendall((json.dumps({"command": list(args)}) + "\n").encode())
-                return reply()                # the reply, kept in step with ask()
-            except OSError:
-                return None
 
         t0, last = time.time(), 0.0
         while proc.poll() is None and time.time() - t0 < 40:
@@ -610,11 +622,8 @@ def play_video(screens, keys, app, url, title=""):
             app.say("No screen for video")
             return
         gave = True
-        rep = send("set_property", "vo", "gpu")
-        if not rep or rep.get("error") not in (None, "success"):
-            app.say("No video on that screen")
-            return                           # the finally gives the screen back
-        send("set_property", "pause", False)
+        request("set_property", "vo", "gpu")   # the GPU output takes seconds to come up here
+        request("set_property", "pause", False)
         t0, last = time.time(), 0.0
         while proc.poll() is None:
             now = time.time()
@@ -643,7 +652,7 @@ def play_video(screens, keys, app, url, title=""):
                        ",": ("seek", -10, "relative"), ".": ("seek", 10, "relative"),
                        "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
                 if act:
-                    send(*act)
+                    request(*act)
     finally:
         if rd is not None:
             try:

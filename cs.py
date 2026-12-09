@@ -1810,12 +1810,15 @@ class Entry:
             yt = [x for x in self.audio_tracks() if x[0] == "yt"]
             if not yt:
                 self.app.say("No video here")
-            elif song:
-                # a song's video is a still picture: play it here, its picture is already shown
+            elif song and not getattr(self, "song_here", False):
+                # a song's video is usually a still picture: play it here first, its
+                # picture is already shown; a second V always opens the video
+                self.song_here = True
                 if not getattr(self.app, "audio", None) and not getattr(self.app, "audio_dl", None):
                     self.audio_toggle()
-                self.app.say("Song plays here - J stops it")
+                self.app.say("Song here - V again for video")
             else:
+                self.song_here = False
                 self.app.want_video = (yt[0][1], yt[0][2] or "Video")
         elif k == "i":
             if hidden(cur) and self.mark not in self.shown:

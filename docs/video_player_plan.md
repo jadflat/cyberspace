@@ -133,6 +133,13 @@ Milestones:
    on HDMI is viable with hwdec, 480p is comfortable, and the panel works too.
    Startup is the real tax: 15-20 s under load, 5-7 s idle (`--vo=null --frames=1` was
    7.4 s loaded), so the player needs a visible "Starting video..." state. Audio sync: M2.
+   M1 lessons (2026-12-09): the V4L2 hw decoder hands frames to a DRM overlay plane and the
+   HDMI stays black while audio plays - software decode is the correct picture. AV1/VP9 must
+   be filtered out (YouTube picks them), only H.264 plays. mpv's own YouTube resolution
+   blocks its command socket for 20-60 s, so the app resolves with yt-dlp first and hands
+   mpv direct URLs. The GPU output takes ~12 s more to initialize after the hand-off (the
+   launcher shows meanwhile), and IPC replies must be matched by `request_id`, never by
+   line order (mpv interleaves events).
 2. M1 suspend/resume skeleton with `sleep 5` as the "player", HDMI-only and panel-only; SIGTERM,
    SIGKILL, stub crash; check panel.json, the launcher CRTC and the mirror.
 3. M2 HDMI mpv + panel status page + IPC controls.

@@ -935,6 +935,9 @@ _ev.replies, _ev.busy = [], False
 a.stack = [_ev]
 _ev.key("v")
 assert a.want_video is None, "a song must not open the video player"
+_ev.key("v")                                   # a second V always opens the video
+assert a.want_video and a.want_video[0] == "https://youtu.be/x1", a.want_video
+a.want_video = None
 _ev2 = C.Entry(a, "p3", dict(post(3), content="https://youtu.be/x1", attachments=[]))
 _ev2.replies, _ev2.busy = [], False
 a.stack = [_ev2]
@@ -959,6 +962,8 @@ class _VS:
 
 
 class _VP:
+    stdout = type("O", (), {"read": lambda self: ""})()   # the resolve reads nothing: no video
+
     def __init__(self, *a, **k):
         pass
 
