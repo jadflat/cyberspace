@@ -692,6 +692,11 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         return
                     if k in ("t", "v"):       # the other screen, at the same place
                         at = ipc.get("time-pos")
+                        try:
+                            with open(log, "a") as f:
+                                f.write("\n[app] switch key %r: time-pos=%r\n" % (k, at))
+                        except OSError:
+                            pass
                         if not isinstance(at, (int, float)):
                             continue         # still starting: nothing to move yet
                         switch = at
