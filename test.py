@@ -950,7 +950,16 @@ a.stack = [_ev2]
 _ev2.key("v")
 assert a.want_video and a.want_video[0] == "https://youtu.be/x1", a.want_video
 a.stack, a.audio, a.want_video = _old_stack, None, None
-# video: a player that dies at once never takes the screen (nothing is left yielded)
+# video: the Display choice picks the screen, else HDMI when it is there, else the panel
+class _SC:
+    big = object()
+    panel = object()
+assert U.video_screen(_SC()) == "hdmi"
+assert U.video_screen(_SC(), "panel") == "panel"
+assert U.video_screen(_SC(), "hdmi") == "hdmi"
+_SC.big = None
+assert U.video_screen(_SC(), "hdmi") == "panel"     # no HDMI: the panel, whatever was chosen
+# a player that dies at once never takes the screen (nothing is left yielded)
 class _VS:
     big = object()
     panel = None

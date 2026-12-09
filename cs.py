@@ -2058,6 +2058,7 @@ class App:
         self.multi = None                    # the czmulti client when two-app mode is on
         self.audio = None                    # the music player: keeps playing after a post is left
         self.audio_dl = None                 # (got, total) while a track downloads
+        self.video = None                    # the video left playing: {"proc","ipc","name","title"}
         self.want_video = None               # (url, title): ui.run hands a screen to mpv after the keys
         self.ask = 0                          # a second Esc before this time quits
         self.side_focus, self.side_sel = False, 0   # Tab: the HDMI side menu takes up/down
@@ -2377,6 +2378,56 @@ class App:
             return ("M play  " if s["paused"] else "M pause  ") + "K/L seek  J stop  " + s["name"]
         return ""
 
+    # ---- a video left playing after its post: mpv keeps the screen, the app keeps the controls
+    def video_tip(self):
+        v = getattr(self, "video", None)
+        return "M pause  K/L seek  J stop  " + (v.get("title") or "Video") if v else ""
+
+    def video_keys(self, k):
+        """M/K/L/arrows/J for a playing video; True when k was one of them."""
+        v = getattr(self, "video", None)
+        if not v:
+            return False
+        if k == "j":
+            self.video_stop()
+            return True
+        act = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
+               "k": ("seek", -10, "relative"), "l": ("seek", 10, "relative"),
+               "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
+               "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
+        if act and v.get("ipc") is not None:
+            v["ipc"].cmd(*act)
+            return True
+        return False
+
+    def video_stop(self):
+        """J: stop the video left playing (its screen comes back when mpv has exited)."""
+        v = getattr(self, "video", None)
+        if not v:
+            return
+        self.video = None
+        p = v.get("proc")
+        if p is not None and p.poll() is None:
+            p.terminate()
+        if v.get("ipc") is not None:
+            v["ipc"].close()
+        self.say("Video stopped")
+
+    def video_tick(self, now):
+        """The video left playing: take its screen back once mpv has exited."""
+        v = getattr(self, "video", None)
+        if not v or v["proc"].poll() is None:
+            return
+        self.video = None
+        try:
+            v["ipc"].close()
+        except Exception:
+            pass
+        scr = getattr(self, "screens", None)
+        ok = scr.reclaim_screen(v["name"], now) if scr is not None else False
+        self.say(("Video ended" if ok else "Video ended - the screen is busy"))
+        self.dirty = True
+
     def post_row(self, e):
         w = wrap(summary(e))
         t = clean(e.get("title")) if e.get("title") and not hidden(e) else ""
@@ -2567,7 +2618,7 @@ class App:
             d.ops.extend(sig["head_ops"])             # still drawn, just not again
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        at = self.audio_tip()                    # the player's controls or the download bar, on every page
+        at = self.video_tip() or self.audio_tip()   # the player's controls or the download bar, on every page
         if at:
             tip = at
         foot = (k, t, bool(t), bool(getattr(p, "err", "")), tip, PREF["size"])
@@ -2739,6 +2790,8 @@ class App:
                 else:
                     self.say("The side panel is on the HDMI screen")
                 return True
+        if self.video and not getattr(self.page(), "typing", False) and self.video_keys(k):
+            return True                  # a video left playing keeps M/K/L/J
         if k == "esc" and not self.stack and time.time() < self.ask:
             return False                 # a second Esc within three seconds quits
         if self.side_key(k, shift):

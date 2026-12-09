@@ -490,7 +490,8 @@ BOOLS = [("filterNSFW", "Hide NSFW Entries", False), ("imageColor", "Pictures in
          ("hideImagesInFeed", "Hide Pictures in Feed", False), ("hideAudioInFeed", "Hide Songs in Feed", False),
          ("showFollowerCount", "Show Follower Count", False), ("autoWatchOnReply", "Watch Threads I Reply To", True),
          ("defaultPublicPost", "Entries Public by Default", False), ("showGuildPostsInFeed", "Guild Threads in Feed", True),
-         ("colorNicknames", "Coloured Names in Chat", False)]
+         ("colorNicknames", "Coloured Names in Chat", False),
+         ("videoKeep", "Keep Video Playing", False)]
 
 
 def settings(app):
@@ -1403,6 +1404,8 @@ class DisplayMenu(Menu):
             ("Help", lambda: helpmod.open_help(app)),
             ("HDMI Screen", lambda: choice(app, "HDMI Screen", "hdmi",
                                           [("Used When Connected", "on"), ("Always the Small Screen", "off")])),
+            ("Video Screen", lambda: choice(app, "Video Screen", "videoScreen",
+                                           [("HDMI When Connected", "hdmi"), ("Small Screen", "panel")])),
             ("Edit My Profile", lambda: profile(app)),
             ("Log Out on This Device", lambda: sure(app, "Log Out on This Device?", app.logout)),
             (f"Cyberspace {cs.VERSION}", None)]

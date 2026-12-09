@@ -1,7 +1,7 @@
 """The two screens of Cyberspace: the 320x170 panel always, and 1280x720 on HDMI when one is connected.
 The pages (cs.py, more.py) are the same; this file gives each screen its sizes, draws what is around
 them and runs the main loop."""
-import os, random, select, signal, sys, time, types
+import os, random, select, signal, json, socket, sys, time, types
 from collections import OrderedDict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
@@ -188,7 +188,7 @@ class App(cs.App):
             self.sigs.pop("side", None)
         t = self.toast[0] if self.toast[1] > time.time() else ""
         tip = p.hint_text() if hasattr(p, "hint_text") else p.hint()
-        at = self.audio_tip()            # the player controls or the download bar, on every page
+        at = self.video_tip() or self.audio_tip()   # the player controls or the download bar, on every page
         if at:
             tip = at
         if t or getattr(p, "typing", False):
@@ -474,6 +474,64 @@ def _mmss(t):
     return "%d:%02d" % (t // 60, t % 60)
 
 
+class MpvIPC:
+    """The mpv command socket: replies matched by request id (mpv interleaves events)."""
+
+    def __init__(self, path, timeout=.25):
+        self.path, self.timeout = path, timeout
+        self.sock = self.rd = None
+        self.n = 0
+
+    def connect(self, wait=15.0, alive=None):
+        """Connect once mpv has made the socket; False when it never does (or dies)."""
+        end = time.time() + wait
+        while time.time() < end:
+            if alive is not None and not alive():
+                return False
+            try:
+                self.sock = socket.socket(socket.AF_UNIX)
+                self.sock.connect(self.path)
+                self.sock.settimeout(self.timeout)
+                self.rd = self.sock.makefile("rb")
+                return True
+            except OSError:
+                self.sock = None
+                time.sleep(.1)
+        return False
+
+    def cmd(self, *args):
+        """One command; its reply as a dict, or None when it could not be sent."""
+        if self.rd is None:
+            return None
+        self.n += 1
+        n = self.n
+        try:
+            self.sock.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
+            for _ in range(200):
+                line = self.rd.readline()
+                if not line:
+                    return None
+                j = json.loads(line)
+                if j.get("request_id") == n:
+                    return j
+        except OSError:
+            return None
+        return None
+
+    def get(self, name):
+        r = self.cmd("get_property", name)
+        return r.get("data") if r else None
+
+    def close(self):
+        for f in (self.rd, self.sock):
+            try:
+                if f is not None:
+                    f.close()
+            except OSError:
+                pass
+        self.sock = self.rd = None
+
+
 def _video_status(scr, title, line, frac):
     """A small status page on the screen the video is not using, in that screen's size."""
     if scr is None:
@@ -497,7 +555,15 @@ def _video_status(scr, title, line, frac):
         pass          # a status page must never break the video
 
 
-def play_video(screens, keys, app, url, title=""):
+def video_screen(screens, pref=None):
+    """Which screen a video takes: the Display choice, else HDMI when it is there."""
+    want = cs.PREF.get("videoScreen") if pref is None else pref
+    if want == "panel" and screens.panel is not None:
+        return "panel"
+    return "hdmi" if screens.big is not None else "panel"
+
+
+def play_video(screens, keys, app, url, title="", screen=None):
     """Hands one screen to mpv and plays url until it ends; the app keeps the other.
 
     HDMI first; when it is the only screen the panel is handed over. The free screen
@@ -511,7 +577,7 @@ def play_video(screens, keys, app, url, title=""):
     import subprocess
     if not url:
         return
-    name = "hdmi" if screens.big is not None else "panel"
+    name = video_screen(screens, screen)
     dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
     sock = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "cz-video-%d.sock" % os.getpid())
     if getattr(app, "audio", None):
@@ -546,7 +612,8 @@ def play_video(screens, keys, app, url, title=""):
         dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
         other = screens.panel if name == "hdmi" else screens.big
         switch = None
-        proc = con = rd = None
+        keep = False
+        proc = ipc = None
         gave = False
         log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
         try:
@@ -569,47 +636,10 @@ def play_video(screens, keys, app, url, title=""):
                                         stderr=errf, start_new_session=True)
             finally:
                 errf.close()
-            for _ in range(150):                  # mpv makes the socket a moment after it starts
-                if proc.poll() is not None:
-                    break
-                try:
-                    con = socket.socket(socket.AF_UNIX)
-                    con.connect(sock)
-                    con.settimeout(.25)
-                    rd = con.makefile("rb")
-                    break
-                except OSError:
-                    con = None
-                    time.sleep(.1)
-
-            rid = [0]
-
-            def request(*args):
-                """One command, matched by its request id: events and late replies are skipped."""
-                rid[0] += 1
-                n = rid[0]
-                try:
-                    con.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
-                    for _ in range(200):
-                        line = rd.readline()
-                        if not line:
-                            return None
-                        j = json.loads(line)
-                        if j.get("request_id") == n:
-                            return j
-                except OSError:
-                    return None
-                return None
-
-            def ask(names):
-                got = {}
-                for nm in names:
-                    r = request("get_property", nm)
-                    if r is None:
-                        break
-                    got[nm] = r.get("data")
-                return got
-
+            ipc = MpvIPC(sock)
+            if not ipc.connect(alive=lambda: proc.poll() is None):
+                app.say("The video player did not start")
+                return
             t0, last = time.time(), 0.0
             while proc.poll() is None and time.time() - t0 < 40:
                 for k in keys.poll(.02):
@@ -618,13 +648,12 @@ def play_video(screens, keys, app, url, title=""):
                 if time.time() - last < 1.0:
                     continue
                 last = time.time()
-                st = ask(("video-params/w", "cache-buffering-state", "demuxer-cache-time"))
-                vw, b = st.get("video-params/w"), st.get("cache-buffering-state")
+                vw, b = ipc.get("video-params/w"), ipc.get("cache-buffering-state")
                 _video_status(other, title, "Loading video...",
                               (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
-                if vw and (b is None or b >= 99) and (st.get("demuxer-cache-time") or 0) > .3:
+                if vw and (b is None or b >= 99) and (ipc.get("demuxer-cache-time") or 0) > .3:
                     break                        # the picture is ready: take the screen now
-            if proc.poll() is not None or rd is None:
+            if proc.poll() is not None:
                 return
             if not screens.suspend(name):
                 back = "panel" if name == "hdmi" else "hdmi"
@@ -636,74 +665,78 @@ def play_video(screens, keys, app, url, title=""):
                     return
             other = screens.panel if name == "hdmi" else screens.big
             gave = True
-            request("set_property", "vo", "gpu")   # the GPU output takes seconds to come up here
-            request("set_property", "pause", False)
+            ipc.cmd("set_property", "vo", "gpu")   # the GPU output takes seconds to come up here
+            ipc.cmd("set_property", "pause", False)
             t0, last = time.time(), 0.0
             while proc.poll() is None:
                 now = time.time()
                 if now - last >= 1.0:            # the status page: once a second, it costs CPU too
                     last = now
-                    st = ask(("time-pos", "duration", "cache-buffering-state",
-                              "paused-for-cache", "pause"))
-                    pos, dur = st.get("time-pos"), st.get("duration")
+                    pos, dur = ipc.get("time-pos"), ipc.get("duration")
                     if not isinstance(pos, (int, float)):
-                        line = "Starting the player..." if rd is None else "Loading video..."
-                        frac = min(.9, (now - t0) / 15.0)
-                    elif st.get("paused-for-cache") or pos <= 0:
-                        b = st.get("cache-buffering-state")
+                        line, frac = "Starting the player...", min(.9, (now - t0) / 15.0)
+                    elif ipc.get("paused-for-cache") or pos <= 0:
+                        b = ipc.get("cache-buffering-state")
                         line = "Buffering" + (" %d%%" % b if isinstance(b, (int, float)) else "...")
                         frac = (b / 100.0) if isinstance(b, (int, float)) else .5
                     else:
-                        line = ("Paused" if st.get("pause") else "Playing") + "  " + _mmss(pos) \
+                        line = ("Paused" if ipc.get("pause") else "Playing") + "  " + _mmss(pos) \
                             + " / " + _mmss(dur)
                         frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
                     _video_status(other, title, line, frac)
                 for k in keys.poll(.05):
+                    if k == "esc" and cs.PREF.get("videoKeep"):
+                        keep = True          # leave the post: the video stays on its screen
+                        break
                     if k in ("j", "q", "esc"):
                         return
                     if k in ("t", "v"):       # the other screen, at the same place
-                        r = request("get_property", "time-pos")
-                        switch = r.get("data") if r else None
-                        switch = pos0 if not isinstance(switch, (int, float)) else switch
+                        at = ipc.get("time-pos")
+                        if not isinstance(at, (int, float)):
+                            continue         # still starting: nothing to move yet
+                        switch = at
                         break
                     act = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
                            "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
                            ",": ("seek", -10, "relative"), ".": ("seek", 10, "relative"),
                            "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
                     if act:
-                        request(*act)
-                if switch is not None:
+                        ipc.cmd(*act)
+                if keep or switch is not None:
                     break
         finally:
-            if rd is not None:
+            if keep:
+                # the post is left but the player stays: the app keeps the ipc and the screen
+                app.video = {"proc": proc, "ipc": ipc, "name": name, "title": title}
+            else:
+                if ipc is not None:
+                    ipc.close()
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(2)
+                    except Exception:
+                        proc.kill()
+                if proc is not None:
+                    try:
+                        with open(log, "a") as f:
+                            f.write("\n[app] mpv exit=%r\n" % (proc.poll(),))
+                    except OSError:
+                        pass
                 try:
-                    rd.close()
+                    os.unlink(sock)
                 except OSError:
                     pass
-            if con is not None:
-                con.close()
-            if proc is not None and proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(2)
-                except Exception:
-                    proc.kill()
-            if proc is not None:
-                try:
-                    with open(log, "a") as f:
-                        f.write("\n[app] mpv exit=%r\n" % (proc.poll(),))
-                except OSError:
-                    pass
-            try:
-                os.unlink(sock)
-            except OSError:
-                pass
-            if gave:
-                screens.reclaim_screen(name, time.time())
+                if gave:
+                    screens.reclaim_screen(name, time.time())
+        if keep:
+            return
         if switch is None:
             return
         pos0 = switch
         name = "panel" if name == "hdmi" else "hdmi"
+        _video_status(screens.panel if name == "hdmi" else screens.big, title,
+                      "Switching the screen...", .95)
         app.say("On the " + ("small screen" if name == "panel" else "HDMI"))
 
 
@@ -982,6 +1015,7 @@ def run(screens, keys, shift, client=None):
                     app.say(screens.why)
             app.pump()
             app.tick(now)
+            app.video_tick(now)              # a video left playing: its screen comes back when mpv ends
             if app.toast[1] and now > app.toast[1]:
                 app.toast, app.dirty = ("", 0), True
             if screens.big and int(now) // 60 != minute:
@@ -1122,6 +1156,8 @@ def run(screens, keys, shift, client=None):
                     time.sleep(rest)
     finally:
         if app:
+            if getattr(app, "video", None):
+                app.video_stop()                 # never leave a video with no app
             if getattr(app, "audio", None):
                 app.audio_kill()                 # never leave the music playing after the app
             app.remember()                       # the five views reopen where they were
