@@ -1153,10 +1153,10 @@ class List:
         if self.tip:
             return self.tip
         if self.path == "/notifications":
-            return "Enter open  A all read  O only new  T top  / filter"
+            return "Enter open  A all read  O only new  T feed  / filter"
         if self.path == "/bookmarks":
-            return "Enter open  Del remove  T top  / filter  R refresh"
-        return "Enter open  N write  T top  / filter  R refresh"
+            return "Enter open  Del remove  T feed  / filter  R refresh"
+        return "Enter open  N write  T feed  / filter  R refresh"
 
     def jump(self, k):
         self.sel = 0 if k == "home" else max(0, len(self.items) - 1)
@@ -1715,7 +1715,7 @@ class Entry:
         self.app.job(fetch, done)
 
     def hint(self):
-        return self.err or "R reply  S save  W watch  I viewer  V video  E hidden  N/P next  T top  Enter menu"
+        return self.err or "R reply  S save  W watch  I viewer  V video  E hidden  N/P next  T feed  Enter menu"
 
     def media_hint(self):
         """The header's short media legend: what plays here, so the footer keeps the page keys."""
@@ -2818,9 +2818,11 @@ class App:
         if self.side_key(k, shift):
             return True
         if k == "t" and not getattr(p, "typing", False):
-            # T returns to the top of the Feed from anywhere; chat and writing keep T
+            # T returns to the top of the Feed from anywhere; chat and writing keep T,
+            # also when a menu is open over them (the whole stack counts, not just the top)
             import more
-            if not isinstance(p, (more.Chat, Compose)) and self.views:
+            pages = self.stack + ([self.views[self.view]] if self.views else [])
+            if not any(isinstance(x, (more.Chat, Compose)) for x in pages):
                 while self.stack:
                     self.pop()
                 self.view = 0
