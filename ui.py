@@ -518,49 +518,16 @@ class MpvIPC:
         line, self.buf = self.buf.split(b"\n", 1)
         return line
 
-    def cmd_wait(self, wait, *args, tick=None):
-        """One command with a longer socket timeout: the VO init holds its reply.
-
-        tick, when given, is called between short waits so keys keep being read
-        (and a False return cancels the wait)."""
-        if self.sock is None:
-            return None
+    def cmd_wait(self, wait, *args):
+        """One command with a longer socket timeout: the VO init holds its reply."""
         old = self.timeout
-        self.n += 1
-        n = self.n
+        if self.sock is not None:
+            try:
+                self.sock.settimeout(wait)
+            except OSError:
+                pass
         try:
-            self.sock.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
-        except OSError:
-            return None
-        end = time.time() + wait
-        try:
-            while time.time() < end:
-                if tick is not None:
-                    try:
-                        if not tick():
-                            return None
-                    except Exception:
-                        pass
-                remaining = end - time.time()
-                if remaining <= 0:
-                    break
-                try:
-                    self.sock.settimeout(min(0.5, max(0.05, remaining)))
-                except OSError:
-                    pass
-                try:
-                    line = self._line()
-                except OSError:
-                    line = None
-                if not line:
-                    continue
-                try:
-                    j = json.loads(line)
-                except (ValueError, TypeError):
-                    continue
-                if j.get("request_id") == n:
-                    return j
-            return None
+            return self.cmd(*args)
         finally:
             if self.sock is not None:
                 try:
@@ -655,6 +622,22 @@ def _vlog(msg):
     try:
         with open("/tmp/cz-vkeys.log", "a") as f:
             f.write("%.2f %s\n" % (time.time(), msg))
+    except OSError:
+        pass
+
+
+_VPHASE_T0 = [0.0]
+
+
+def _vphase(tag, **kv):
+    """Monotonic deltas since play_video entry, one line per phase, never raises."""
+    try:
+        dt = time.time() - (_VPHASE_T0[0] or time.time())
+        parts = ["%.2f vphase %s +%.3f" % (time.time(), tag, dt)]
+        for k, v in kv.items():
+            parts.append("%s=%s" % (k, v))
+        with open("/tmp/cz-vkeys.log", "a") as f:
+            f.write(" ".join(parts) + "\n")
     except OSError:
         pass
 
@@ -921,6 +904,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
         res = getattr(app, "resolver", None)      # one yt-dlp import for the app's life
         vurl = aurl = ""
         t0, last = time.time(), 0.0
+        _vphase("resolve_start")
         skip = loaded == url and ipc.get("path") and bool(lrep)  # need the resolved urls too
         if skip:
             _vlog("preloaded")
@@ -983,6 +967,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 return None
             vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
         _vlog("resolved in %.1fs" % (time.time() - t0))
+        _vphase("resolve_done", err=rep.get("err") if rep else None)
         if not vurl:
             return None
         if ipc is None:          # the warm player is connected already
@@ -1008,7 +993,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
             _vlog("audio-files r=%r" % (r,))
             r = ipc.cmd("loadfile", vurl, "replace")
             _vlog("loadfile r=%r" % (r,))
-            if r is None or r.get("error") not in (None, "success"):
+            if r is not None and r.get("error") not in (None, "success"):
                 app.say("The video did not start")
                 return None
         ok = True
@@ -1050,6 +1035,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
     import subprocess
     if not url:
         return
+    _VPHASE_T0[0] = time.time()
+    _vphase("enter", url=url[:40])
     # never run two players: stop a video left playing first (P5)
     if getattr(app, "video", None):
         app.video_stop()
@@ -1155,9 +1142,9 @@ def play_video(screens, keys, app, url, title="", screen=None):
                             return False
                         _load_key(app, screens, other, k)
                     return True
-                r = ipc.cmd_wait(20.0, "set_property", "vo", "gpu", tick=_tick)
+                r = ipc.cmd_wait(20.0, "set_property", "vo", "gpu")
                 _vlog("vo early r=%r" % (r,))
-                if r is None or r.get("error") not in (None, "success"):
+                if r is not None and r.get("error") not in (None, "success"):
                     app.say("No video output")
                     app.dirty = True
                     return
@@ -1170,6 +1157,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     chk = time.time()
                     if ipc.get("video-params/w") and (ipc.get("demuxer-cache-time") or 0) > 1.0:
                         _vlog("buffer ready")
+                        _vphase("buffer_ready")
                         break                    # the picture is ready: take the screen now
                 if time.time() - last < 1.0:
                     continue
@@ -1202,12 +1190,11 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 # it skips the ~10 s GL init; the HDMI needs the GPU vo to keep 720p up.
                 ipc.cmd("set_property", "drm-device", dev)    # a warm player has none yet
                 vo = "drm" if name == "panel" else "gpu"
-                r = ipc.cmd_wait(8.0, "set_property", "vo", vo, tick=_tick)   # the VO init holds the reply
-                if r is None or (vo != "gpu" and r.get("error") not in (None, "success")):
-                    if vo != "gpu":
-                        vo = "gpu"
-                        r = ipc.cmd_wait(20.0, "set_property", "vo", vo, tick=_tick)   # no DRM vo: the GPU output
-                if r is None or r.get("error") not in (None, "success"):
+                r = ipc.cmd_wait(8.0, "set_property", "vo", vo)   # the VO init holds the reply
+                if vo != "gpu" and r is not None and r.get("error") not in (None, "success"):
+                    vo = "gpu"
+                    r = ipc.cmd_wait(20.0, "set_property", "vo", vo)   # no DRM vo: the GPU output
+                if r is not None and r.get("error") not in (None, "success"):
                     app.say("No video output")
                     app.dirty = True
                     return
@@ -1224,6 +1211,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     if playing and not shown_pos:
                         shown_pos = True
                         _vlog("first time-pos %.1f" % pos)
+                        _vphase("first_time_pos", pos=round(pos, 2))
                     if playing and other is not None \
                             and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # it is playing: back to reading on its own
