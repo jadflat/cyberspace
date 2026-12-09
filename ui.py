@@ -483,11 +483,15 @@ class MpvIPC:
         self.buf = b""
         self.n = 0
 
-    def connect(self, wait=15.0, alive=None):
-        """Connect once mpv has made the socket; False when it never does (or dies)."""
+    def connect(self, wait=15.0, alive=None, tick=None):
+        """Connect once mpv has made the socket; False when it never does (or dies).
+
+        tick: called between tries (keys while the player starts); False stops the wait."""
         end = time.time() + wait
         while time.time() < end:
             if alive is not None and not alive():
+                return False
+            if tick is not None and not tick():
                 return False
             try:
                 self.sock = socket.socket(socket.AF_UNIX)
@@ -495,6 +499,11 @@ class MpvIPC:
                 self.sock.settimeout(self.timeout)
                 return True
             except OSError:
+                try:
+                    if self.sock is not None:
+                        self.sock.close()
+                except OSError:
+                    pass
                 self.sock = None
                 time.sleep(.1)
         return False
@@ -718,7 +727,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
             # screen until the stream is buffered and the picture is ready.
             argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                     "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
-                    "--osd-level=0", vurl]
+                    "--osd-level=0", "--osc=no", "--osd-bar=no",
+                    "--input-default-bindings=no", "--input-terminal=no", vurl]
             if aurl:
                 argv += ["--audio-file=" + aurl]
             if pos0 > 0:
@@ -730,25 +740,39 @@ def play_video(screens, keys, app, url, title="", screen=None):
             finally:
                 errf.close()
             ipc = MpvIPC(sock)
-            if not ipc.connect(alive=lambda: proc.poll() is None):
-                app.say("The video player did not start")
+            stop = []                # a key asked to stop while the player was starting
+            def tick():
+                for k in keys.poll(0):
+                    if k in ("j", "q", "esc"):
+                        stop.append(k)
+                        return False
+                    _load_key(app, screens, other, k)
+                return True
+            if not ipc.connect(alive=lambda: proc.poll() is None, tick=tick):
+                if not stop:
+                    app.say("The video player did not start")
                 return
-            t0, last = time.time(), 0.0
+            t0, last, chk = time.time(), 0.0, 0.0
             _vlog("mpv loading")
             while proc.poll() is None and time.time() - t0 < 40:
                 for k in keys.poll(.02):
                     if k in ("j", "q", "esc"):
                         return
                     _load_key(app, screens, other, k)
+                if time.time() - chk >= .15:      # readiness: one cheap property, no redraw
+                    chk = time.time()
+                    if ipc.get("video-params/w") and (ipc.get("demuxer-cache-time") or 0) > 1.0:
+                        break                    # the picture is ready: take the screen now
                 if time.time() - last < 1.0:
                     continue
                 last = time.time()
-                vw, b = ipc.get("video-params/w"), ipc.get("cache-buffering-state")
+                b = ipc.get("cache-buffering-state")
                 _video_status_load(screens, name, title, "Loading video...",
                                    (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
-                if vw and (b is None or b >= 99) and (ipc.get("demuxer-cache-time") or 0) > .3:
-                    break                        # the picture is ready: take the screen now
             if proc.poll() is not None:
+                return
+            if not ipc.get("video-params/w"):     # the cap ran out with nothing loaded
+                app.say("The video did not load")
                 return
             if not screens.suspend(name):
                 back = "panel" if name == "hdmi" else "hdmi"
@@ -763,16 +787,18 @@ def play_video(screens, keys, app, url, title="", screen=None):
             ipc.cmd("set_property", "vo", "gpu")   # the GPU output takes seconds to come up here
             ipc.cmd("set_property", "pause", False)
             t0, last = time.time(), 0.0
+            playing = keyed = False
             while proc.poll() is None:
                 now = time.time()
                 if now - last >= 1.0:            # the status page: once a second, it costs CPU too
                     last = now
                     pos, dur = ipc.get("time-pos"), ipc.get("duration")
-                    if isinstance(pos, (int, float)) and other is not None \
+                    playing = isinstance(pos, (int, float))
+                    if playing and other is not None \
                             and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # it is playing: back to reading on its own
                         break
-                    if not isinstance(pos, (int, float)):
+                    if not playing:
                         line, frac = "Starting the player...", min(.9, (now - t0) / 15.0)
                     elif ipc.get("paused-for-cache") or pos <= 0:
                         b = ipc.get("cache-buffering-state")
@@ -782,9 +808,16 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         line = ("Paused" if ipc.get("pause") else "Playing") + "  " + _mmss(pos) \
                             + " / " + _mmss(dur)
                         frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
-                    if name == "hdmi":   # the status page is for the panel; with video on it,
-                        _video_status(other, title, line, frac)   # the HDMI keeps the app
+                    if name == "hdmi" and not keyed:   # the status page is for the panel; with
+                        _video_status(other, title, line, frac)   # video on it the HDMI keeps the app
+                    keyed = False
                 for k in keys.poll(.05):
+                    if not playing:          # still starting: the app keeps the free screen usable
+                        if k in ("j", "q", "esc"):
+                            return
+                        _load_key(app, screens, other, k)
+                        keyed = True
+                        continue
                     if k == "esc" and other is not None and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # leave the post: the video stays on its screen
                         break

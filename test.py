@@ -1089,6 +1089,65 @@ try:
 finally:
     a.key, U.show, C.subprocess.Popen = _old_key, _old_show, _old_pop
 assert getattr(a, "want_video", None) is None
+# keys still reach the app while the player starts: during the IPC wait and before the
+# first frame (time-pos) the app keeps the free screen; playback keys wait until then
+class _Scr:
+    w, h = 320, 170
+class _VS2(_VS):
+    def primary(self):
+        return self.panel
+class _IPC:
+    ticks = 0
+    def __init__(self, path):
+        self.cmds = []
+        _IPC.last = self
+    def connect(self, wait=15.0, alive=None, tick=None):
+        for _ in range(self.ticks):
+            if tick is not None and not tick():
+                return False
+        return True
+    def get(self, name, wait=None):
+        return {"video-params/w": 640, "cache-buffering-state": 100,
+                "demuxer-cache-time": 2.0}.get(name)     # time-pos: still starting
+    def cmd(self, *args):
+        self.cmds.append(args)
+    def close(self):
+        pass
+class _VP2:
+    def __init__(self, argv, **k):
+        self.mpv, self.n = argv[0] == "mpv", 0
+        self.stdout = type("O", (), {"read": lambda s: "http://v  "})()
+    def poll(self):
+        self.n += 1
+        return (0 if self.n > 8 else None) if self.mpv else 0
+    def terminate(self): pass
+    def kill(self): pass
+    def wait(self, t=None): return 0
+
+seen = []
+_old_key, _old_show, _old_st = a.key, U.show, U._video_status
+_old_ipc, _old_pop = U.MpvIPC, C.subprocess.Popen
+a.key = lambda k, shift=False: (seen.append(k), True)[1]
+U.show = lambda *x: None
+U._video_status = lambda *x: None
+U.MpvIPC, C.subprocess.Popen = _IPC, _VP2
+try:
+    _IPC.ticks = 3                       # the socket wait polls keys too
+    vs = _VS2(); vs.big, vs.panel = _Scr(), _Scr()
+    ks = _KS(); ks.q = [["tab"], [], [], [], [], [], [], []]
+    U.play_video(vs, ks, a, "https://youtu.be/x")
+    assert seen == ["tab"], seen
+    _IPC.ticks = 0
+    seen[:] = []
+    ks = _KS(); ks.q = [[], ["left"], [], [], []]      # the loading loop takes the first
+    vs = _VS2(); vs.big, vs.panel = _Scr(), _Scr()
+    U.play_video(vs, ks, a, "https://youtu.be/x")
+    assert seen == ["left"], seen        # the app gets it, not mpv
+    assert not [c for c in _IPC.last.cmds if c[0] == "seek"], _IPC.last.cmds
+    assert ("suspend", "hdmi") in vs.got and ("reclaim", "hdmi") in vs.got, vs.got
+finally:
+    a.key, U.show, U._video_status = _old_key, _old_show, _old_st
+    U.MpvIPC, C.subprocess.Popen = _old_ipc, _old_pop
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply

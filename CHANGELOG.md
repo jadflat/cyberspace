@@ -7,7 +7,15 @@
 - **Keys work while a video loads:** during the yt-dlp resolve and the mpv start the app still
   reads keys on the free screen (the layout is re-read for the panel each time, so scrolling
   uses the right size); a `V` pressed meanwhile is dropped, a page that raises cannot break the
-  load, and the resolver process is reaped. Debug lines go to `/tmp/cz-vkeys.log` on the board.
+  load, and the resolver process is reaped. The same holds while mpv's socket comes up and
+  until its first frame: keys go to the app, not to a player that cannot answer yet. Debug
+  lines go to `/tmp/cz-vkeys.log` on the board.
+- **A video starts sooner:** the loading wait no longer requires mpv's buffering percentage
+  (it can stay low while paused), so it does not sit out the 40 s cap before handing the
+  screen over; readiness is polled every 150 ms, and a video that never loads says so
+  instead of blanking a screen. mpv also starts with the on-screen controls, the OSD bar and
+  the default input bindings off, which is less probing at startup, and the IPC socket wait
+  no longer leaks a socket per try.
 - **Song posts stand out:** a song's feed row shows its YouTube thumbnail (watch, youtu.be,
   shorts and embed links) as the preview picture, and falls back to the post's own image
   attachment when it has one; `i.ytimg.com` joins the allowed picture hosts. Its text is
