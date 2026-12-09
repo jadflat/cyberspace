@@ -637,6 +637,11 @@ def play_video(screens, keys, app, url, title="", screen=None):
             if k in ("j", "q", "esc"):
                 ytdl.kill()
                 return
+            if app.key(k, False) and other is not None:   # the other screen stays usable
+                try:
+                    show(app, screens, other)
+                except Exception:
+                    pass
     got = (ytdl.stdout.read() or "").split()
     if not got:
         app.say("No video found")
@@ -680,6 +685,11 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 for k in keys.poll(.02):
                     if k in ("j", "q", "esc"):
                         return
+                    if app.key(k, False) and other is not None:   # the other screen stays usable
+                        try:
+                            show(app, screens, other)
+                        except Exception:
+                            pass
                 if time.time() - last < 1.0:
                     continue
                 last = time.time()
@@ -722,7 +732,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         line = ("Paused" if ipc.get("pause") else "Playing") + "  " + _mmss(pos) \
                             + " / " + _mmss(dur)
                         frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
-                    _video_status(other, title, line, frac)
+                    if name == "hdmi":   # the status page is for the panel; with video on it,
+                        _video_status(other, title, line, frac)   # the HDMI keeps the app
                 for k in keys.poll(.05):
                     if k == "esc" and other is not None and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # leave the post: the video stays on its screen
