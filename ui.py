@@ -988,10 +988,10 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
         if skip:                             # already loaded and buffered by the idle player
             pass
         else:
-            ipc.cmd("set_property", "pause", True)   # a finished video left the option false
-            r = ipc.cmd("set_property", "audio-files", [aurl] if aurl else [])
+            ipc.cmd_wait(10.0, "set_property", "pause", True)   # a finished video left the option false
+            r = ipc.cmd_wait(10.0, "set_property", "audio-files", [aurl] if aurl else [])
             _vlog("audio-files r=%r" % (r,))
-            r = ipc.cmd("loadfile", vurl, "replace")
+            r = ipc.cmd_wait(10.0, "loadfile", vurl, "replace")
             _vlog("loadfile r=%r" % (r,))
             if r is not None and r.get("error") not in (None, "success"):
                 app.say("The video did not start")
