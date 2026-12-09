@@ -149,7 +149,8 @@ def set_theme(name):
     SEL = mix(BG, FG, .17)
     BAD = (255, 120, 110) if sum(BG) < 380 else (190, 20, 20)
     SONG = CODE if CODE != FG else mix(FG, (255, 255, 255) if sum(BG) < 380 else (0, 0, 0), .5)
-    NOTE_FG = FG if SONG == CODE else CODE      # the music note: always the other of the pair
+    # the music note: a warm accent, never the theme's own hue (a green theme stays green otherwise)
+    NOTE_FG = (255, 176, 48) if sum(BG) < 380 else (146, 78, 0)
 
 
 def set_size(name, key=None):
