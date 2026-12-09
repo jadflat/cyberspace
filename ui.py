@@ -761,6 +761,7 @@ def _warm_start():
              "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm",
              "--osd-level=0", "--osc=no", "--osd-bar=no",
              "--input-default-bindings=no", "--input-terminal=no",
+             "--audio-buffer=1",                            # a sleeping BT sink wakes in half the time
              "--cache=auto", "--cache-secs=20",              # a paused preload stays bounded
              "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -1031,6 +1032,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
                         "--osd-level=0", "--osc=no", "--osd-bar=no",
                         "--input-default-bindings=no", "--input-terminal=no",
+                        "--audio-buffer=1",                    # a sleeping BT sink wakes in half the time
                         "--cache=auto", "--cache-secs=20",
                         "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB", vurl]
                 if aurl:
