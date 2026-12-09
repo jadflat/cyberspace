@@ -16,6 +16,8 @@
 - **A progress bar while a video loads:** the screen the video is not using shows the title,
   the state (starting, buffering with mpv's own percentage, playing with the position) and a
   bar, once a second - so the long mpv startup is visible instead of a frozen page.
+- **Friends means mutual follows:** the Friends section lists the people you follow who
+  follow you back (both lists, intersected) instead of the followers list.
 - **Move the video between screens:** `T` (or `V` again) while it plays stops it, hands the
   other screen over and restarts at the same position; if the other screen is busy it stays
   where it was. It is its own path, separate from the two-app mode's screen swap.

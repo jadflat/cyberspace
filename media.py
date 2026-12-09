@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 MEDIA = os.path.expanduser("~/.local/share/cyberspace/media")
 FILE_CAP = 300 << 20                        # one song or video: 300 MB
 TOTAL_CAP = 2 << 30                        # all the saved media together: 2 GB
-YT_FMT = "bestvideo[height<=720]+bestaudio/bestaudio"   # an H.264 video cap, else best audio
+YT_FMT = "bv[vcodec^=avc1][height<=720]+ba/b[height<=720]/b"   # H.264 only: AV1 freezes here
 LOCK = threading.RLock()                   # the one lock: every disk touch takes it
 
 
