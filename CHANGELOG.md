@@ -2,6 +2,12 @@
 
 ## 0.8.1
 
+- **Tab leaves a post:** inside an entry `Tab` goes back like Esc (at the top level it still
+  switches views, Shift+Tab back).
+- **Keys work while a video loads:** during the yt-dlp resolve and the mpv start the app still
+  reads keys on the free screen (the layout is re-read for the panel each time, so scrolling
+  uses the right size); a `V` pressed meanwhile is dropped, a page that raises cannot break the
+  load, and the resolver process is reaped. Debug lines go to `/tmp/cz-vkeys.log` on the board.
 - **Song posts stand out:** a song's feed row shows its YouTube thumbnail (watch, youtu.be,
   shorts and embed links) as the preview picture, and falls back to the post's own image
   attachment when it has one; `i.ytimg.com` joins the allowed picture hosts. Its text is

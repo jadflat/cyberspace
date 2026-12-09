@@ -591,21 +591,59 @@ def video_screen(screens, pref=None):
     return "hdmi" if screens.big is not None else "panel"
 
 
+def _vlog(msg):
+    """One line in /tmp/cz-vkeys.log: the only way to see why a key during a load did nothing."""
+    try:
+        with open("/tmp/cz-vkeys.log", "a") as f:
+            f.write("%.2f %s\n" % (time.time(), msg))
+    except OSError:
+        pass
+
+
+def _read_layout(app, screens):
+    """Sets the sizes of the screen that interprets keys (what ui.run does after drawing both)."""
+    try:
+        p = screens.primary()
+        if p is not None:
+            setup(p.w, p.h, reload=False)
+            app.resize(p.w, p.h)
+    except Exception:
+        pass
+
+
 def _load_key(app, screens, other, k):
     """A key while a video loads: the app handles it and the free screen is redrawn.
 
     Never raises (a page's error must not leak the resolver) and never starts a second
     video: a V pressed meanwhile is dropped."""
+    _read_layout(app, screens)               # keys are read on the primary screen's layout
     try:
         ok = app.key(k, False)
-    except Exception:
+    except Exception as e:
+        _vlog("key %r raised %r" % (k, e))
         ok = False
     app.want_video = None
+    pg = app.page()
+    _vlog("key %r ok=%r page=%s mark=%r ys=%r rows=%r stack=%d side_focus=%r side_on=%r" % (
+        k, ok, type(pg).__name__, getattr(pg, "mark", None), getattr(pg, "ys", None),
+        len(getattr(pg, "starts", []) or []), len(app.stack), getattr(app, "side_focus", None),
+        cs.side_on()))
     if ok and other is not None:
+        raw = getattr(other, "show", None)
+        def spy(im, solid=(), box=None, *a, **kw):
+            r = raw(im, solid, box, *a, **kw)
+            _vlog("  scr.show size=%s box=%r sent=%r old=%s" % (im.size, box, r, other.old is not None))
+            return r
+        if raw is not None:
+            other.show = spy
         try:
             show(app, screens, other)
-        except Exception:
-            pass
+        except Exception as e:
+            _vlog("show raised %r" % (e,))
+        finally:
+            if raw is not None:
+                other.show = raw
+            _read_layout(app, screens)       # drawing the other screen left its sizes set
 
 
 def play_video(screens, keys, app, url, title="", screen=None):
@@ -634,6 +672,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
     fmt = ("bv[vcodec^=avc1][height<=720]+ba/b[height<=720]/b" if name == "hdmi"
            else "bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b")
     t0, last = time.time(), 0.0
+    _vlog("play_video on %s, other=%s" % (name, other is not None))
     if other is not None:                     # the menu is gone: show the post while it loads
         try:
             show(app, screens, other)
@@ -695,6 +734,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 app.say("The video player did not start")
                 return
             t0, last = time.time(), 0.0
+            _vlog("mpv loading")
             while proc.poll() is None and time.time() - t0 < 40:
                 for k in keys.poll(.02):
                     if k in ("j", "q", "esc"):

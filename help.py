@@ -28,7 +28,7 @@ def shortcut_rows():
             ("5", "Side panel (HDMI)", False),
             ("Alt+Tab", "Switch apps (two-app)", False),
             ("Alt+Delete", "Swap screens (two-app)", False),
-            ("Tab", "Next view, Shift+Tab back", False),
+            ("Tab", "Next view (Shift+Tab back); leaves a post", False),
             ("Enter", "Open", False),
             ("Esc", "Back (twice quits at top)", False),
             ("N", "Write a post", False),

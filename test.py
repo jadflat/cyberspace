@@ -607,6 +607,42 @@ for _ in range(300):
 assert e.ys.get(keys[(1280, 720)]) == ends[(1280, 720)], (e.ys, ends)
 assert e.ys.get(keys[(320, 170)]) == ends[(320, 170)], (e.ys, ends)
 assert e.mark == len(e.starts) - 1, e.mark
+# keys pressed while a video loads (panel reads the keys, HDMI is redrawn) keep moving the post:
+# every key after a redraw of the other screen must still change what the HDMI shows
+class _Scr:
+    def __init__(self, w, h):
+        self.w, self.h, self.old, self.sent = w, h, None, []
+
+    def show(self, im, solid=(), box=None, *x, **k):
+        self.sent.append(box)
+        self.old = im
+        return 1
+
+
+class _Two:
+    def __init__(self):
+        self.panel, self.big = _Scr(320, 170), _Scr(1280, 720)
+
+    def primary(self):
+        return self.panel
+
+
+two = _Two()
+e.mark, e.ys, e.scroll = 0, {}, 0
+U.setup(320, 170); a.resize(320, 170)
+a.screens = two
+U.show(a, two, two.big)
+U.setup(320, 170); a.resize(320, 170)
+two.big.sent.clear()
+for _ in range(6):
+    U._load_key(a, two, two.big, "down")
+assert all(b != () for b in two.big.sent) and len(two.big.sent) == 6, two.big.sent
+assert e.ys and max(e.ys.values()) > 0, (e.mark, e.ys)
+# Tab leaves a post (an Entry on the stack)
+a.stack = [e]
+a.key("tab", False)
+assert a.stack == [], a.stack
+a.stack = [e]
 U.setup(*SIZE); a.resize(*SIZE)
 # damage boxes: a supplied box is trusted/sent whole; a boxed change outside it is ignored
 sc2 = D.Screen(FakeOut()); im = C.Image.new("RGB", SIZE, C.BG)

@@ -2819,6 +2819,8 @@ class App:
             return True
         if k == "tab" and not self.stack:
             self.view = (self.view + (-1 if shift else 1)) % len(VIEWS)
+        elif k == "tab" and self.stack and isinstance(p, Entry):
+            self.pop()                   # Tab leaves a post too (its views key does nothing there)
         elif k in ("esc", "backspace"):
             if self.stack:
                 self.pop()

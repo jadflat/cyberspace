@@ -2,8 +2,35 @@
 
 **Project:** this repository
 **Device:** Cardputer Zero, Debian 13 arm64 (SSH to your own board)
-**Date:** 2026-12-08
+**Date:** 2026-12-09
 **Version:** 0.8.0 — native **1280x720 HDMI** and **320x170 panel** UIs, both live at the same time.
+
+## What changed in 0.8.1 (not yet tagged; see CHANGELOG.md for the full list)
+
+Last open issue: **app controls while a YouTube video loads/plays.** State on 2026-12-09:
+
+- `ui.play_video` has two loading loops (yt-dlp resolving, mpv loading over the IPC socket).
+  Both call `ui._load_key(app, screens, other, k)`: it re-reads the panel layout
+  (`_read_layout`: `setup(p.w,p.h,reload=False); app.resize(p.w,p.h)`), calls `app.key(k, False)`
+  in a try/except, drops a pending `want_video`, then `show()`s the free screen and re-reads the
+  layout again (the show of the HDMI leaves the size globals at the HDMI's; that was a suspect).
+- `/tmp/cz-vkeys.log` on the board (`_vlog`) records each key, the page state and the pixels the
+  free screen sent. Findings: keys do reach `app.key()` during load and `show()` does not raise;
+  later redraws send 0 pixels (`box=()`) because nothing visible changed. Most of the
+  "didn't work" was that **Tab and arrows do nothing on a short post** and Esc is swallowed by
+  `play_video` to stop the video. Fix: **Tab now pops a post** (`App.key`, cs.py, only for an
+  `Entry` on the stack); help line updated.
+- **Unproven on the board:** the user has not yet retested with the latest tree. The board still
+  runs a build with `_vlog` and the spy but without `_read_layout` / the Tab change.
+- During playback with Keep Video Playing: `app.video_keys` takes M/K/L/J; other keys go to the page.
+  Not investigated further.
+- Tests (PC): `python test.py <out> hd` and `... panel` print `ok hd 122` / `ok panel 122`;
+  `test_avatar.py` `ok 64`; `test_media.py` `ok 25`. The new tests cover keys while resolving,
+  a raising page, a dropped V, the `_read_layout` regression and Tab-pops-a-post.
+- Deploy: copy `ui.py cs.py help.py` to `~/czapps/cyberspace` on the board and restart
+  `cz-cyberspace`. Never `pkill -f` a pattern that is in your own plink command line.
+- Next: board retest of load-time keys (Tab/arrows/Esc/J on the panel while the HDMI loads and
+  the reverse); then trim the `_vlog`/spy logging if it is solved; then tag 0.8.1.
 
 ## What changed in 0.8.0
 
