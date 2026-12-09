@@ -552,7 +552,12 @@ def _text_mask(r):
 
 
 def _paint_text(td, r):
-    td.text((5, 0), r[3], font=cs.FB if r[5] else cs.F, fill=r[4])
+    t, x, fnt = r[3], 5, cs.FB if r[5] else cs.F
+    if t.startswith("\u266a"):               # the music note: its own colour
+        td.text((x, 0), "\u266a", font=fnt, fill=cs.NOTE_FG)
+        x += int(cs.F.getlength("\u266a"))
+        t = t[1:]
+    td.text((x, 0), t, font=fnt, fill=r[4])
 
 
 def _head_tile(r):
