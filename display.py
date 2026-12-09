@@ -408,6 +408,7 @@ class PanelDrm:
     def __init__(self, path="/dev/dri/card1"):
         self.path = path
         self.mm = None
+        self.jobs = None
         self.fb = self.handle = 0
         self.old = None
         self.con = self.crtc = 0
@@ -463,6 +464,22 @@ class PanelDrm:
         self.mm[:] = bytes(self.size)
         self.crtc = crtc
         self.save()                              # before the switch, so a crash can be undone
+        if os.environ.get("CZ_PANEL_ASYNC"):      # send boxes from snapshots on a worker
+            try:
+                snaps = []
+                for _ in range(2):
+                    d = call(fd, 0xB2, DUMB, self.h, self.w, 16, 0, 0, 0, 0)
+                    handle, stride, size = d[4], d[5], d[6]
+                    if stride != self.stride:
+                        raise ValueError("snapshot stride differs")
+                    fb = call(fd, 0xAE, FB, 0, self.w, self.h, stride, 16, 16, handle)[0]
+                    mm = mmap.mmap(fd, size, offset=call(fd, 0xB3, MAP, handle, 0, 0)[2])
+                    snaps.append({"mm": mm, "fb": fb, "handle": handle,
+                                  "busy": threading.Event()})
+                self.jobs = PanelJobs(self._dirty, self.mm, self.fb, snaps, self.stride,
+                                      self.w, self.h)
+            except Exception:
+                self.jobs = None
         one = (ctypes.c_uint32 * 1)(con)
         try:
             call(fd, 0xA2, CRTC, addr(one), 1, crtc, self.fb, 0, 0, 0, 1, MODE.pack(*mode))
@@ -491,8 +508,12 @@ class PanelDrm:
              ctypes.addressof(ctypes.c_char.from_buffer(clip)))
 
     def present(self, box):
-        """Send one box now; the ioctl completes with the SPI transfer."""
-        self._dirty(self.fb, self.box(box))
+        """Send one box: now, or from a snapshot on the worker with CZ_PANEL_ASYNC=1."""
+        b = self.box(box)
+        if self.jobs is not None:
+            self.jobs.present(b)
+            return
+        self._dirty(self.fb, b)
 
     def box(self, box):
         return (max(0, int(box[0])), max(0, int(box[1])),
@@ -518,6 +539,13 @@ class PanelDrm:
                 restored = True
             except OSError:
                 pass                             # the state file stays for the wrapper
+        if self.jobs is not None:
+            quiet(self.jobs.close)
+            for s in self.jobs.snaps:
+                quiet(s["mm"].close)
+                quiet(lambda s=s: call(self.fd, 0xAF, struct.Struct("=I"), s["fb"]))
+                quiet(lambda s=s: call(self.fd, 0xB4, struct.Struct("=I"), s["handle"]))
+            self.jobs = None
         if self.mm:
             quiet(self.mm.close)
             self.mm = None
