@@ -16,6 +16,9 @@
 - **A progress bar while a video loads:** the screen the video is not using shows the title,
   the state (starting, buffering with mpv's own percentage, playing with the position) and a
   bar, once a second - so the long mpv startup is visible instead of a frozen page.
+- **Move the video between screens:** `T` (or `V` again) while it plays stops it, hands the
+  other screen over and restarts at the same position; if the other screen is busy it stays
+  where it was. It is its own path, separate from the two-app mode's screen swap.
 - **No player outlives the app:** quitting stops the audio player, and the launcher wrapper sweeps a leftover `ffplay` or `mpv` after a crash - they used to keep playing (and holding a screen) with no app.
 - **A song stays in the app:** `V` on a post with an audio attachment plays the song here (the
   entry already shows its big picture) instead of opening the video player; a YouTube link in

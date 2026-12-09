@@ -503,8 +503,9 @@ def play_video(screens, keys, app, url, title=""):
     HDMI first; when it is the only screen the panel is handed over. The free screen
     shows the title, the state and a progress bar (the buffering percentage while it
     loads, the position while it plays). Keys go over mpv's IPC socket: M/space pause,
-    left/right 5 s, ,/. 10 s, up/down volume, J/Q/Esc stop. The yielded screen is
-    always reclaimed before this returns."""
+    left/right 5 s, ,/. 10 s, up/down volume, T (or V) moves the video to the other
+    screen at the same place, J/Q/Esc stop. The yielded screen is always reclaimed
+    before this returns (and the next one handed over on a switch)."""
     import json
     import socket
     import subprocess
@@ -540,145 +541,170 @@ def play_video(screens, keys, app, url, title=""):
         app.say("No video found")
         return
     vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
-    proc = con = rd = None
-    gave = False
-    log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
-    try:
+    pos0 = 0.0
+    while True:
+        dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
+        other = screens.panel if name == "hdmi" else screens.big
+        switch = None
+        proc = con = rd = None
+        gave = False
+        log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
         try:
-            os.unlink(sock)
-        except OSError:
-            pass
-        # Load with no output at all (mpv switches it at runtime): cyberspace keeps the
-        # screen until the stream is buffered and the picture is ready.
-        argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-                "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
-                "--osd-level=0", vurl]
-        if aurl:
-            argv += ["--audio-file=" + aurl]
-        errf = open(log, "wb")
-        try:
-            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=errf, start_new_session=True)
-        finally:
-            errf.close()
-        for _ in range(150):                  # mpv makes the socket a moment after it starts
-            if proc.poll() is not None:
-                break
             try:
-                con = socket.socket(socket.AF_UNIX)
-                con.connect(sock)
-                con.settimeout(.25)
-                rd = con.makefile("rb")
-                break
+                os.unlink(sock)
             except OSError:
-                con = None
-                time.sleep(.1)
-
-        rid = [0]
-
-        def request(*args):
-            """One command, matched by its request id: events and late replies are skipped."""
-            rid[0] += 1
-            n = rid[0]
+                pass
+            # Load with no output at all (mpv switches it at runtime): cyberspace keeps the
+            # screen until the stream is buffered and the picture is ready.
+            argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+                    "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
+                    "--osd-level=0", vurl]
+            if aurl:
+                argv += ["--audio-file=" + aurl]
+            if pos0 > 0:
+                argv += ["--start=%.1f" % pos0]
+            errf = open(log, "wb")
             try:
-                con.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
-                for _ in range(200):
-                    line = rd.readline()
-                    if not line:
-                        return None
-                    j = json.loads(line)
-                    if j.get("request_id") == n:
-                        return j
-            except OSError:
-                return None
-            return None
-
-        def ask(names):
-            got = {}
-            for nm in names:
-                r = request("get_property", nm)
-                if r is None:
+                proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=errf, start_new_session=True)
+            finally:
+                errf.close()
+            for _ in range(150):                  # mpv makes the socket a moment after it starts
+                if proc.poll() is not None:
                     break
-                got[nm] = r.get("data")
-            return got
+                try:
+                    con = socket.socket(socket.AF_UNIX)
+                    con.connect(sock)
+                    con.settimeout(.25)
+                    rd = con.makefile("rb")
+                    break
+                except OSError:
+                    con = None
+                    time.sleep(.1)
 
-        t0, last = time.time(), 0.0
-        while proc.poll() is None and time.time() - t0 < 40:
-            for k in keys.poll(.02):
-                if k in ("j", "q", "esc"):
-                    return
-            if time.time() - last < 1.0:
-                continue
-            last = time.time()
-            st = ask(("video-params/w", "cache-buffering-state", "demuxer-cache-time"))
-            vw, b = st.get("video-params/w"), st.get("cache-buffering-state")
-            _video_status(other, title, "Loading video...",
-                          (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
-            if vw and (b is None or b >= 99) and (st.get("demuxer-cache-time") or 0) > .3:
-                break                        # the picture is ready: take the screen now
-        if proc.poll() is not None or rd is None:
-            return
-        if not screens.suspend(name):
-            app.say("No screen for video")
-            return
-        gave = True
-        request("set_property", "vo", "gpu")   # the GPU output takes seconds to come up here
-        request("set_property", "pause", False)
-        t0, last = time.time(), 0.0
-        while proc.poll() is None:
-            now = time.time()
-            if now - last >= 1.0:            # the status page: once a second, it costs CPU too
-                last = now
-                st = ask(("time-pos", "duration", "cache-buffering-state",
-                          "paused-for-cache", "pause"))
-                pos, dur = st.get("time-pos"), st.get("duration")
-                if not isinstance(pos, (int, float)):
-                    line = "Starting the player..." if rd is None else "Loading video..."
-                    frac = min(.9, (now - t0) / 15.0)
-                elif st.get("paused-for-cache") or pos <= 0:
-                    b = st.get("cache-buffering-state")
-                    line = "Buffering" + (" %d%%" % b if isinstance(b, (int, float)) else "...")
-                    frac = (b / 100.0) if isinstance(b, (int, float)) else .5
+            rid = [0]
+
+            def request(*args):
+                """One command, matched by its request id: events and late replies are skipped."""
+                rid[0] += 1
+                n = rid[0]
+                try:
+                    con.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
+                    for _ in range(200):
+                        line = rd.readline()
+                        if not line:
+                            return None
+                        j = json.loads(line)
+                        if j.get("request_id") == n:
+                            return j
+                except OSError:
+                    return None
+                return None
+
+            def ask(names):
+                got = {}
+                for nm in names:
+                    r = request("get_property", nm)
+                    if r is None:
+                        break
+                    got[nm] = r.get("data")
+                return got
+
+            t0, last = time.time(), 0.0
+            while proc.poll() is None and time.time() - t0 < 40:
+                for k in keys.poll(.02):
+                    if k in ("j", "q", "esc"):
+                        return
+                if time.time() - last < 1.0:
+                    continue
+                last = time.time()
+                st = ask(("video-params/w", "cache-buffering-state", "demuxer-cache-time"))
+                vw, b = st.get("video-params/w"), st.get("cache-buffering-state")
+                _video_status(other, title, "Loading video...",
+                              (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
+                if vw and (b is None or b >= 99) and (st.get("demuxer-cache-time") or 0) > .3:
+                    break                        # the picture is ready: take the screen now
+            if proc.poll() is not None or rd is None:
+                return
+            if not screens.suspend(name):
+                back = "panel" if name == "hdmi" else "hdmi"
+                if pos0 > 0 and screens.suspend(back):
+                    name = back
+                    app.say("The other screen is busy")
                 else:
-                    line = ("Paused" if st.get("pause") else "Playing") + "  " + _mmss(pos) \
-                        + " / " + _mmss(dur)
-                    frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
-                _video_status(other, title, line, frac)
-            for k in keys.poll(.05):
-                if k in ("j", "q", "esc"):
+                    app.say("No screen for video")
                     return
-                act = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
-                       "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
-                       ",": ("seek", -10, "relative"), ".": ("seek", 10, "relative"),
-                       "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
-                if act:
-                    request(*act)
-    finally:
-        if rd is not None:
+            other = screens.panel if name == "hdmi" else screens.big
+            gave = True
+            request("set_property", "vo", "gpu")   # the GPU output takes seconds to come up here
+            request("set_property", "pause", False)
+            t0, last = time.time(), 0.0
+            while proc.poll() is None:
+                now = time.time()
+                if now - last >= 1.0:            # the status page: once a second, it costs CPU too
+                    last = now
+                    st = ask(("time-pos", "duration", "cache-buffering-state",
+                              "paused-for-cache", "pause"))
+                    pos, dur = st.get("time-pos"), st.get("duration")
+                    if not isinstance(pos, (int, float)):
+                        line = "Starting the player..." if rd is None else "Loading video..."
+                        frac = min(.9, (now - t0) / 15.0)
+                    elif st.get("paused-for-cache") or pos <= 0:
+                        b = st.get("cache-buffering-state")
+                        line = "Buffering" + (" %d%%" % b if isinstance(b, (int, float)) else "...")
+                        frac = (b / 100.0) if isinstance(b, (int, float)) else .5
+                    else:
+                        line = ("Paused" if st.get("pause") else "Playing") + "  " + _mmss(pos) \
+                            + " / " + _mmss(dur)
+                        frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
+                    _video_status(other, title, line, frac)
+                for k in keys.poll(.05):
+                    if k in ("j", "q", "esc"):
+                        return
+                    if k in ("t", "v"):       # the other screen, at the same place
+                        r = request("get_property", "time-pos")
+                        switch = r.get("data") if r else None
+                        switch = pos0 if not isinstance(switch, (int, float)) else switch
+                        break
+                    act = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
+                           "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
+                           ",": ("seek", -10, "relative"), ".": ("seek", 10, "relative"),
+                           "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
+                    if act:
+                        request(*act)
+                if switch is not None:
+                    break
+        finally:
+            if rd is not None:
+                try:
+                    rd.close()
+                except OSError:
+                    pass
+            if con is not None:
+                con.close()
+            if proc is not None and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(2)
+                except Exception:
+                    proc.kill()
+            if proc is not None:
+                try:
+                    with open(log, "a") as f:
+                        f.write("\n[app] mpv exit=%r\n" % (proc.poll(),))
+                except OSError:
+                    pass
             try:
-                rd.close()
+                os.unlink(sock)
             except OSError:
                 pass
-        if con is not None:
-            con.close()
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(2)
-            except Exception:
-                proc.kill()
-        if proc is not None:
-            try:
-                with open(log, "a") as f:
-                    f.write("\n[app] mpv exit=%r\n" % (proc.poll(),))
-            except OSError:
-                pass
-        try:
-            os.unlink(sock)
-        except OSError:
-            pass
-        if gave:
-            screens.reclaim_screen(name, time.time())
+            if gave:
+                screens.reclaim_screen(name, time.time())
+        if switch is None:
+            return
+        pos0 = switch
+        name = "panel" if name == "hdmi" else "hdmi"
+        app.say("On the " + ("small screen" if name == "panel" else "HDMI"))
 
 
 def get_keys():
