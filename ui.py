@@ -477,7 +477,7 @@ def _mmss(t):
 class MpvIPC:
     """The mpv command socket: replies matched by request id (mpv interleaves events)."""
 
-    def __init__(self, path, timeout=.25):
+    def __init__(self, path, timeout=2.0):
         self.path, self.timeout = path, timeout
         self.sock = None
         self.buf = b""
