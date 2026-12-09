@@ -731,8 +731,9 @@ def _prefetch_rep(url, fmt):
 
 
 # One idle mpv kept ready: its 12-20 s cold start then happens while reading, not at V.
-# file: the url already loaded into it (buffering in the background, paused and vo=null).
-WARM = {"proc": None, "ipc": None, "file": None}
+# file: the url already loaded into it (buffering in the background, paused and vo=null);
+# rep: its (video, audio) urls, so a preloaded file needs no resolve at all.
+WARM = {"proc": None, "ipc": None, "file": None, "rep": None}
 
 
 def _video_sock():
@@ -746,7 +747,7 @@ def _warm_start():
     p = WARM["proc"]
     if p is not None and p.poll() is None:
         return
-    WARM.update(proc=None, ipc=None, file=None)
+    WARM.update(proc=None, ipc=None, file=None, rep=None)
     if cs.PREF.get("videoWarm", "on") != "on":
         return
     sock = _video_sock()
@@ -772,7 +773,7 @@ def _warm_ipc(wait=.5):
     """The idle player's IPC, connected (a short wait: it is only used to preload)."""
     p = WARM["proc"]
     if p is None or p.poll() is not None:
-        WARM.update(proc=None, ipc=None, file=None)
+        WARM.update(proc=None, ipc=None, file=None, rep=None)
         return None
     if WARM["ipc"] is not None:
         return WARM["ipc"]
@@ -788,18 +789,19 @@ def _preload(url, rep):
     ipc = _warm_ipc()
     if ipc is None or WARM["file"] == url:
         return
+    ipc.cmd("set_property", "pause", True)     # a finished video left the option false
     ipc.cmd("set_property", "audio-files", [rep["a"]] if rep.get("a") else [])
     r = ipc.cmd("loadfile", rep["v"], "replace")
     _vlog("preload %r" % (r,))
     if r is None or r.get("error") in (None, "success"):
-        WARM["file"] = url
+        WARM["file"], WARM["rep"] = url, (rep["v"], rep.get("a") or "")
 
 
 def _warm_take(keys, app, screens, other):
     """(proc, ipc, url already loaded) from the idle player, or None."""
     p = WARM["proc"]
     if p is None or p.poll() is not None or cs.PREF.get("videoWarm", "on") != "on":
-        WARM.update(proc=None, ipc=None, file=None)
+        WARM.update(proc=None, ipc=None, file=None, rep=None)
         return None
     ipc = WARM["ipc"]
     if ipc is None:
@@ -814,9 +816,9 @@ def _warm_take(keys, app, screens, other):
             return True
         if not ipc.connect(alive=lambda: p.poll() is None, tick=tick):
             return None
-    f = WARM["file"]
-    WARM.update(proc=None, ipc=None, file=None)
-    return p, ipc, f
+    f, rep = WARM["file"], WARM["rep"]
+    WARM.update(proc=None, ipc=None, file=None, rep=None)
+    return p, ipc, f, rep
 
 
 def _prefetch_waiting(url, fmt):
@@ -833,17 +835,17 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
     log = "/tmp/cz-video.log"
     proc = ipc = None
     ok = False
-    loaded = None
+    loaded = lrep = None
     try:
         got = _warm_take(keys, app, screens, other)
         if got is not None:                  # an idle mpv from earlier: no cold start now
-            proc, ipc, loaded = got
+            proc, ipc, loaded, lrep = got
             _vlog("warm player loaded=%r" % (loaded,))
         else:
             w = WARM["proc"]
             if w is not None and w.poll() is None:
                 w.terminate()                # its socket is about to be replaced
-            WARM.update(proc=None, ipc=None, file=None)
+            WARM.update(proc=None, ipc=None, file=None, rep=None)
             try:
                 os.unlink(sock)
             except OSError:
@@ -863,10 +865,15 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
         res = getattr(app, "resolver", None)      # one yt-dlp import for the app's life
         vurl = aurl = ""
         t0, last = time.time(), 0.0
-        _vlog("resolve start")
+        skip = loaded == url and ipc.get("path")  # the idle player has it buffered already
+        if skip:
+            _vlog("preloaded")
+            vurl, aurl = lrep or ("", "")
         rep = _prefetch_rep(url, fmt)             # resolved already while the post was open
         wait = rep is None and _prefetch_waiting(url, fmt)
-        if rep is not None:
+        if skip:
+            pass
+        elif rep is not None:
             _vlog("prefetch hit")
             PF["rep"] = None                     # used once
             vurl, aurl = rep["v"], rep.get("a") or ""
@@ -934,9 +941,10 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                     app.say("The video player did not start")
                 return None
         _vlog("ipc ready")
-        if loaded == url and ipc.get("path"):   # the idle player has it buffered already
-            _vlog("preloaded")
+        if skip:                             # already loaded and buffered by the idle player
+            pass
         else:
+            ipc.cmd("set_property", "pause", True)   # a finished video left the option false
             r = ipc.cmd("set_property", "audio-files", [aurl] if aurl else [])
             _vlog("audio-files r=%r" % (r,))
             r = ipc.cmd("loadfile", vurl, "replace")
@@ -1050,6 +1058,14 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     return
             t0, last, chk = time.time(), 0.0, 0.0
             _vlog("mpv loading")
+            # The HDMI's GL init is the long part: hand it over now, paused, so it runs
+            # while the stream buffers; the panel keeps the loading page.
+            early = False
+            if name == "hdmi" and screens.suspend(name):
+                early = gave = True
+                ipc.cmd("set_property", "drm-device", dev)
+                r = ipc.cmd_wait(20.0, "set_property", "vo", "gpu")
+                _vlog("vo early r=%r" % (r,))
             while proc.poll() is None and time.time() - t0 < 40:
                 for k in keys.poll(.02):
                     if k in ("j", "q"):      # Esc is not a stop: it goes to the app
@@ -1064,34 +1080,36 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     continue
                 last = time.time()
                 b = ipc.get("cache-buffering-state")
-                _video_status_load(screens, name, title, "Loading",
-                                   _bar_frac(bar, .35, .6, (b / 100.0) if isinstance(b, (int, float))
-                                             else (time.time() - t0) / 30.0))
+                _video_status(other if early else (screens.big if name == "hdmi" else screens.panel),
+                              title, "Loading",
+                              _bar_frac(bar, .35, .6, (b / 100.0) if isinstance(b, (int, float))
+                                        else (time.time() - t0) / 30.0))
             if proc.poll() is not None:
                 return
             if not ipc.get("video-params/w"):     # the cap ran out with nothing loaded
                 app.say("The video did not load")
                 return
             ipc.cmd("frame-step")                # decode one frame first: no black after the hand-off
-            if not screens.suspend(name):
-                back = "panel" if name == "hdmi" else "hdmi"
-                if pos0 > 0 and screens.suspend(back):
-                    name = back
-                    app.say("The other screen is busy")
-                else:
-                    app.say("No screen for video")
-                    return
-            other = screens.panel if name == "hdmi" else screens.big
-            gave = True
-            # The panel's tiny output makes the plain DRM vo (software scaling) cheap and it
-            # skips the ~10 s GL init; the HDMI needs the GPU vo to keep 720p up.
-            ipc.cmd("set_property", "drm-device", dev)        # a warm player has none yet
-            vo = "drm" if name == "panel" else "gpu"
-            r = ipc.cmd_wait(8.0, "set_property", "vo", vo)   # the VO init holds the reply
-            if vo != "gpu" and r is not None and r.get("error") not in (None, "success"):
-                vo = "gpu"
-                r = ipc.cmd_wait(20.0, "set_property", "vo", vo)   # no DRM vo: the GPU output
-            _vlog("vo %s r=%r" % (vo, r))
+            if not gave:
+                if not screens.suspend(name):
+                    back = "panel" if name == "hdmi" else "hdmi"
+                    if pos0 > 0 and screens.suspend(back):
+                        name = back
+                        app.say("The other screen is busy")
+                    else:
+                        app.say("No screen for video")
+                        return
+                other = screens.panel if name == "hdmi" else screens.big
+                gave = True
+                # The panel's tiny output makes the plain DRM vo (software scaling) cheap and
+                # it skips the ~10 s GL init; the HDMI needs the GPU vo to keep 720p up.
+                ipc.cmd("set_property", "drm-device", dev)    # a warm player has none yet
+                vo = "drm" if name == "panel" else "gpu"
+                r = ipc.cmd_wait(8.0, "set_property", "vo", vo)   # the VO init holds the reply
+                if vo != "gpu" and r is not None and r.get("error") not in (None, "success"):
+                    vo = "gpu"
+                    r = ipc.cmd_wait(20.0, "set_property", "vo", vo)   # no DRM vo: the GPU output
+                _vlog("vo %s r=%r" % (vo, r))
             ipc.cmd("set_property", "pause", False)
             t0, last = time.time(), 0.0
             playing = keyed = shown_pos = False
@@ -1645,7 +1663,7 @@ def run(screens, keys, shift, client=None):
                     WARM["ipc"].close()
                 except Exception:
                     pass
-            WARM.update(proc=None, ipc=None, file=None)
+            WARM.update(proc=None, ipc=None, file=None, rep=None)
             if getattr(app, "video", None):
                 app.video_stop()                 # never leave a video with no app
             if getattr(app, "audio", None):
