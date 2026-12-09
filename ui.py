@@ -176,6 +176,7 @@ class App(cs.App):
         m = getattr(self, "multi", None)
         mf = bool(m and m.focused)
         cnt = p.count() if hasattr(p, "count") else ""
+        mh = p.media_hint() if hasattr(p, "media_hint") else ""
         n = "99+" if self.unread > 99 else str(self.unread or "")
         me = cs.clean(self.me.get("username")) if self.me.get("username") else ""
         if cs.side_on():
@@ -198,8 +199,8 @@ class App(cs.App):
             segs = (("1-8", "Pick"), ("Tab", "Back"))
         else:
             segs = (("1-4", "Size"), ("5", "Side"), ("?", "Help"))
-        self.part("head", (title, bool(m), mf, cnt, segs), (0, 0, w, y0),
-                  lambda d: self.head(d, title, x0, y0, cnt, segs))
+        self.part("head", (title, bool(m), mf, cnt, segs, mh), (0, 0, w, y0),
+                  lambda d: self.head(d, title, x0, y0, cnt, segs, mh))
         foot = (t or tip, bool(t), bool(getattr(p, "err", "")))
         self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
         self.ops_all = set().union(*self.st["parts"].values())
@@ -252,7 +253,7 @@ class App(cs.App):
             x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
         return (x0, y0, x1, y1)
 
-    def head(self, d, title, x0, y0, cnt="", segs=()):
+    def head(self, d, title, x0, y0, cnt="", segs=(), mh=""):
         brand = "cyberspace.online"
         d.text((S(MX), S(26)), brand, font=HF, fill=cs.FG)
         m = getattr(self, "multi", None)
@@ -261,10 +262,14 @@ class App(cs.App):
         vw = UF.getlength(ver)
         x = self.w - S(MX) - vw
         d.text((x, S(33)), ver, font=UF, fill=cs.CODE if mf else cs.DIM)
+        cw = int(d.textlength(cnt, font=UF)) if cnt else 0
+        mw = int(d.textlength(mh, font=UF)) if mh else 0
         if cnt:                              # the page counter lives in the header now
-            cw = int(d.textlength(cnt, font=UF))
             x -= S(20) + cw
             d.text((x, S(33)), cnt, font=UF, fill=cs.DIM)
+        if mh:                               # the media keys too: the footer keeps the page's
+            x -= S(20) + mw
+            d.text((x, S(33)), mh, font=UF, fill=cs.DIM)
         for key, lab in reversed(segs):       # the key legend, moved up from the footer
             t = key + " " + lab
             tw = int(d.textlength(t, font=UF))
@@ -515,6 +520,7 @@ def play_video(screens, keys, app, url, title=""):
         return
     other = screens.panel if name == "hdmi" else screens.big
     proc = con = rd = None
+    log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
     try:
         try:
             os.unlink(sock)
@@ -525,8 +531,12 @@ def play_video(screens, keys, app, url, title=""):
                 "--osd-level=0",
                 # H.264 first: YouTube often serves AV1/VP9, which this board cannot decode
                 "--ytdl-format=bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b", url]
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, start_new_session=True)
+        errf = open(log, "wb")
+        try:
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=errf, start_new_session=True)
+        finally:
+            errf.close()
         for _ in range(150):                  # mpv makes the socket a moment after it starts
             if proc.poll() is not None:
                 break
@@ -568,7 +578,7 @@ def play_video(screens, keys, app, url, title=""):
         t0, last = time.time(), 0.0
         while proc.poll() is None:
             now = time.time()
-            if now - last >= .5:             # the status page: twice a second
+            if now - last >= 1.0:            # the status page: once a second, it costs CPU too
                 last = now
                 st = ask(("time-pos", "duration", "cache-buffering-state",
                           "paused-for-cache", "pause"))

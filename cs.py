@@ -1711,6 +1711,10 @@ class Entry:
     def hint(self):
         return self.err or "R reply  S save  W watch  I viewer  V video  E hidden  N/P next  T top  Enter menu"
 
+    def media_hint(self):
+        """The header's short media legend: what plays here, so the footer keeps the page keys."""
+        return "J audio" if self.audio_tracks() else ""
+
     def key(self, k):
         if self.e is None:
             return False
@@ -2512,17 +2516,24 @@ class App:
         # (New Entry, Help...) is visible and highlighted as the strip scrolls.
         start = sel if self.side_focus and ents else 0
         cnt = p.count() if hasattr(p, "count") else ""
+        mh = p.media_hint() if hasattr(p, "media_hint") else ""
         head = (k, bool(self.stack), p.title if self.stack else None, self.view, self.unread,
-                bool(m), mf, hv, tuple(lab for lab, _ in ents), sel, start, cnt)
+                bool(m), mf, hv, tuple(lab for lab, _ in ents), sel, start, cnt, mh)
         if sig.get("head") != head:
             n0 = len(d.ops)
             d.rectangle((0, 0, W, TOP - 1), fill=BG)
             d.text((W - 5 - vw, 2), ver, font=UF, fill=CODE if mf else DIM)
             cw = int(d.textlength(cnt, font=UF)) if cnt else 0
+            mw = int(d.textlength(mh, font=UF)) if mh else 0
+            rx = W - 5 - vw
             if cnt:                                   # the page counter lives in the header now
-                d.text((W - 5 - vw - 8 - cw, 2), cnt, font=UF, fill=DIM)
+                rx -= 8 + cw
+                d.text((rx, 2), cnt, font=UF, fill=DIM)
+            if mh:                                    # the media keys too: the footer keeps the page's
+                rx -= 8 + mw
+                d.text((rx, 2), mh, font=UF, fill=DIM)
             if self.stack:
-                n = max(1, int((W - 15 - vw - (cw + 8 if cnt else 0)) / UFB.getlength("M")))
+                n = max(1, int((rx - 10) / UFB.getlength("M")))
                 d.text((5, 1), clean(p.title)[:n], font=UFB, fill=FG)
             else:
                 x = 5
@@ -2531,7 +2542,7 @@ class App:
                     if vi == 2 and self.unread:
                         lab += " " + ("99+" if self.unread > 99 else str(self.unread))
                     w = d.textlength(lab, font=UFB)
-                    if x > 5 and x + w > W - 8 - vw - (cw + 8 if cnt else 0):
+                    if x > 5 and x + w > rx - 3:
                         break
                     if j == sel:
                         d.rectangle((x - 3, 0, x + w + 2, TOP - 3), fill=FG)
