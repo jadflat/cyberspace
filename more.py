@@ -378,19 +378,28 @@ def follow_row(f):
     return "@" + clean(n or "?"), ago(f.get("createdAt")), clean(u.get("displayName")), flat(u.get("bio"))
 
 
-def follows(app, kind, uid=None, name=""):
-    idk = "followerId" if kind == "followers" else "followedId"
-    key = "followerUsername" if kind == "followers" else "followedUsername"
+def follow_name(app, f):
+    """The username of a follow record, from whichever side it names."""
+    u = f.get("user") if isinstance(f.get("user"), dict) else f
+    return (f.get("followerUsername") or f.get("followedUsername") or u.get("username")
+            or app.names.get(f.get("followerId")) or app.names.get(f.get("followedId")) or "")
 
+
+def follow_open(app):
     def op(f):
-        u = f.get("user") if isinstance(f.get("user"), dict) else f
-        n = f.get(key) or u.get("username") or app.names.get(f.get(idk))
+        n = follow_name(app, f)
         if n:
             app.user(n)
         else:
             app.say("The site's API gives no name for this one")
+    return op
+
+
+def follows(app, kind, uid=None, name=""):
+    key = "followerUsername" if kind == "followers" else "followedUsername"
 
     def row(f):
+        idk = "followerId" if kind == "followers" else "followedId"
         return follow_row(dict(f, username=f.get(key) or f.get("username") or app.names.get(f.get(idk)) or "(name not known yet)"))
 
     def heard(r, err):
@@ -398,7 +407,35 @@ def follows(app, kind, uid=None, name=""):
             app.learn(rows_of(r))
     if not uid and kind == "followers":
         app.job(lambda a: a.call("GET", "/notifications", type="new_follower", limit=50), heard)
-    app.push(List(app, f"{kind.title()} {name}", "/follows", row, op, {"type": kind, "userId": uid}, tip="Enter opens the profile"))
+    app.push(List(app, f"{kind.title()} {name}", "/follows", row, follow_open(app), {"type": kind, "userId": uid}, tip="Enter opens the profile"))
+
+
+def friends(app):
+    """Friends: the people you follow who follow you back (both lists, intersected)."""
+    def all_of(a, kind):
+        out, cur = [], None
+        for _ in range(10):
+            r = a.call("GET", "/follows", type=kind, limit=50, cursor=cur)
+            if not isinstance(r, dict):
+                break
+            out += rows_of(r)
+            cur = r.get("cursor")
+            if not cur:
+                break
+        return out
+
+    def done(r, err):
+        if err:
+            app.say(err)
+            return
+        mine, back = r
+        ids = {str(f.get("followerId") or f.get("userId") or ""): f for f in mine}
+        out = [f for f in back if str(f.get("followedId") or f.get("userId") or "") in ids]
+        lst = List(app, "Friends", "/follows", follow_row, follow_open(app),
+                   {"type": "friends"}, tip="Enter opens the profile")
+        lst.items, lst.loaded, lst.cursor = out, True, None    # already the whole answer
+        app.push(lst)
+    app.job(lambda a: (all_of(a, "followers"), all_of(a, "following")), done)
 
 
 def reply_row(app):
@@ -1413,7 +1450,7 @@ VIEW_ITEMS = [("feed", "Feed", _view(0)), ("topics", "Topics", _view(1)),
 SECTIONS = [
     ("forums", "Forums", lambda app: guilds(app)),
     ("following", "Following", lambda app: follows(app, "following")),
-    ("friends", "Friends", lambda app: follows(app, "followers")),
+    ("friends", "Friends", lambda app: friends(app)),
     ("watching", "Watching", lambda app: watched(app)),
     ("mail", "Mail", lambda app: cmail(app)),
     ("chat", "Chat", lambda app: rooms(app)),

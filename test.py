@@ -86,6 +86,10 @@ def raw(self, m, p, body, auth):
          "/v1/follows": [dict(id="f1", followedId="u", followedUsername="bob", followerUsername="al")],
          "/v1/search": [dict(type="user", username="bob", bio="x")] if "type=users" in p else [post(7, type="post")],
          "/v1/programs": [dict(id="pr", name="Clock", ownerUsername="bob", description="tells time", publishedAt=1764700000000)]}
+    if m == "GET" and b == "/v1/follows":
+        if "type=followers" in p:            # who follows me, for the mutual friends list
+            return {"data": [dict(id="f1", followerId="u", followerUsername="bob")], "cursor": None}
+        return {"data": X[b], "cursor": None}
     if m == "GET" and b in X:
         return {"data": X[b], "cursor": None}
     if m == "POST" and b == "/v1/cmail":
@@ -464,6 +468,7 @@ more("Search"); ty("cat"); go("down", "left", "tab"); go("enter"); assert isinst
 go("m"); snap("usermenu"); pick("Follow"); assert wrote("POST", "/follows") == [{"followedId": "u"}]
 go("m"); pick("Unfollow"); assert wrote("DELETE", "/follows/f1")
 go("m"); pick("Poke"); go("m"); pick("Guilds"); go("esc", "m"); pick("Replies"); go("esc", "m"); pick("Followers"); assert P().items
+more("Friends"); assert P().title == "Friends" and len(P().items) == 1, P().items
 more("Notes"); go("enter"); go("m"); pick("Older"); go("enter", "esc", "esc", "m"); pick("Edit"); ty("!"); go("tab", "tab")
 assert wrote("PATCH", "/notes/n1") == [{"content": "A private note!", "topics": ["todo"]}], log[-1]
 go("n"); ty("new"); go("tab", "tab"); assert wrote("POST", "/notes")
