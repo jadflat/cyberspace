@@ -142,13 +142,14 @@ def mix(a, b, k):
 
 
 def set_theme(name):
-    global BG, FG, DIM, LINE, CODE, SEL, BAD, SONG
+    global BG, FG, DIM, LINE, CODE, SEL, BAD, SONG, NOTE_FG
     name = name if name in THEMES else "VT320"
     PREF["theme"] = name
     BG, FG, DIM, LINE, CODE = [tuple(bytes.fromhex(x)) for x in THEMES[name]]
     SEL = mix(BG, FG, .17)
     BAD = (255, 120, 110) if sum(BG) < 380 else (190, 20, 20)
     SONG = CODE if CODE != FG else mix(FG, (255, 255, 255) if sum(BG) < 380 else (0, 0, 0), .5)
+    NOTE_FG = FG if SONG == CODE else CODE      # the music note: always the other of the pair
 
 
 def set_size(name, key=None):

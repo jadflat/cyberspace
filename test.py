@@ -263,6 +263,7 @@ def _row_px(song):
     return [c for _, c in body.getcolors(1 << 20)]
 assert C.SONG in _row_px(True)
 assert C.SONG not in _row_px(False)
+assert C.NOTE_FG in _row_px(True) and C.NOTE_FG != C.SONG   # the music note has its own colour
 assert a.av.get("u0", _tiles._evh() - 2) is not None, "no avatar on the entry header"
 go("i"); snap("picture")
 assert a.stack[0].imgs and a.stack[0].pix and P().srcs, (a.stack[0].imgs, P().srcs)
@@ -896,7 +897,7 @@ assert not C.is_song({"content": "plain words"})
 _keep = C.PREF["theme"]
 for _name in C.THEMES:
     C.set_theme(_name)
-    assert C.SONG != C.FG and C.SONG != C.BG, _name
+    assert C.SONG != C.FG and C.SONG != C.BG and C.NOTE_FG != C.SONG, _name
 C.set_theme(_keep)
 # the player belongs to the app: M pauses, K/L seek, J stops, from any page
 class _Proc:

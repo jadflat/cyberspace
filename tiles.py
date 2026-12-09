@@ -224,8 +224,14 @@ def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0, song=False):
     td.text((xr, oy + 1), r, font=cs.F, fill=cs.DIM)
     for j, ln in enumerate(_preview(a, b, pcols, lines)):
         # a song's text is the theme's accent (brighter in the terminal themes), its first line bold
-        td.text((5 + ax, oy + 1 + (j + 1) * cs.LH), ln[:pcols], font=cs.FB if song and j == 0 else cs.F,
-                fill=cs.SONG if song else cs.FG if j == 0 else cs.DIM)
+        fnt = cs.FB if song and j == 0 else cs.F
+        fill = cs.SONG if song else cs.FG if j == 0 else cs.DIM
+        x, y = 5 + ax, oy + 1 + (j + 1) * cs.LH
+        if ln.startswith("\u266a"):            # the music note: its own colour
+            td.text((x, y), "\u266a", font=fnt, fill=cs.NOTE_FG)
+            x += int(cs.F.getlength("\u266a"))
+            ln = ln[1:]
+        td.text((x, y), ln[:pcols], font=fnt, fill=fill)
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
 
 
