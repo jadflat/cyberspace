@@ -655,7 +655,13 @@ def _load_key(app, screens, other, k):
             _read_layout(app, screens)       # drawing the other screen left its sizes set
 
 
-def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev):
+def _bar_frac(bar, lo, hi, part):
+    """One progress bar across the stages: each fills its own share and it never goes back."""
+    bar[0] = max(bar[0], lo + (hi - lo) * max(0.0, min(1.0, part)))
+    return bar[0]
+
+
+def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, bar):
     """Starts mpv idle (its cold start overlaps the resolve), resolves url and loads it.
 
     Returns ((proc, ipc), vurl, aurl) ready for the first screen, or None when it was
@@ -681,18 +687,6 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev):
         finally:
             errf.close()
         ipc = MpvIPC(sock)
-        stop = []                # a key asked to stop while the player was starting
-        def tick():
-            for k in keys.poll(0):
-                if k in ("j", "q"):
-                    stop.append(k)
-                    return False
-                _load_key(app, screens, other, k)
-            return True
-        if not ipc.connect(alive=lambda: proc.poll() is None, tick=tick):
-            if not stop:
-                app.say("The video player did not start")
-            return None
         res = getattr(app, "resolver", None)      # one yt-dlp import for the app's life
         vurl = aurl = ""
         t0, last = time.time(), 0.0
@@ -705,8 +699,8 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev):
                     break
                 if time.time() - last >= 1.0:
                     last = time.time()
-                    _video_status_load(screens, name, title, "Resolving the video...",
-                                       min(.9, (time.time() - t0) / 20.0))
+                    _video_status_load(screens, name, title, "Loading",
+                                       _bar_frac(bar, .05, .35, (time.time() - t0) / 20.0))
                 for k in keys.poll(.02):
                     if k in ("j", "q"):          # Esc is not a stop: it goes to the app
                         return                  # the child finishes; its reply is dropped by id
@@ -725,8 +719,8 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev):
             while ytdl.poll() is None:
                 if time.time() - last >= 1.0:
                     last = time.time()
-                    _video_status_load(screens, name, title, "Resolving the video...",
-                                       min(.9, (time.time() - t0) / 20.0))
+                    _video_status_load(screens, name, title, "Loading",
+                                       _bar_frac(bar, .05, .35, (time.time() - t0) / 20.0))
                 for k in keys.poll(.02):
                     if k in ("j", "q"):          # Esc is not a stop: it goes to the app
                         ytdl.kill()
@@ -741,6 +735,19 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev):
         _vlog("resolved in %.1fs" % (time.time() - t0))
         if not vurl:
             return None
+        stop = []                # a key asked to stop while the socket came up
+        def tick():
+            for k in keys.poll(0):
+                if k in ("j", "q"):
+                    stop.append(k)
+                    return False
+                _load_key(app, screens, other, k)
+            return True
+        if not ipc.connect(alive=lambda: proc.poll() is None, tick=tick):
+            if not stop:
+                app.say("The video player did not start")
+            return None
+        _vlog("ipc ready")
         if aurl:
             r = ipc.cmd("set_property", "audio-files", [aurl])
             _vlog("audio-files r=%r" % (r,))
@@ -799,7 +806,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
             show(app, screens, other)
         except Exception:
             pass
-    got = _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev)
+    bar = [0.0]                  # one bar for the whole start: resolve, buffer, player
+    got = _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, bar)
     if got is None:
         return
     warm, vurl, aurl = got
@@ -866,8 +874,9 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     continue
                 last = time.time()
                 b = ipc.get("cache-buffering-state")
-                _video_status_load(screens, name, title, "Loading video...",
-                                   (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
+                _video_status_load(screens, name, title, "Loading",
+                                   _bar_frac(bar, .35, .6, (b / 100.0) if isinstance(b, (int, float))
+                                             else (time.time() - t0) / 30.0))
             if proc.poll() is not None:
                 return
             if not ipc.get("video-params/w"):     # the cap ran out with nothing loaded
@@ -908,7 +917,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         keep = True          # it is playing: back to reading on its own
                         break
                     if not playing:
-                        line, frac = "Starting the player...", min(.9, (now - t0) / 15.0)
+                        line, frac = "Loading", _bar_frac(bar, .6, .92, (now - t0) / 15.0)
                     elif ipc.get("paused-for-cache") or pos <= 0:
                         b = ipc.get("cache-buffering-state")
                         line = "Buffering" + (" %d%%" % b if isinstance(b, (int, float)) else "...")
@@ -917,8 +926,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         line = ("Paused" if ipc.get("pause") else "Playing") + "  " + _mmss(pos) \
                             + " / " + _mmss(dur)
                         frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
-                    if not keyed:        # the free screen shows the start, whichever screen has
-                        _video_status(other, title, line, frac)   # the video; a key brings the app back
+                    if name == "hdmi" and not keyed:   # the status page is for the panel; with
+                        _video_status(other, title, line, frac)   # video on it the HDMI keeps the app
                     keyed = False
                 for k in keys.poll(.05):
                     if k == "esc":           # Esc never stops the video: leave it playing
