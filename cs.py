@@ -2397,22 +2397,13 @@ class App:
     # ---- a video left playing after its post: mpv keeps the screen, the app keeps the controls
     def video_tip(self):
         v = getattr(self, "video", None)
-        return "M pause  K/L seek  J stop  " + (v.get("title") or "Video") if v else ""
+        return "J stops the video  " + (v.get("title") or "Video") if v else ""
 
     def video_keys(self, k):
-        """M/K/L/arrows/J for a playing video; True when k was one of them."""
+        """J stops a video left playing; every other key stays with the page."""
         v = getattr(self, "video", None)
-        if not v:
-            return False
-        if k == "j":
+        if v and k == "j":
             self.video_stop()
-            return True
-        act = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
-               "k": ("seek", -10, "relative"), "l": ("seek", 10, "relative"),
-               "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
-               "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
-        if act and v.get("ipc") is not None:
-            v["ipc"].cmd(*act)
             return True
         return False
 

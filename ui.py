@@ -572,7 +572,7 @@ def _video_status(scr, title, line, frac):
         n = int((w - 2 * x - 2) * max(0.0, min(1.0, frac)))
         if n > 0:
             d.rectangle((x + 1, y0 + 1, x + n, y1 - 1), fill=cs.FG)
-        d.text((x, y1 + cs.LH), "M pause  T screen  J stop", font=cs.F, fill=cs.DIM)
+        d.text((x, y1 + cs.LH), "M pause  T screen  J stop  Esc keep reading", font=cs.F, fill=cs.DIM)
         scr.show(im, [])
     except Exception:
         pass          # a status page must never break the video

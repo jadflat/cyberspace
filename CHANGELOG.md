@@ -22,8 +22,9 @@
   other screen over and restarts at the same position; if the other screen is busy it stays
   where it was. It is its own path, separate from the two-app mode's screen swap.
 - **The video can outlive the post:** with Display > Keep Video Playing on (the default),
-  Esc leaves the post and the video keeps its screen; the footer shows
-  `M pause  K/L seek  J stop`, and the screen comes back when mpv ends or `J` stops it.
+  Esc leaves the post and the video keeps its screen; the footer shows `J stops the video`,
+  the rest of the keys stay with the page, and the screen comes back when mpv ends or `J`
+  stops it. Pause and seek are in the player page before leaving it.
   `V` asks which screen to use when both are there, and Display > Video Screen sets the
   default (the status page lists `T screen` too).
 - **No player outlives the app:** quitting stops the audio player, and the launcher wrapper sweeps a leftover `ffplay` or `mpv` after a crash - they used to keep playing (and holding a screen) with no app.
