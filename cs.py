@@ -2431,6 +2431,14 @@ class App:
         p = v.get("proc")
         if p is not None and p.poll() is None:
             p.terminate()
+            try:
+                p.wait(2)
+            except Exception:
+                try:
+                    p.kill()
+                    p.wait(1)
+                except Exception:
+                    pass
         self.say("Video stopped")
 
     def video_tick(self, now):

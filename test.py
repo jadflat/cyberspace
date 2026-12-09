@@ -1077,7 +1077,9 @@ class _IPCX:
     def cmd(self, *args):
         self.cmds.append(args)
         return {"error": "success"}
-    def cmd_wait(self, wait, *args):
+    def cmd_wait(self, wait, *args, tick=None):
+        if tick is not None:
+            tick()
         return self.cmd(*args)
     def get(self, name, wait=None):
         return None
@@ -1138,7 +1140,10 @@ class _IPC:
                 "demuxer-cache-time": 2.0}.get(name)     # time-pos: still starting
     def cmd(self, *args):
         self.cmds.append(args)
-    def cmd_wait(self, wait, *args):
+        return {"error": "success"}
+    def cmd_wait(self, wait, *args, tick=None):
+        if tick is not None:
+            tick()
         return self.cmd(*args)
     def close(self):
         pass

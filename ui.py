@@ -518,16 +518,49 @@ class MpvIPC:
         line, self.buf = self.buf.split(b"\n", 1)
         return line
 
-    def cmd_wait(self, wait, *args):
-        """One command with a longer socket timeout: the VO init holds its reply."""
+    def cmd_wait(self, wait, *args, tick=None):
+        """One command with a longer socket timeout: the VO init holds its reply.
+
+        tick, when given, is called between short waits so keys keep being read
+        (and a False return cancels the wait)."""
+        if self.sock is None:
+            return None
         old = self.timeout
-        if self.sock is not None:
-            try:
-                self.sock.settimeout(wait)
-            except OSError:
-                pass
+        self.n += 1
+        n = self.n
         try:
-            return self.cmd(*args)
+            self.sock.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
+        except OSError:
+            return None
+        end = time.time() + wait
+        try:
+            while time.time() < end:
+                if tick is not None:
+                    try:
+                        if not tick():
+                            return None
+                    except Exception:
+                        pass
+                remaining = end - time.time()
+                if remaining <= 0:
+                    break
+                try:
+                    self.sock.settimeout(min(0.5, max(0.05, remaining)))
+                except OSError:
+                    pass
+                try:
+                    line = self._line()
+                except OSError:
+                    line = None
+                if not line:
+                    continue
+                try:
+                    j = json.loads(line)
+                except (ValueError, TypeError):
+                    continue
+                if j.get("request_id") == n:
+                    return j
+            return None
         finally:
             if self.sock is not None:
                 try:
@@ -747,7 +780,7 @@ def _warm_start():
     p = WARM["proc"]
     if p is not None and p.poll() is None:
         return
-    WARM.update(proc=None, ipc=None, file=None, rep=None)
+    _warm_drop()
     if cs.PREF.get("videoWarm", "on") != "on":
         return
     sock = _video_sock()
@@ -770,11 +803,22 @@ def _warm_start():
         WARM["proc"] = None
 
 
+def _warm_drop():
+    '''Forget the idle player, closing its socket first (no fd leak).'''
+    ipc = WARM.get("ipc")
+    if ipc is not None:
+        try:
+            ipc.close()
+        except Exception:
+            pass
+    WARM.update(proc=None, ipc=None, file=None, rep=None)
+
+
 def _warm_ipc(wait=.5):
     """The idle player's IPC, connected (a short wait: it is only used to preload)."""
     p = WARM["proc"]
     if p is None or p.poll() is not None:
-        WARM.update(proc=None, ipc=None, file=None, rep=None)
+        _warm_drop()
         return None
     if WARM["ipc"] is not None:
         return WARM["ipc"]
@@ -798,16 +842,17 @@ def _preload(url, rep):
         WARM["file"], WARM["rep"] = url, (rep["v"], rep.get("a") or "")
 
 
-def _warm_take(keys, app, screens, other):
-    """(proc, ipc, url already loaded) from the idle player, or None."""
+def _warm_take(keys, app, screens, other, stop=None):
+    """(proc, ipc, url already loaded) from the idle player, or None (cancelled -> stop filled)."""
+    if stop is None:
+        stop = []
     p = WARM["proc"]
     if p is None or p.poll() is not None or cs.PREF.get("videoWarm", "on") != "on":
-        WARM.update(proc=None, ipc=None, file=None, rep=None)
+        _warm_drop()
         return None
     ipc = WARM["ipc"]
     if ipc is None:
         ipc = MpvIPC(_video_sock())
-        stop = []
         def tick():
             for k in keys.poll(0):
                 if k in ("j", "q"):
@@ -816,9 +861,9 @@ def _warm_take(keys, app, screens, other):
                 _load_key(app, screens, other, k)
             return True
         if not ipc.connect(alive=lambda: p.poll() is None, tick=tick):
-            return None
+            return None if not stop else None
     f, rep = WARM["file"], WARM["rep"]
-    WARM.update(proc=None, ipc=None, file=None, rep=None)
+    _warm_drop()
     return p, ipc, f, rep
 
 
@@ -838,15 +883,25 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
     ok = False
     loaded = lrep = None
     try:
-        got = _warm_take(keys, app, screens, other)
+        stop = []
+        got = _warm_take(keys, app, screens, other, stop)
         if got is not None:                  # an idle mpv from earlier: no cold start now
             proc, ipc, loaded, lrep = got
+        elif stop:                            # cancelled while connecting: do not restart
+            return None
             _vlog("warm player loaded=%r" % (loaded,))
         else:
             w = WARM["proc"]
             if w is not None and w.poll() is None:
                 w.terminate()                # its socket is about to be replaced
-            WARM.update(proc=None, ipc=None, file=None, rep=None)
+                try:
+                    w.wait(2)
+                except Exception:
+                    try:
+                        w.kill()
+                    except OSError:
+                        pass
+            _warm_drop()
             try:
                 os.unlink(sock)
             except OSError:
@@ -916,7 +971,10 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 for k in keys.poll(.02):
                     if k in ("j", "q"):          # Esc is not a stop: it goes to the app
                         ytdl.kill()
-                        ytdl.wait()
+                        try:
+                            ytdl.wait(2)
+                        except Exception:
+                            pass
                         return
                     _load_key(app, screens, other, k)
             got = (ytdl.stdout.read() or "").split()
@@ -950,7 +1008,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
             _vlog("audio-files r=%r" % (r,))
             r = ipc.cmd("loadfile", vurl, "replace")
             _vlog("loadfile r=%r" % (r,))
-            if r is not None and r.get("error") not in (None, "success"):
+            if r is None or r.get("error") not in (None, "success"):
                 app.say("The video did not start")
                 return None
         ok = True
@@ -964,7 +1022,14 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 try:
                     proc.wait(2)
                 except Exception:
-                    proc.kill()
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                    try:
+                        proc.wait(1)
+                    except Exception:
+                        pass
             try:
                 os.unlink(sock)
             except OSError:
@@ -1017,6 +1082,12 @@ def play_video(screens, keys, app, url, title="", screen=None):
         proc = ipc = None
         gave = False
         log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
+        def _tick():
+            for k in keys.poll(0):
+                if k in ("j", "q"):
+                    return False
+                _load_key(app, screens, other, k)
+            return True
         try:
             if warm is not None:             # the idle mpv from the resolve: already loaded
                 proc, ipc = warm
@@ -1066,8 +1137,18 @@ def play_video(screens, keys, app, url, title="", screen=None):
             if name == "hdmi" and screens.suspend(name):
                 early = gave = True
                 ipc.cmd("set_property", "drm-device", dev)
-                r = ipc.cmd_wait(20.0, "set_property", "vo", "gpu")
+                def _tick():
+                    for k in keys.poll(0):
+                        if k in ("j", "q"):
+                            return False
+                        _load_key(app, screens, other, k)
+                    return True
+                r = ipc.cmd_wait(20.0, "set_property", "vo", "gpu", tick=_tick)
                 _vlog("vo early r=%r" % (r,))
+                if r is None or r.get("error") not in (None, "success"):
+                    app.say("No video output")
+                    app.dirty = True
+                    return
             while proc.poll() is None and time.time() - t0 < 40:
                 for k in keys.poll(.02):
                     if k in ("j", "q"):      # Esc is not a stop: it goes to the app
@@ -1104,14 +1185,20 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         return
                 other = screens.panel if name == "hdmi" else screens.big
                 gave = True
+                dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"   # screen may have changed above
                 # The panel's tiny output makes the plain DRM vo (software scaling) cheap and
                 # it skips the ~10 s GL init; the HDMI needs the GPU vo to keep 720p up.
                 ipc.cmd("set_property", "drm-device", dev)    # a warm player has none yet
                 vo = "drm" if name == "panel" else "gpu"
-                r = ipc.cmd_wait(8.0, "set_property", "vo", vo)   # the VO init holds the reply
-                if vo != "gpu" and r is not None and r.get("error") not in (None, "success"):
-                    vo = "gpu"
-                    r = ipc.cmd_wait(20.0, "set_property", "vo", vo)   # no DRM vo: the GPU output
+                r = ipc.cmd_wait(8.0, "set_property", "vo", vo, tick=_tick)   # the VO init holds the reply
+                if r is None or (vo != "gpu" and r.get("error") not in (None, "success")):
+                    if vo != "gpu":
+                        vo = "gpu"
+                        r = ipc.cmd_wait(20.0, "set_property", "vo", vo, tick=_tick)   # no DRM vo: the GPU output
+                if r is None or r.get("error") not in (None, "success"):
+                    app.say("No video output")
+                    app.dirty = True
+                    return
                 _vlog("vo %s r=%r" % (vo, r))
             ipc.cmd("set_property", "pause", False)
             t0, last = time.time(), 0.0
@@ -1156,7 +1243,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         continue
                     if k in ("j", "q"):
                         return
-                    if k in ("t", "v"):       # the other screen, at the same place
+                    if k in ("t", "v") and other is not None:   # no other screen: nothing to move to
                         at = ipc.get("time-pos", 2.0)     # the GPU init can make mpv slow
                         try:
                             with open(log, "a") as f:
@@ -1187,7 +1274,14 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     try:
                         proc.wait(2)
                     except Exception:
-                        proc.kill()
+                        try:
+                            proc.kill()
+                        except OSError:
+                            pass
+                        try:
+                            proc.wait(1)
+                        except Exception:
+                            pass
                 if proc is not None:
                     try:
                         with open(log, "a") as f:
@@ -1661,12 +1755,20 @@ def run(screens, keys, shift, client=None):
             p = WARM["proc"]
             if p is not None and p.poll() is None:
                 p.terminate()                    # the idle player goes with the app
+                try:
+                    p.wait(2)
+                except Exception:
+                    try:
+                        p.kill()
+                        p.wait(1)
+                    except Exception:
+                        pass
             if WARM["ipc"] is not None:
                 try:
                     WARM["ipc"].close()
                 except Exception:
                     pass
-            WARM.update(proc=None, ipc=None, file=None, rep=None)
+            _warm_drop()
             if getattr(app, "video", None):
                 app.video_stop()                 # never leave a video with no app
             if getattr(app, "audio", None):
