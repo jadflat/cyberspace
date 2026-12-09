@@ -830,8 +830,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         line = ("Paused" if ipc.get("pause") else "Playing") + "  " + _mmss(pos) \
                             + " / " + _mmss(dur)
                         frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
-                    if name == "hdmi" and not keyed:   # the status page is for the panel; with
-                        _video_status(other, title, line, frac)   # video on it the HDMI keeps the app
+                    if not keyed:        # the free screen shows the start, whichever screen has
+                        _video_status(other, title, line, frac)   # the video; a key brings the app back
                     keyed = False
                 for k in keys.poll(.05):
                     if k == "esc":           # Esc never stops the video: leave it playing

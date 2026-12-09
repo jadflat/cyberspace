@@ -60,6 +60,10 @@ def _resolve(msg):
 
 def main():
     out = _proto()
+    try:
+        import yt_dlp                          # prewarm: the 5-7 s import runs while the app starts
+    except Exception:
+        pass                                   # _resolve imports it again and reports the error
     for raw in sys.stdin:
         raw = raw.strip()
         if not raw:
