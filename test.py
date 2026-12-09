@@ -1008,6 +1008,51 @@ try:
         assert vs.got == [], vs.got
 finally:
     C.subprocess.Popen = _old_pop
+# keys still reach the app (and the other screen redraws) while yt-dlp resolves the video
+class _VR(_VP):
+    n = 0
+
+    def poll(self):
+        _VR.n += 1
+        return None if _VR.n < 4 else 0
+
+
+class _KS:
+    def __init__(self):
+        self.q = [["down"], ["q_not_stop"], []]
+
+    def poll(self, t=0):
+        return self.q.pop(0) if self.q else []
+
+
+seen, drawn = [], []
+_old_key, _old_show, _old_pop = a.key, U.show, C.subprocess.Popen
+a.key = lambda k, shift=False: (seen.append(k), True)[1]
+U.show = lambda app, screens, scr: drawn.append(scr)
+C.subprocess.Popen = _VR
+try:
+    vs = _VS()
+    vs.big, vs.panel = object(), object()
+    U.play_video(vs, _KS(), a, "https://youtu.be/x")
+finally:
+    a.key, U.show, C.subprocess.Popen = _old_key, _old_show, _old_pop
+assert seen == ["down", "q_not_stop"], seen
+assert drawn.count(vs.panel) >= 3, drawn        # once on entry, once per key
+# a V meanwhile is dropped, and a failing page cannot escape
+_VR.n = 0
+_ks = _KS()
+_ks.q = [["v"], ["down"], []]
+def _boom(k, shift=False):
+    a.want_video = ("https://youtu.be/y", "t")
+    if k == "down":
+        raise RuntimeError("page")
+    return True
+a.key, U.show, C.subprocess.Popen = _boom, lambda *x: None, _VR
+try:
+    U.play_video(vs, _ks, a, "https://youtu.be/x")
+finally:
+    a.key, U.show, C.subprocess.Popen = _old_key, _old_show, _old_pop
+assert getattr(a, "want_video", None) is None
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply

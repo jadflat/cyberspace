@@ -591,6 +591,23 @@ def video_screen(screens, pref=None):
     return "hdmi" if screens.big is not None else "panel"
 
 
+def _load_key(app, screens, other, k):
+    """A key while a video loads: the app handles it and the free screen is redrawn.
+
+    Never raises (a page's error must not leak the resolver) and never starts a second
+    video: a V pressed meanwhile is dropped."""
+    try:
+        ok = app.key(k, False)
+    except Exception:
+        ok = False
+    app.want_video = None
+    if ok and other is not None:
+        try:
+            show(app, screens, other)
+        except Exception:
+            pass
+
+
 def play_video(screens, keys, app, url, title="", screen=None):
     """Hands one screen to mpv and plays url until it ends; the app keeps the other.
 
@@ -636,12 +653,9 @@ def play_video(screens, keys, app, url, title="", screen=None):
         for k in keys.poll(.02):
             if k in ("j", "q", "esc"):
                 ytdl.kill()
+                ytdl.wait()
                 return
-            if app.key(k, False) and other is not None:   # the other screen stays usable
-                try:
-                    show(app, screens, other)
-                except Exception:
-                    pass
+            _load_key(app, screens, other, k)
     got = (ytdl.stdout.read() or "").split()
     if not got:
         app.say("No video found")
@@ -685,11 +699,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 for k in keys.poll(.02):
                     if k in ("j", "q", "esc"):
                         return
-                    if app.key(k, False) and other is not None:   # the other screen stays usable
-                        try:
-                            show(app, screens, other)
-                        except Exception:
-                            pass
+                    _load_key(app, screens, other, k)
                 if time.time() - last < 1.0:
                     continue
                 last = time.time()
