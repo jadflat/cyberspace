@@ -515,19 +515,19 @@ def play_video(screens, keys, app, url, title=""):
     sock = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "cz-video-%d.sock" % os.getpid())
     if getattr(app, "audio", None):
         app.audio_stop()
-    if not screens.suspend(name):
-        app.say("No screen for video")
-        return
     other = screens.panel if name == "hdmi" else screens.big
     proc = con = rd = None
+    gave = False
     log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
     try:
         try:
             os.unlink(sock)
         except OSError:
             pass
+        # Load with no output at all (mpv switches it at runtime): cyberspace keeps the
+        # screen until the stream is buffered and the picture is ready.
         argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-                "--vo=gpu", "--gpu-context=drm", "--drm-device=" + dev,
+                "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
                 "--osd-level=0",
                 # H.264 first: YouTube often serves AV1/VP9, which this board cannot decode
                 "--ytdl-format=bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b", url]
@@ -569,12 +569,38 @@ def play_video(screens, keys, app, url, title=""):
 
         def send(*args):
             if rd is None:
-                return
+                return None
             try:
                 con.sendall((json.dumps({"command": list(args)}) + "\n").encode())
-                rd.readline()                # the reply, kept in step with ask()
+                return json.loads(rd.readline())   # the reply, kept in step with ask()
             except (OSError, ValueError):
-                pass
+                return None
+
+        t0, last = time.time(), 0.0
+        while proc.poll() is None and time.time() - t0 < 40:
+            for k in keys.poll(.02):
+                if k in ("j", "q", "esc"):
+                    return
+            if time.time() - last < 1.0:
+                continue
+            last = time.time()
+            st = ask(("video-params/w", "cache-buffering-state", "demuxer-cache-time"))
+            vw, b = st.get("video-params/w"), st.get("cache-buffering-state")
+            _video_status(other, title, "Loading video...",
+                          (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
+            if vw and (b is None or b >= 99) and (st.get("demuxer-cache-time") or 0) > .3:
+                break                        # the picture is ready: take the screen now
+        if proc.poll() is not None or rd is None:
+            return
+        if not screens.suspend(name):
+            app.say("No screen for video")
+            return
+        gave = True
+        rep = send("set_property", "vo", "gpu")
+        if not rep or rep.get("error") not in (None, "success"):
+            app.say("No video on that screen")
+            return                           # the finally gives the screen back
+        send("set_property", "pause", False)
         t0, last = time.time(), 0.0
         while proc.poll() is None:
             now = time.time()
@@ -618,11 +644,18 @@ def play_video(screens, keys, app, url, title=""):
                 proc.wait(2)
             except Exception:
                 proc.kill()
+        if proc is not None:
+            try:
+                with open(log, "a") as f:
+                    f.write("\n[app] mpv exit=%r\n" % (proc.poll(),))
+            except OSError:
+                pass
         try:
             os.unlink(sock)
         except OSError:
             pass
-        screens.reclaim_screen(name, time.time())
+        if gave:
+            screens.reclaim_screen(name, time.time())
 
 
 def get_keys():

@@ -927,7 +927,7 @@ try:
 finally:
     C.subprocess.Popen = _old_pop
     a.audio = None
-# video: the handed screen is reclaimed even when the player dies at once
+# video: a player that dies at once never takes the screen (nothing is left yielded)
 class _VS:
     big = object()
     panel = None
@@ -961,11 +961,11 @@ class _VP:
 _old_pop = C.subprocess.Popen
 C.subprocess.Popen = _VP
 try:
-    for big, want in ((object(), "hdmi"), (None, "panel")):
+    for big in (object(), None):
         vs = _VS()
         vs.big = big
         U.play_video(vs, type("K", (), {"poll": lambda self, t=0: []})(), a, "https://youtu.be/x")
-        assert vs.got == [("suspend", want), ("reclaim", want)], vs.got
+        assert vs.got == [], vs.got
 finally:
     C.subprocess.Popen = _old_pop
 # a reply notification opens by metadata.replyId (targetId is the post)
