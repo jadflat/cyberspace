@@ -1940,13 +1940,28 @@ class Compose:
         return "Throw it away? Esc again = yes" if self.ask else self.err or \
             ("Tab next" if self.nxt else "Tab send") + "  Enter new line  Esc cancel"
 
+    def _draft(self):
+        """Keeps the draft on disk at most twice a second: the write per char is the cost."""
+        if not self.draft:
+            return
+        now = time.time()
+        if now - getattr(self, "draft_at", 0.0) >= .5:
+            self.draft_at, self.draft_due = now, 0
+            draft_set(self.dkey, self.text)
+        else:
+            self.draft_due = now + .5
+
+    def tick(self, now):
+        if getattr(self, "draft_due", 0) and now >= self.draft_due:
+            self.draft_due, self.draft_at = 0, now
+            draft_set(self.dkey, self.text)
+
     def char(self, c):
         if not self.busy and len(self.text) < self.limit:
             self.text = self.text[:self.pos] + c + self.text[self.pos:]
             self.pos += 1
             self.ask, self.err = False, ""
-            if self.draft:
-                draft_set(self.dkey, self.text)
+            self._draft()
 
     def key(self, k):
         if self.busy:
@@ -1956,12 +1971,10 @@ class Compose:
         elif k == "backspace" and self.pos:
             self.text, self.ask = self.text[:self.pos - 1] + self.text[self.pos:], False
             self.pos -= 1
-            if self.draft:
-                draft_set(self.dkey, self.text)
+            self._draft()
         elif k == "delete":
             self.text = self.text[:self.pos] + self.text[self.pos + 1:]
-            if self.draft:
-                draft_set(self.dkey, self.text)
+            self._draft()
         elif k in ("left", "right", "up", "down"):
             self.pos = max(0, min(len(self.text), self.pos + {"left": -1, "right": 1, "up": -COLS, "down": COLS}[k]))
         elif k == "tab" and self.text.strip():
@@ -1975,6 +1988,7 @@ class Compose:
                 self.ask = True
             else:
                 if self.ask and self.draft:
+                    self.draft_due = 0
                     draft_clear(self.dkey)
                 self.app.pop(self)
         return True

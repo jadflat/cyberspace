@@ -378,9 +378,13 @@ class PanelJobs:
         s = self.snaps[i]
         s["busy"].set()
         n = (b[2] - b[0]) * 2
-        for y in range(b[1], b[3]):
-            o = y * self.stride + b[0] * 2
-            s["mm"][o:o + n] = self.main[o:o + n]
+        if b[0] == 0 and n == self.stride:    # a whole-width box: one slice, not one per row
+            s["mm"][b[1] * self.stride:b[3] * self.stride] = \
+                self.main[b[1] * self.stride:b[3] * self.stride]
+        else:
+            for y in range(b[1], b[3]):
+                o = y * self.stride + b[0] * 2
+                s["mm"][o:o + n] = self.main[o:o + n]
         self.q.put((i, b))
 
     def _run(self):
