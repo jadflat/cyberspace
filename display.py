@@ -481,7 +481,7 @@ class PanelDrm:
         self.mm[:] = bytes(self.size)
         self.crtc = crtc
         self.save()                              # before the switch, so a crash can be undone
-        if os.environ.get("CZ_PANEL_ASYNC", "1") != "0":   # send boxes from snapshots on a worker
+        if os.environ.get("CZ_PANEL_ASYNC"):      # send boxes from snapshots on a worker
             try:
                 snaps = []
                 for _ in range(2):
