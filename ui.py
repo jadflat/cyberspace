@@ -697,6 +697,9 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 if now - last >= 1.0:            # the status page: once a second, it costs CPU too
                     last = now
                     pos, dur = ipc.get("time-pos"), ipc.get("duration")
+                    if isinstance(pos, (int, float)) and cs.PREF.get("videoKeep", "on") == "on":
+                        keep = True          # it is playing: back to reading on its own
+                        break
                     if not isinstance(pos, (int, float)):
                         line, frac = "Starting the player...", min(.9, (now - t0) / 15.0)
                     elif ipc.get("paused-for-cache") or pos <= 0:
