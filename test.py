@@ -680,7 +680,7 @@ assert feed_f.marker is not None, "full mode should set the marker"
 # topic tags go in the feed row on both screens (the panel used to drop them)
 pv = C.PREF["preview"]                        # setup() reloads the saved prefs: keep "full"
 U.setup(320, 170); a.resize(320, 170)
-assert "#test" in feed_f.rowof(feed_f.items[1])[0], feed_f.rowof(feed_f.items[1])
+assert "#test" in feed_f.rowof(feed_f.items[1])[1], feed_f.rowof(feed_f.items[1])
 U.setup(*SIZE); a.resize(*SIZE)
 C.PREF["preview"] = pv
 t0 = feed_f.fscroll

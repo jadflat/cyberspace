@@ -2387,8 +2387,8 @@ class App:
         meta = (f"{n} repl{'y' if n == 1 else 'ies'}  " if n else "")
         h = pre + "@" + clean(e.get("authorUsername") or "?")
         tp = e.get("topics") if isinstance(e.get("topics"), list) else []
-        if tp:                                   # the web card's topic tags, in the header line
-            h += "  #" + " #".join(clean(x) for x in tp[:5])
+        if tp:                                   # the web card's topic tags, right-aligned with the time
+            meta = "#" + " #".join(clean(x) for x in tp[:5 if W >= 640 else 2]) + "  " + meta
         if W >= 640:                              # HDMI has the room of the web card; the panel stays short
             bm = e.get("bookmarksCount") or 0
             if bm:
