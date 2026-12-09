@@ -2817,6 +2817,19 @@ class App:
             return False                 # a second Esc within three seconds quits
         if self.side_key(k, shift):
             return True
+        if k == "t" and not getattr(p, "typing", False):
+            # T is the top everywhere: the page's own top, or the Feed at the top level
+            if self.stack:
+                if hasattr(p, "jump"):
+                    p.jump("home")
+                    return True
+            else:
+                if self.view != 0:
+                    self.view = 0
+                    p = self.page()
+                if hasattr(p, "jump"):
+                    p.jump("home")
+                return True
         if k == "tab" and not self.stack:
             self.view = (self.view + (-1 if shift else 1)) % len(VIEWS)
         elif k == "tab" and self.stack and isinstance(p, Entry):

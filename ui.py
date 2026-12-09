@@ -699,7 +699,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
             _video_status_load(screens, name, title, "Resolving the video...",
                                min(.9, (time.time() - t0) / 20.0))
         for k in keys.poll(.02):
-            if k in ("j", "q", "esc"):
+            if k in ("j", "q"):              # Esc is not a stop: it goes to the app
                 ytdl.kill()
                 ytdl.wait()
                 return
@@ -743,7 +743,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
             stop = []                # a key asked to stop while the player was starting
             def tick():
                 for k in keys.poll(0):
-                    if k in ("j", "q", "esc"):
+                    if k in ("j", "q"):
                         stop.append(k)
                         return False
                     _load_key(app, screens, other, k)
@@ -756,7 +756,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
             _vlog("mpv loading")
             while proc.poll() is None and time.time() - t0 < 40:
                 for k in keys.poll(.02):
-                    if k in ("j", "q", "esc"):
+                    if k in ("j", "q"):      # Esc is not a stop: it goes to the app
                         return
                     _load_key(app, screens, other, k)
                 if time.time() - chk >= .15:      # readiness: one cheap property, no redraw
@@ -812,16 +812,18 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         _video_status(other, title, line, frac)   # video on it the HDMI keeps the app
                     keyed = False
                 for k in keys.poll(.05):
+                    if k == "esc":           # Esc never stops the video: leave it playing
+                        if other is not None:
+                            keep = True
+                            break
+                        continue             # the only screen is the video's: J stops it
                     if not playing:          # still starting: the app keeps the free screen usable
-                        if k in ("j", "q", "esc"):
+                        if k in ("j", "q"):
                             return
                         _load_key(app, screens, other, k)
                         keyed = True
                         continue
-                    if k == "esc" and other is not None and cs.PREF.get("videoKeep", "on") == "on":
-                        keep = True          # leave the post: the video stays on its screen
-                        break
-                    if k in ("j", "q", "esc"):
+                    if k in ("j", "q"):
                         return
                     if k in ("t", "v"):       # the other screen, at the same place
                         at = ipc.get("time-pos", 2.0)     # the GPU init can make mpv slow

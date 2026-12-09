@@ -37,7 +37,7 @@ def shortcut_rows():
             ("M", "Menu", False),
             ("S", "Side panel; in an entry: save", False),
             ("/", "Filter this list", False),
-            ("Home / End", "Top / bottom  (T: top)", False),
+            ("Home / End", "Top / bottom  (T: top; at the root, Feed)", False),
             ("I", "Picture viewer", False),
             ("J / M", "Audio: play / pause", False),
             ("K / L", "Audio: rewind / forward", False),
@@ -88,6 +88,11 @@ class Help:
 
     def hint(self):
         return "Up/Down scroll  Esc back"
+
+    def jump(self, k):
+        kk = cs.look()
+        self.y = self.ys[kk] = 0 if k == "home" else max(0, len(self.build()) - 1)
+        return True
 
     def key(self, k):
         step = {"up": -1, "down": 1}.get(k)

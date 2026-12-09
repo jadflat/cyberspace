@@ -518,6 +518,16 @@ assert P().err and a.stack[0].text == "draft"
 state["down"] = False
 go("esc", "esc", "esc")
 assert not a.stack
+# T is the top everywhere: a page's top, and the Feed at the top level
+a.view = 3
+go("t")
+assert a.view == 0
+tx = M.Text(a, "t", "line\n" * 100)
+a.push(tx)
+tx.y = 7
+go("t")
+assert tx.y == 0
+a.pop()
 state["exp"] = "dead"
 go("r")
 assert isinstance(P(), C.Login) and not os.path.exists(C.CONF)

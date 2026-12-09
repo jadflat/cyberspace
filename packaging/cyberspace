@@ -4,8 +4,12 @@ if ! /usr/bin/python3 -c 'import PIL' 2>/dev/null; then
     echo "Cyberspace needs Pillow: sudo apt install python3-pil" >&2
     exit 1
 fi
+# The app stops the HDMI mirror to draw on the HDMI itself: note whether it was on
+# before, and put it back the same way afterwards (also after a crash or a kill).
+MIRROR=$(systemctl --user is-active cz-hdmi-mirror.service 2>/dev/null || true)
 /usr/bin/python3 -B /usr/share/cyberspace/cyberspace.py "$@"
 rc=$?
+[ "$MIRROR" = active ] && systemctl --user start cz-hdmi-mirror.service >/dev/null 2>&1
 # A crash can leave the video guest behind: it holds a screen.
 pkill -f 'input-ipc-server=.*[c]z-video' 2>/dev/null || true
 pkill -f '[f]fplay -nodisp' 2>/dev/null || true
