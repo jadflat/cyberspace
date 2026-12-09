@@ -578,6 +578,12 @@ def _video_status(scr, title, line, frac):
         pass          # a status page must never break the video
 
 
+def _video_status_all(screens, name, other, title, line, frac):
+    """The status page on every screen the app owns: the video's is not gone yet."""
+    _video_status(other, title, line, frac)
+    _video_status(screens.big if name == "hdmi" else screens.panel, title, line, frac)
+
+
 def video_screen(screens, pref=None):
     """Which screen a video takes: the Display choice, else HDMI when it is there."""
     want = cs.PREF.get("videoScreen") if pref is None else pref
@@ -621,7 +627,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
     while ytdl.poll() is None:
         if time.time() - last >= 1.0:
             last = time.time()
-            _video_status(other, title, "Resolving the video...", min(.9, (time.time() - t0) / 20.0))
+            _video_status_all(screens, name, other, title, "Resolving the video...",
+                               min(.9, (time.time() - t0) / 20.0))
         for k in keys.poll(.02):
             if k in ("j", "q", "esc"):
                 ytdl.kill()
@@ -673,8 +680,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     continue
                 last = time.time()
                 vw, b = ipc.get("video-params/w"), ipc.get("cache-buffering-state")
-                _video_status(other, title, "Loading video...",
-                              (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
+                _video_status_all(screens, name, other, title, "Loading video...",
+                                   (b / 100.0) if isinstance(b, (int, float)) else min(.9, (time.time() - t0) / 30.0))
                 if vw and (b is None or b >= 99) and (ipc.get("demuxer-cache-time") or 0) > .3:
                     break                        # the picture is ready: take the screen now
             if proc.poll() is not None:

@@ -2412,12 +2412,10 @@ class App:
         v = getattr(self, "video", None)
         if not v:
             return
-        self.video = None
+        v["stopping"] = True
         p = v.get("proc")
         if p is not None and p.poll() is None:
             p.terminate()
-        if v.get("ipc") is not None:
-            v["ipc"].close()
         self.say("Video stopped")
 
     def video_tick(self, now):
@@ -2425,14 +2423,24 @@ class App:
         v = getattr(self, "video", None)
         if not v or v["proc"].poll() is None:
             return
+        if now < v.get("retry_at", 0):
+            return
+        try:
+            v["proc"].wait(1)                # reap it: no zombie under the app
+        except Exception:
+            pass
+        scr = getattr(self, "screens", None)
+        ok = scr.reclaim_screen(v["name"], now) if scr is not None else False
+        if not ok and v.get("tries", 0) < 3:  # the guest may still hold it: try again
+            v["tries"] = v.get("tries", 0) + 1
+            v["retry_at"] = now + 1.0
+            return
         self.video = None
         try:
             v["ipc"].close()
         except Exception:
             pass
-        scr = getattr(self, "screens", None)
-        ok = scr.reclaim_screen(v["name"], now) if scr is not None else False
-        self.say(("Video ended" if ok else "Video ended - the screen is busy"))
+        self.say("Video ended" if ok else "Video ended - the screen is busy")
         self.dirty = True
 
     def post_row(self, e):
