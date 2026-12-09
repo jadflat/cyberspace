@@ -813,7 +813,8 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 proc = subprocess.Popen(
                     ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                      "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm",
-                     "--drm-device=" + dev, "--osd-level=0", "--osc=no", "--osd-bar=no",
+                     "--drm-device=" + dev, "--drm-atomic=no", "--osd-level=0",
+                     "--osc=no", "--osd-bar=no",
                      "--input-default-bindings=no", "--input-terminal=no"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=errf, start_new_session=True)
@@ -1027,6 +1028,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
             if not ipc.get("video-params/w"):     # the cap ran out with nothing loaded
                 app.say("The video did not load")
                 return
+            ipc.cmd("frame-step")                # decode one frame first: no black after the hand-off
             if not screens.suspend(name):
                 back = "panel" if name == "hdmi" else "hdmi"
                 if pos0 > 0 and screens.suspend(back):
