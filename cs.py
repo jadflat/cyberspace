@@ -1699,8 +1699,12 @@ class Entry:
             return (yt_url(src) if kind == "yt" else
                     audio_get(src, lambda got, total: self.app.audio_progress(got, total))), kind
 
+        g = self.app.agen
+
         def done(r, err):
             self.app.audio_dl = None
+            if g != self.app.agen:            # the video started meanwhile: never play over it
+                return
             if err or not r:
                 self.app.say(str(err or "Audio failed")[:40])
                 return
@@ -2069,6 +2073,7 @@ class App:
         self.multi = None                    # the czmulti client when two-app mode is on
         self.audio = None                    # the music player: keeps playing after a post is left
         self.audio_dl = None                 # (got, total) while a track downloads
+        self.agen = 0                        # bumped when a video starts: an older audio answer is dropped
         self.video = None                    # the video left playing: {"proc","ipc","name","title"}
         self.want_video = None               # (url, title): ui.run hands a screen to mpv after the keys
         self.ask = 0                          # a second Esc before this time quits

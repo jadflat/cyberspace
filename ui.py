@@ -479,7 +479,8 @@ class MpvIPC:
 
     def __init__(self, path, timeout=.25):
         self.path, self.timeout = path, timeout
-        self.sock = self.rd = None
+        self.sock = None
+        self.buf = b""
         self.n = 0
 
     def connect(self, wait=15.0, alive=None):
@@ -492,23 +493,32 @@ class MpvIPC:
                 self.sock = socket.socket(socket.AF_UNIX)
                 self.sock.connect(self.path)
                 self.sock.settimeout(self.timeout)
-                self.rd = self.sock.makefile("rb")
                 return True
             except OSError:
                 self.sock = None
                 time.sleep(.1)
         return False
 
+    def _line(self):
+        """One reply line; a timeout keeps what was read, so the next call goes on."""
+        while b"\n" not in self.buf:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                return None
+            self.buf += chunk
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line
+
     def cmd(self, *args):
-        """One command; its reply as a dict, or None when it could not be sent."""
-        if self.rd is None:
+        """One command; its reply as a dict, or None when it could not be read in time."""
+        if self.sock is None:
             return None
         self.n += 1
         n = self.n
         try:
             self.sock.sendall((json.dumps({"command": list(args), "request_id": n}) + "\n").encode())
-            for _ in range(200):
-                line = self.rd.readline()
+            for _ in range(500):
+                line = self._line()
                 if not line:
                     return None
                 j = json.loads(line)
@@ -518,18 +528,31 @@ class MpvIPC:
             return None
         return None
 
-    def get(self, name):
-        r = self.cmd("get_property", name)
+    def get(self, name, wait=None):
+        """A property; wait: a longer socket timeout for a slow moment (the GPU init)."""
+        old = self.timeout
+        if wait and self.sock is not None:
+            try:
+                self.sock.settimeout(wait)
+            except OSError:
+                pass
+        try:
+            r = self.cmd("get_property", name)
+        finally:
+            if wait and self.sock is not None:
+                try:
+                    self.sock.settimeout(old)
+                except OSError:
+                    pass
         return r.get("data") if r else None
 
     def close(self):
-        for f in (self.rd, self.sock):
-            try:
-                if f is not None:
-                    f.close()
-            except OSError:
-                pass
-        self.sock = self.rd = None
+        try:
+            if self.sock is not None:
+                self.sock.close()
+        except OSError:
+            pass
+        self.sock = None
 
 
 def _video_status(scr, title, line, frac):
@@ -582,6 +605,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
     sock = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "cz-video-%d.sock" % os.getpid())
     if getattr(app, "audio", None):
         app.audio_stop()
+    app.agen += 1                            # a track still downloading must not start later
     other = screens.panel if name == "hdmi" else screens.big
     # Resolve here first: YouTube's extraction inside mpv is slow and blocks its command
     # socket, so cyberspace keeps both screens while yt-dlp runs.
@@ -691,7 +715,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     if k in ("j", "q", "esc"):
                         return
                     if k in ("t", "v"):       # the other screen, at the same place
-                        at = ipc.get("time-pos")
+                        at = ipc.get("time-pos", 2.0)     # the GPU init can make mpv slow
                         try:
                             with open(log, "a") as f:
                                 f.write("\n[app] switch key %r: time-pos=%r\n" % (k, at))
