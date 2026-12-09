@@ -986,12 +986,18 @@ a.stack = [_ev]
 _ev.key("v")
 assert a.want_video is None, "a song must not open the video player"
 _ev.key("v")                                   # a second V always opens the video
+if a.big_screen():
+    assert isinstance(P(), M.Menu), P()        # both screens: it asks where
+    pick("HDMI")
 assert a.want_video and a.want_video[0] == "https://youtu.be/x1", a.want_video
 a.want_video = None
 _ev2 = C.Entry(a, "p3", dict(post(3), content="https://youtu.be/x1", attachments=[]))
 _ev2.replies, _ev2.busy = [], False
 a.stack = [_ev2]
 _ev2.key("v")
+if a.big_screen():
+    assert isinstance(P(), M.Menu), P()
+    pick("HDMI")
 assert a.want_video and a.want_video[0] == "https://youtu.be/x1", a.want_video
 a.stack, a.audio, a.want_video = _old_stack, None, None
 # video: the Display choice picks the screen, else HDMI when it is there, else the panel

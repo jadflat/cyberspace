@@ -1826,8 +1826,16 @@ class Entry:
             else:
                 self.song_here = False
                 u, t = yt[0][1], yt[0][2] or "Video"
-                # the screen is chosen by Display > Video Screen; T moves it while playing
-                self.app.want_video = (u, t)
+                if self.app.big_screen():         # both screens: ask where
+                    import more
+                    def where(scr):
+                        def play():
+                            self.app.want_video = (u, t, scr)
+                        return play
+                    self.app.push(more.Menu(self.app, "Play Video On",
+                                            [("HDMI", where("hdmi")), ("Small Screen", where("panel"))]))
+                else:
+                    self.app.want_video = (u, t)
         elif k == "i":
             if hidden(cur) and self.mark not in self.shown:
                 self.app.say("Hidden: H shows it")
