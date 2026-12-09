@@ -866,7 +866,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
         res = getattr(app, "resolver", None)      # one yt-dlp import for the app's life
         vurl = aurl = ""
         t0, last = time.time(), 0.0
-        skip = loaded == url and ipc.get("path")  # the idle player has it buffered already
+        skip = loaded == url and ipc.get("path") and bool(lrep)  # need the resolved urls too
         if skip:
             _vlog("preloaded")
             vurl, aurl = lrep or ("", "")
@@ -1090,6 +1090,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 return
             if not ipc.get("video-params/w"):     # the cap ran out with nothing loaded
                 app.say("The video did not load")
+                app.dirty = True
                 return
             ipc.cmd("frame-step")                # decode one frame first: no black after the hand-off
             if not gave:
