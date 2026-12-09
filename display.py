@@ -275,11 +275,24 @@ class Drm:
             quiet(lambda: call(self.fd, 0xA2, CRTC, addr(one), 1, *o[2:6], 0, o[7], o[8]))
         if self.mm:
             quiet(self.mm.close)
-        if self.fb:
-            quiet(lambda: call(self.fd, 0xAF, struct.Struct("=I"), self.fb))
-        if self.handle:
-            quiet(lambda: call(self.fd, 0xB4, struct.Struct("=I"), self.handle))
-        quiet(lambda: os.close(self.fd))
+        if restore:                              # a guest handoff keeps the fb up: holder fd
+            if self.fb:
+                quiet(lambda: call(self.fd, 0xAF, struct.Struct("=I"), self.fb))
+                self.fb = 0
+            if self.handle:
+                quiet(lambda: call(self.fd, 0xB4, struct.Struct("=I"), self.handle))
+                self.handle = 0
+            quiet(lambda: os.close(self.fd))
+            self.fd = -1
+
+    def release(self):
+        """Drops a fd held across a guest handoff: the new screen is open by now."""
+        if getattr(self, "fd", -1) >= 0:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = -1
 
 
 def to565(im):
@@ -549,23 +562,33 @@ class PanelDrm:
         if self.mm:
             quiet(self.mm.close)
             self.mm = None
-        if self.fb:
-            quiet(lambda: call(self.fd, 0xAF, struct.Struct("=I"), self.fb))
-            self.fb = 0
-        if self.handle:
-            quiet(lambda: call(self.fd, 0xB4, struct.Struct("=I"), self.handle))
-            self.handle = 0
+        if restore:                              # a guest handoff keeps the fb up: holder fd
+            if self.fb:
+                quiet(lambda: call(self.fd, 0xAF, struct.Struct("=I"), self.fb))
+                self.fb = 0
+            if self.handle:
+                quiet(lambda: call(self.fd, 0xB4, struct.Struct("=I"), self.handle))
+                self.handle = 0
         if self.master:
             quiet(lambda: fcntl.ioctl(self.fd, 0x641F))
             self.master = False
-        if getattr(self, "fd", -1) >= 0:
+        if getattr(self, "fd", -1) >= 0 and restore:
             quiet(lambda: os.close(self.fd))
             self.fd = -1
         if restored:
             quiet(lambda: os.remove(self.STATE))
-        if self.mirror:
+        if self.mirror and restore:
             unmirror(True)                       # the mirror reads fb1, which is current again
             self.mirror = False
+
+    def release(self):
+        """Drops a fd held across a guest handoff: the new screen is open by now."""
+        if getattr(self, "fd", -1) >= 0:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = -1
 
 
 def panel():
@@ -826,3 +849,11 @@ class Screen:
             self.out.close()
         finally:
             unmirror(self.mirror)
+
+    def release(self):
+        """Lets go of a held fd after the guest: no CRTC or fb changes."""
+        fn = getattr(self.out, "release", None)
+        if fn is not None:
+            fn()
+        else:
+            self.close()

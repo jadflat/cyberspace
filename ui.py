@@ -697,6 +697,8 @@ def _prefetch_tick(app, now, screens):
         PF["live"] = False
         PF["rep"] = r if r.get("v") else None
         PF["at"] = now
+        if PF["rep"] is not None:            # start buffering it in the idle player too
+            _preload(PF["url"], PF["rep"])
         return
     if now - PF["chk"] < .5:                  # the page lookup is not free: twice a second
         return
@@ -729,7 +731,8 @@ def _prefetch_rep(url, fmt):
 
 
 # One idle mpv kept ready: its 12-20 s cold start then happens while reading, not at V.
-WARM = {"proc": None}
+# file: the url already loaded into it (buffering in the background, paused and vo=null).
+WARM = {"proc": None, "ipc": None, "file": None}
 
 
 def _video_sock():
@@ -743,7 +746,7 @@ def _warm_start():
     p = WARM["proc"]
     if p is not None and p.poll() is None:
         return
-    WARM["proc"] = None
+    WARM.update(proc=None, ipc=None, file=None)
     if cs.PREF.get("videoWarm", "on") != "on":
         return
     sock = _video_sock()
@@ -763,25 +766,55 @@ def _warm_start():
         WARM["proc"] = None
 
 
+def _warm_ipc(wait=.5):
+    """The idle player's IPC, connected (a short wait: it is only used to preload)."""
+    p = WARM["proc"]
+    if p is None or p.poll() is not None:
+        WARM.update(proc=None, ipc=None, file=None)
+        return None
+    if WARM["ipc"] is not None:
+        return WARM["ipc"]
+    ipc = MpvIPC(_video_sock())
+    if not ipc.connect(wait=wait, alive=lambda: p.poll() is None):
+        return None
+    WARM["ipc"] = ipc
+    return ipc
+
+
+def _preload(url, rep):
+    """Loads a resolved video into the idle mpv: it buffers while the post is read, paused."""
+    ipc = _warm_ipc()
+    if ipc is None or WARM["file"] == url:
+        return
+    ipc.cmd("set_property", "audio-files", [rep["a"]] if rep.get("a") else [])
+    r = ipc.cmd("loadfile", rep["v"], "replace")
+    _vlog("preload %r" % (r,))
+    if r is None or r.get("error") in (None, "success"):
+        WARM["file"] = url
+
+
 def _warm_take(keys, app, screens, other):
-    """The idle player with its socket connected, or None (the caller starts its own)."""
+    """(proc, ipc, url already loaded) from the idle player, or None."""
     p = WARM["proc"]
     if p is None or p.poll() is not None or cs.PREF.get("videoWarm", "on") != "on":
-        WARM["proc"] = None
+        WARM.update(proc=None, ipc=None, file=None)
         return None
-    WARM["proc"] = None                       # mine now
-    ipc = MpvIPC(_video_sock())
-    stop = []
-    def tick():
-        for k in keys.poll(0):
-            if k in ("j", "q"):
-                stop.append(k)
-                return False
-            _load_key(app, screens, other, k)
-        return True
-    if not ipc.connect(alive=lambda: p.poll() is None, tick=tick):
-        return None
-    return p, ipc
+    ipc = WARM["ipc"]
+    if ipc is None:
+        ipc = MpvIPC(_video_sock())
+        stop = []
+        def tick():
+            for k in keys.poll(0):
+                if k in ("j", "q"):
+                    stop.append(k)
+                    return False
+                _load_key(app, screens, other, k)
+            return True
+        if not ipc.connect(alive=lambda: p.poll() is None, tick=tick):
+            return None
+    f = WARM["file"]
+    WARM.update(proc=None, ipc=None, file=None)
+    return p, ipc, f
 
 
 def _prefetch_waiting(url, fmt):
@@ -798,12 +831,17 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
     log = "/tmp/cz-video.log"
     proc = ipc = None
     ok = False
+    loaded = None
     try:
         got = _warm_take(keys, app, screens, other)
         if got is not None:                  # an idle mpv from earlier: no cold start now
-            proc, ipc = got
-            _vlog("warm player")
+            proc, ipc, loaded = got
+            _vlog("warm player loaded=%r" % (loaded,))
         else:
+            w = WARM["proc"]
+            if w is not None and w.poll() is None:
+                w.terminate()                # its socket is about to be replaced
+            WARM.update(proc=None, ipc=None, file=None)
             try:
                 os.unlink(sock)
             except OSError:
@@ -894,14 +932,16 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                     app.say("The video player did not start")
                 return None
         _vlog("ipc ready")
-        if aurl:
-            r = ipc.cmd("set_property", "audio-files", [aurl])
+        if loaded == url and ipc.get("path"):   # the idle player has it buffered already
+            _vlog("preloaded")
+        else:
+            r = ipc.cmd("set_property", "audio-files", [aurl] if aurl else [])
             _vlog("audio-files r=%r" % (r,))
-        r = ipc.cmd("loadfile", vurl, "replace")
-        _vlog("loadfile r=%r" % (r,))
-        if r is not None and r.get("error") not in (None, "success"):
-            app.say("The video did not start")
-            return None
+            r = ipc.cmd("loadfile", vurl, "replace")
+            _vlog("loadfile r=%r" % (r,))
+            if r is not None and r.get("error") not in (None, "success"):
+                app.say("The video did not start")
+                return None
         ok = True
         return (proc, ipc), vurl, aurl
     finally:
@@ -1180,6 +1220,7 @@ class Screens:
         self.panel_factory = panel_factory or display.panel
         self.big, self.next, self.why, self.said = None, 0, "", ""
         self.yielded = None                  # "panel"/"hdmi" while a guest owns it
+        self.held = {}                       # name -> Screen kept open (holder fd) for the guest
 
     def sync(self, now):
         """Opens or drops HDMI. True when the set of screens changed."""
@@ -1232,7 +1273,12 @@ class Screens:
         if name == "hdmi":
             if self.big is None or self.panel is None:
                 return False
-            self.drop(restore=False)
+            s, self.big = self.big, None
+            try:
+                s.close(restore=False)       # its fd stays open: the frame holds for the guest
+            except (OSError, ValueError):
+                pass
+            self.held[name] = s
             self.yielded = "hdmi"
             return True
         return False
@@ -1259,8 +1305,18 @@ class Screens:
             s.close(restore=False)           # the loading page stays until mpv takes the screen
         except (OSError, ValueError):
             pass
+        self.held["panel"] = s               # its fd stays open: no fbdev restore meanwhile
         self.yielded = "panel"
         return True
+
+    def _release(self, name):
+        """Drops the holder fd once a new screen owns the device: no fbdev restore then."""
+        h = self.held.pop(name, None)
+        if h is not None:
+            try:
+                h.release()
+            except Exception:
+                pass
 
     def reclaim_screen(self, name, now=None):
         """Takes a yielded screen back after the guest exits."""
@@ -1272,6 +1328,7 @@ class Screens:
             except Exception:
                 return False
             self.panel.old = None
+            self._release(name)
             if self.yielded == "panel":
                 self.yielded = None
             return True
@@ -1281,7 +1338,10 @@ class Screens:
             if self.yielded == "hdmi":
                 self.yielded = None
             self.next = 0
-            return self.sync(time.time() if now is None else now)
+            ok = self.sync(time.time() if now is None else now)
+            if ok:
+                self._release(name)
+            return ok
         return False
 
     def swap_yielded(self, now=None):
@@ -1333,6 +1393,8 @@ class Screens:
         if self.panel is not None:
             self.panel.close()
             self.panel = None
+        for name in list(self.held):
+            self._release(name)
 
 
 def show(app, screens, scr):
@@ -1574,7 +1636,12 @@ def run(screens, keys, shift, client=None):
             p = WARM["proc"]
             if p is not None and p.poll() is None:
                 p.terminate()                    # the idle player goes with the app
-            WARM["proc"] = None
+            if WARM["ipc"] is not None:
+                try:
+                    WARM["ipc"].close()
+                except Exception:
+                    pass
+            WARM.update(proc=None, ipc=None, file=None)
             if getattr(app, "video", None):
                 app.video_stop()                 # never leave a video with no app
             if getattr(app, "audio", None):

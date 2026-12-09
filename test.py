@@ -1234,9 +1234,13 @@ assert purl == "https://youtu.be/x1", pa.resolver.asked
 U._prefetch_tick(pa, t + 1.2, sc)
 assert len(pa.resolver.asked) == 1                     # already asked: nothing more
 pa.resolver.rep = {"v": "http://pv", "a": ""}
+U.WARM.update(proc=type("P", (), {"poll": lambda s: None})(), ipc=_IPC("/x"), file=None)
 U._prefetch_tick(pa, t + 2.0, sc)                      # the reply is collected
 assert U._prefetch_rep(purl, pfmt) == {"v": "http://pv", "a": ""}
 assert U._prefetch_rep(purl, "other") is None and U._prefetch_rep("x", pfmt) is None
+assert ("loadfile", "http://pv", "replace") in U.WARM["ipc"].cmds, U.WARM["ipc"].cmds
+assert U.WARM["file"] == purl                          # the idle player buffers it too
+U.WARM.update(proc=None, ipc=None, file=None)
 # V with that prefetch ready: mpv is loaded from it and the resolver is never asked
 U.PF.update(url=purl, fmt=pfmt, rep={"v": "http://pv2", "a": ""}, at=time.time(), live=False)
 argv_seen[:] = []
