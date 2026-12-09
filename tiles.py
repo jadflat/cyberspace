@@ -21,7 +21,7 @@ MAX_BYTES = 4 << 20          # per Entry stamp
 MAX_LIST = 10 << 20          # per List stamp: 20 feed rows x RGB is ~6.3 MB
 MAX_TILES = 400
 MAX_STAMPS = 4
-AHEAD = 100                 # rows below the view kept requested while the user reads
+AHEAD = 8                 # rows below the view kept requested while the user reads
 
 
 def _stamp():
