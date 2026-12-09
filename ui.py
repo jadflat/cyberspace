@@ -704,7 +704,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 if now - last >= 1.0:            # the status page: once a second, it costs CPU too
                     last = now
                     pos, dur = ipc.get("time-pos"), ipc.get("duration")
-                    if isinstance(pos, (int, float)) and cs.PREF.get("videoKeep", "on") == "on":
+                    if isinstance(pos, (int, float)) and other is not None \
+                            and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # it is playing: back to reading on its own
                         break
                     if not isinstance(pos, (int, float)):
@@ -719,7 +720,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                         frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
                     _video_status(other, title, line, frac)
                 for k in keys.poll(.05):
-                    if k == "esc" and cs.PREF.get("videoKeep", "on") == "on":
+                    if k == "esc" and other is not None and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # leave the post: the video stays on its screen
                         break
                     if k in ("j", "q", "esc"):
