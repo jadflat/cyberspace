@@ -1156,6 +1156,31 @@ try:
 finally:
     a.key, U.show, U._video_status = _old_key, _old_show, _old_st
     U.MpvIPC, C.subprocess.Popen = _old_ipc, _old_pop
+# a resolver hands the urls over: no yt-dlp process, and mpv gets the video and audio urls
+class _Res:
+    def __init__(self, rep):
+        self.rep = rep
+    def ask(self, url, fmt):
+        return True
+    def poll(self):
+        return self.rep
+argv_seen = []
+class _VP3(_VP2):
+    def __init__(self, argv, **k):
+        argv_seen.append(argv)
+        _VP2.__init__(self, argv, **k)
+_IPC.ticks = 0
+a.resolver = _Res({"v": "http://v", "a": "http://a"})
+U.MpvIPC, C.subprocess.Popen = _IPC, _VP3
+try:
+    vs = _VS2(); vs.big, vs.panel = _Scr(), _Scr()
+    ks = _KS(); ks.q = [[], [], []]
+    U.play_video(vs, ks, a, "https://youtu.be/x")
+finally:
+    a.resolver = None
+    U.MpvIPC, C.subprocess.Popen = _old_ipc, _old_pop
+assert argv_seen and argv_seen[0][0] == "mpv", argv_seen       # no yt-dlp run
+assert "http://v" in argv_seen[0] and "--audio-file=http://a" in argv_seen[0], argv_seen
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply

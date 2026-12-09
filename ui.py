@@ -6,7 +6,7 @@ from collections import OrderedDict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
 from PIL import Image, ImageDraw, ImageFont
-import cs, more, display
+import cs, more, display, resolver
 
 W, H, MX = 1280, 720, 32                         # MX, 24 px above and below: TVs cut the edges
 SIDE, HEAD, FOOT = 254, 84, 64
@@ -687,28 +687,50 @@ def play_video(screens, keys, app, url, title="", screen=None):
             show(app, screens, other)
         except Exception:
             pass
-    try:
-        ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    except OSError:
-        app.say("yt-dlp is missing")
-        return
-    while ytdl.poll() is None:
-        if time.time() - last >= 1.0:
-            last = time.time()
-            _video_status_load(screens, name, title, "Resolving the video...",
-                               min(.9, (time.time() - t0) / 20.0))
-        for k in keys.poll(.02):
-            if k in ("j", "q"):              # Esc is not a stop: it goes to the app
-                ytdl.kill()
-                ytdl.wait()
-                return
-            _load_key(app, screens, other, k)
-    got = (ytdl.stdout.read() or "").split()
-    if not got:
-        app.say("No video found")
-        return
-    vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
+    res = getattr(app, "resolver", None)      # one yt-dlp import for the app's life
+    vurl = aurl = ""
+    if res is not None and res.ask(url, fmt):
+        rep = None
+        while rep is None:
+            rep = res.poll()
+            if rep is not None:
+                break
+            if time.time() - last >= 1.0:
+                last = time.time()
+                _video_status_load(screens, name, title, "Resolving the video...",
+                                   min(.9, (time.time() - t0) / 20.0))
+            for k in keys.poll(.02):
+                if k in ("j", "q"):          # Esc is not a stop: it goes to the app
+                    return                  # the child finishes; its reply is dropped by id
+                _load_key(app, screens, other, k)
+        if rep.get("err") or not rep.get("v"):
+            app.say(rep.get("err") or "No video found")
+            return
+        vurl, aurl = rep["v"], rep.get("a") or ""
+    else:
+        try:
+            ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            app.say("yt-dlp is missing")
+            return
+        while ytdl.poll() is None:
+            if time.time() - last >= 1.0:
+                last = time.time()
+                _video_status_load(screens, name, title, "Resolving the video...",
+                                   min(.9, (time.time() - t0) / 20.0))
+            for k in keys.poll(.02):
+                if k in ("j", "q"):          # Esc is not a stop: it goes to the app
+                    ytdl.kill()
+                    ytdl.wait()
+                    return
+                _load_key(app, screens, other, k)
+        got = (ytdl.stdout.read() or "").split()
+        if not got:
+            app.say("No video found")
+            return
+        vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
+    _vlog("resolved in %.1fs" % (time.time() - t0))
     pos0 = 0.0
     while True:
         dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
@@ -1139,6 +1161,8 @@ def run(screens, keys, shift, client=None):
                     app = App(*active)
                     app.multi = client
                     app.screens = screens
+                    app.resolver = resolver.Resolver()
+                    app.resolver.start()         # yt-dlp's 5-7 s import happens while reading
                     app.draw()                   # starts loading behind the intro
                     opening(screens, keys, app=app)       # both screens at once, one span
                     for scr in screens.all():
@@ -1296,6 +1320,9 @@ def run(screens, keys, shift, client=None):
                     time.sleep(rest)
     finally:
         if app:
+            r = getattr(app, "resolver", None)
+            if r is not None:
+                r.close()                        # the yt-dlp child goes too
             if getattr(app, "video", None):
                 app.video_stop()                 # never leave a video with no app
             if getattr(app, "audio", None):

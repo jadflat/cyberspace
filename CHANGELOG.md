@@ -16,6 +16,9 @@
   instead of blanking a screen. mpv also starts with the on-screen controls, the OSD bar and
   the default input bindings off, which is less probing at startup, and the IPC socket wait
   no longer leaks a socket per try.
+- **The yt-dlp import is paid once:** a small child process (`resolver.py`) imports yt-dlp at
+  app start and answers one resolve at a time over pipes, so the 5-7 s import is not paid
+  again for every video; it ends with the app (and by itself if the app crashes).
 - **Song posts stand out:** a song's feed row shows its YouTube thumbnail (watch, youtu.be,
   shorts and embed links) as the preview picture, and falls back to the post's own image
   attachment when it has one; `i.ytimg.com` joins the allowed picture hosts. Its text is
