@@ -19,6 +19,7 @@ from urllib.parse import quote
 
 from PIL import Image, ImageChops
 
+import cache
 import cs
 
 RTDB = "https://cyberspace-cyberspace-default-rtdb.europe-west1.firebasedatabase.app"
@@ -155,6 +156,10 @@ class Avatars:
         self.fails = {}       # key -> when it last failed
         self.gen = 0          # clear() drops answers from work started before it
         self.path = os.path.join(os.path.dirname(os.path.expanduser(str(cs.PICS))), "avatars.json")
+        # the 64 px pictures themselves, kept between launches: a known author shows at once
+        self.disk = cache.PicStore(os.path.join(os.path.dirname(self.path), "avatar-pics"),
+                                   cap=16 << 20)
+        self.disk.prune()
         self.saved = 0.0
         self._load()
 
@@ -278,10 +283,11 @@ class Avatars:
     def _want(self, uid):
         if not cs.avatars_on():
             return
+        tok = self.app.api.tok           # the token this row was asked with (a refresh may follow)
 
         def work(api):
-            pfp, note = self._pfp_lookup(api.tok)
-            return lookup_url(uid, api.tok, pfp), note
+            pfp, note = self._pfp_lookup(tok)
+            return lookup_url(uid, tok, pfp), note
 
         def done(r):
             url, note = r
@@ -320,9 +326,15 @@ class Avatars:
         im = self.srcs.get(url)
         if im is not None:
             self.srcs.move_to_end(url)
-        else:
-            self._want_src(url)
-        return im
+            return im
+        im = self.disk.get(self.disk.key(url, SIZE))   # kept from the last launch
+        if im is not None:
+            self.srcs[url] = im
+            while len(self.srcs) > self.SRC_MAX:
+                self.srcs.popitem(last=False)
+            return im
+        self._want_src(url)
+        return None
 
     def _want_src(self, url):
         def work(api):
@@ -330,9 +342,21 @@ class Avatars:
 
         def done(r):
             self.srcs[url] = r
+            self.disk.put(self.disk.key(url, SIZE), r)
             while len(self.srcs) > self.SRC_MAX:
                 self.srcs.popitem(last=False)
         self._job(("src", url), work, done)
+
+    def prefetch(self, uid):
+        """Starts a row's lookups without drawing it: the url, then the 64 px picture.
+
+        The dither waits for the draw, so a hundred rows ahead cost no pixels now; the
+        job caps in _job keep the visible rows (asked first) in front."""
+        if not cs.avatars_on():
+            return
+        u = self.url(uid)
+        if u:
+            self._src(u)
 
     def clear(self):
         """Forget everything: urls, pictures, the index and any failure."""
@@ -344,3 +368,9 @@ class Avatars:
         self.pfp = None
         self.busy.clear()
         self.fails.clear()
+        self.disk.clear()
+        try:
+            os.remove(self.path)          # nothing of the last account survives a logout
+        except OSError:
+            pass
+        self.saved = 0.0

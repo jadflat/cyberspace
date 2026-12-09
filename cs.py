@@ -764,10 +764,15 @@ class Api:
 DITHER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
 
-def raster(im, opts):
-    """As the website: dithered in the theme's two colours, unless imageColor is on."""
+def raster(im, opts, fg=None, bg=None):
+    """As the website: dithered in the theme's two colours, unless imageColor is on.
+
+    fg/bg: the theme pair to dither with, for a caller off the main thread (the globals
+    may change under it); the defaults are the current theme."""
     if opts.get("imageColor"):
         return im
+    fg = FG if fg is None else fg
+    bg = BG if bg is None else bg
     k = {"rough": 4, "medium": 3, "sharp": 2, "crisp": 1}.get(opts.get("imagePixelSize"), 2)
     w, h = max(1, im.width // k), max(1, im.height // k)
     g = im.convert("L").resize((w, h))
@@ -779,7 +784,7 @@ def raster(im, opts):
             t.paste(tile, (x, y))
     from PIL import ImageChops
     m = ImageChops.subtract(g, t).point(lambda v: 255 if v else 0)
-    hi, lo = (FG, BG) if sum(BG) < sum(FG) else (BG, FG)
+    hi, lo = (fg, bg) if sum(bg) < sum(fg) else (bg, fg)
     out = Image.new("RGB", (w, h), lo)
     out.paste(hi, (0, 0, w, h), m)
     return out.resize((w * k, h * k), 0)
@@ -881,7 +886,7 @@ def is_song(e):
         if isinstance(x, dict) and x.get("type") == "audio" and x.get("src"):
             return True
     text = str(e.get("content") or "") if isinstance(e, dict) else ""
-    return any(is_yt(u) for u in re.findall(r"https?://[^\s<>()\[\]]+", text))
+    return "youtu" in text.lower() and any(is_yt(u) for u in re.findall(r"https?://[^\s<>()\[\]]+", text))
 
 
 def song_thumb(e):
@@ -893,10 +898,11 @@ def song_thumb(e):
             if t:
                 return t
     text = str(e.get("content") or "") if isinstance(e, dict) else ""
-    for u in re.findall(r"https?://[^\s<>()\[\]]+", text):
-        t = yt_thumb(u)
-        if t:
-            return t
+    if "youtu" in text.lower():
+        for u in re.findall(r"https?://[^\s<>()\[\]]+", text):
+            t = yt_thumb(u)
+            if t:
+                return t
     return ""
 
 
@@ -1222,6 +1228,7 @@ class Thumbs:
         self.app, self.cap, self.jobs = app, cap, jobs
         self.imgs, self.pending, self.failed, self.bytes = OrderedDict(), set(), {}, 0
         self.fits = OrderedDict()                # (url, w, h) -> the copy fitted for a row
+        self.gen = 0                             # bumped by clear(): an older answer is dropped
 
     def fitted(self, url, tw, th):
         """The thumbnail fitted inside a (tw, th) column, kept per size.
@@ -1277,13 +1284,20 @@ class Thumbs:
             return
         self.pending.add(url)
 
+        opts = dict(self.app.opts, imageColor=False)
+        fg, bg = FG, BG                   # the theme now: never a torn pair from a later switch
+
         def work(a):
             # the feed shows the pixel version; a thumbnail is an icon, so it keeps the
             # two-colour look even when full pictures keep their colours
-            return raster(a.picture(url, w, h), dict(self.app.opts, imageColor=False))
+            return raster(a.picture(url, w, h), opts, fg, bg)
+
+        g = self.gen
 
         def done(r, err):
             self.pending.discard(url)
+            if g != self.gen:                       # Clear Pictures meanwhile: the answer is old
+                return
             if isinstance(r, Image.Image):
                 self.put(url, r)
             else:
@@ -1293,10 +1307,19 @@ class Thumbs:
                     for k in [k for k, t in self.failed.items() if now - t >= 60]:
                         self.failed.pop(k, None)
             self.app.dirty = True
-        self.app.job(lambda a: a.picture(url, w, h), done, low=True)
+        self.app.job(work, done, low=True)
 
     def clear_failed(self):
         """R: the failed urls may be tried again (a cached image stays)."""
+        self.failed.clear()
+
+    def clear(self):
+        """Clear Pictures: forget the pictures, and drop the answers already on their way."""
+        self.gen += 1
+        self.imgs.clear()
+        self.fits.clear()
+        self.bytes = 0
+        self.pending.clear()
         self.failed.clear()
 
 
@@ -2071,6 +2094,8 @@ class App:
             done(r, err)
             if st == 401 and not self.api.ref and self.views:
                 self.clear()
+                if getattr(self, "av", None):
+                    self.av.clear()          # the next account must not see this one's pictures
                 self.stack, self.views = [Login(self)], None
                 self.stack[0].err = err
                 if getattr(self, "cache", None):     # the next account must not see this one's cache
@@ -2174,6 +2199,8 @@ class App:
             self.job(lambda a: self.cache.prune(0), lambda r, err: None)
         draft_wipe()
         self.clear()
+        if getattr(self, "av", None):
+            self.av.clear()                  # pictures and urls of this account go too
         self.stack, self.views = [Login(self)], None
 
     def learn(self, rows):
@@ -2477,14 +2504,18 @@ class App:
         # 0.8.7: the selected entry is always the first one shown, so every option
         # (New Entry, Help...) is visible and highlighted as the strip scrolls.
         start = sel if self.side_focus and ents else 0
+        cnt = p.count() if hasattr(p, "count") else ""
         head = (k, bool(self.stack), p.title if self.stack else None, self.view, self.unread,
-                bool(m), mf, hv, tuple(lab for lab, _ in ents), sel, start)
+                bool(m), mf, hv, tuple(lab for lab, _ in ents), sel, start, cnt)
         if sig.get("head") != head:
             n0 = len(d.ops)
             d.rectangle((0, 0, W, TOP - 1), fill=BG)
             d.text((W - 5 - vw, 2), ver, font=UF, fill=CODE if mf else DIM)
+            cw = int(d.textlength(cnt, font=UF)) if cnt else 0
+            if cnt:                                   # the page counter lives in the header now
+                d.text((W - 5 - vw - 8 - cw, 2), cnt, font=UF, fill=DIM)
             if self.stack:
-                n = max(1, int((W - 15 - vw) / UFB.getlength("M")))
+                n = max(1, int((W - 15 - vw - (cw + 8 if cnt else 0)) / UFB.getlength("M")))
                 d.text((5, 1), clean(p.title)[:n], font=UFB, fill=FG)
             else:
                 x = 5
@@ -2493,7 +2524,7 @@ class App:
                     if vi == 2 and self.unread:
                         lab += " " + ("99+" if self.unread > 99 else str(self.unread))
                     w = d.textlength(lab, font=UFB)
-                    if x > 5 and x + w > W - 8 - vw:
+                    if x > 5 and x + w > W - 8 - vw - (cw + 8 if cnt else 0):
                         break
                     if j == sel:
                         d.rectangle((x - 3, 0, x + w + 2, TOP - 3), fill=FG)
@@ -2508,14 +2539,12 @@ class App:
         at = self.audio_tip()                    # the player's controls or the download bar, on every page
         if at:
             tip = at
-        cnt = p.count() if hasattr(p, "count") else ""
         foot = (k, t, bool(t), bool(getattr(p, "err", "")), tip, PREF["size"])
         if sig.get("foot") != foot:
             n0 = len(d.ops)
             d.rectangle((0, BOT, W, H), fill=BG)
             d.line((0, BOT, W, BOT), fill=LINE)
-            tw = d.textlength(cnt, font=UF) if cnt else 0
-            n = max(8, int((W - 18 - tw) / UF.getlength("M")))   # keep the counter's room
+            n = max(8, int((W - 10) / UF.getlength("M")))
             s = t or tip
             if len(s) > n:                                    # drop whole items, never half of one
                 segs = s.split("  ")
@@ -2525,20 +2554,8 @@ class App:
             d.text((5, BOT + 1), s, font=UF,
                    fill=FG if t else BAD if getattr(p, "err", "") else DIM)
             sig["foot"], sig["foot_ops"] = foot, d.ops[n0:]
-            sig["count"] = None                       # the foot fill covered the counter
         else:
             d.ops.extend(sig["foot_ops"])
-        if sig.get("count") != cnt:
-            n0 = len(d.ops)
-            cx = (sig.get("fx") or W - 62) - 6
-            tw = d.textlength(cnt, font=UF) if cnt else 0
-            # only the counter's own box: a wider wipe erased the hint's last words
-            d.rectangle((cx - 6 - tw, BOT, cx + 3, min(H, BOT + LH + 3)), fill=BG)
-            if cnt:
-                d.text((cx - 4 - tw, BOT + 1), cnt, font=UF, fill=DIM)
-            sig["count"], sig["count_ops"] = cnt, d.ops[n0:]
-        else:
-            d.ops.extend(sig.get("count_ops") or ())
         self.ops = set(d.ops)
         return self.img
 

@@ -173,11 +173,12 @@ def test_failure(av):
             raise OSError("picture down")
     api = NoPic()
     av2 = avatar.Avatars(FakeApp(api))
-    av2.urls["u1"] = (time.time(), P1)
+    P2 = "https://bunker.cyberspace.online/uploads/profile/u1/2-x.webp"
+    av2.urls["u1"] = (time.time(), P2)          # never cached: the fetch itself is what fails
     check(av2.get("u1", 16) is None, "a picture miss is None")
     av2.get("u1", 16)
     check(api.tries == 1, "a picture failure is not retried at once")
-    check(("src", P1) in av2.fails,
+    check(("src", P2) in av2.fails,
           "the picture failure is remembered under its url key")
 
 
@@ -342,6 +343,10 @@ def test_persist():
         av2 = avatar.Avatars(FakeApp())       # a new launch reads the saved file
         check(av2.urls.get("u1", ("", ""))[1] == P1, "persist: the url survives a restart")
         check(av2.pfp is not None and "u1" in av2.pfp[1], "persist: the pfp index survives too")
+        av.disk.put(av.disk.key(P1, avatar.SIZE), Image.new("RGB", (avatar.SIZE, avatar.SIZE), (7, 8, 9)))
+        CALLS.clear()
+        av3 = avatar.Avatars(FakeApp())
+        check(av3._src(P1) is not None and not CALLS, "persist: the picture survives a restart")
     finally:
         cs.PICS = old
         shutil.rmtree(d, ignore_errors=True)

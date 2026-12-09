@@ -175,7 +175,7 @@ class App(cs.App):
         title = cs.clean(p.title) if self.stack else cs.VIEWS[self.view]
         m = getattr(self, "multi", None)
         mf = bool(m and m.focused)
-        self.part("head", (title, bool(m), mf), (0, 0, w, y0), lambda d: self.head(d, title, x0, y0))
+        cnt = p.count() if hasattr(p, "count") else ""
         n = "99+" if self.unread > 99 else str(self.unread or "")
         me = cs.clean(self.me.get("username")) if self.me.get("username") else ""
         if cs.side_on():
@@ -198,29 +198,10 @@ class App(cs.App):
             segs = (("1-8", "Pick"), ("Tab", "Back"))
         else:
             segs = (("1-4", "Size"), ("5", "Side"), ("?", "Help"))
-        self._foot_x = w - S(MX)
-        for key, lab in reversed(segs):
-            cw = UF.getlength(key) + S(20)
-            self._foot_x -= S(20) + cw + S(8) + UF.getlength(lab)
-        # The list's "4/20" would keep the damage box full-screen while scrolling, so it is
-        # a part of its own and holds still during a key burst (it updates when the burst ends).
-        cnt = p.count() if hasattr(p, "count") else ""
-        if (self.mask_off and getattr(self, "_cnt_page", None) is p
-                and getattr(self, "_cnt", None) is not None):
-            cnt = self._cnt
-        self._cnt, self._cnt_page = cnt, p
-        ctw = int(UF.getlength(cnt)) if cnt and not t else 0
-        foot = (t or tip, bool(t), bool(getattr(p, "err", "")), segs, ctw)
+        self.part("head", (title, bool(m), mf, cnt, segs), (0, 0, w, y0),
+                  lambda d: self.head(d, title, x0, y0, cnt, segs))
+        foot = (t or tip, bool(t), bool(getattr(p, "err", "")))
         self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
-        if cnt and not t:
-            cx = self._foot_x - S(8)
-            # the counter's own box only: the old 200 px wipe erased the hint under it
-            self.part("count", (cnt, cx), (cx - ctw - S(4), y1, cx + S(2), h),
-                      lambda d: d.text((cx - d.textlength(cnt, font=UF), y1 + S(12)), cnt,
-                                       font=UF, fill=cs.DIM))
-        else:
-            self.st["parts"].pop("count", None)
-            self.sigs.pop("count", None)
         self.ops_all = set().union(*self.st["parts"].values())
         prev = self.st.get("ops") or set()
         changed = self.ops_all ^ prev
@@ -271,18 +252,27 @@ class App(cs.App):
             x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
         return (x0, y0, x1, y1)
 
-    def head(self, d, title, x0, y0):
+    def head(self, d, title, x0, y0, cnt="", segs=()):
         brand = "cyberspace.online"
         d.text((S(MX), S(26)), brand, font=HF, fill=cs.FG)
         m = getattr(self, "multi", None)
         mf = bool(m and m.focused)
         ver = (("◉ " if mf else "○ ") + "v" + cs.VERSION) if m else ("v" + cs.VERSION)
         vw = UF.getlength(ver)
-        d.text((self.w - S(MX) - vw, S(33)), ver, font=UF, fill=cs.CODE if mf else cs.DIM)
+        x = self.w - S(MX) - vw
+        d.text((x, S(33)), ver, font=UF, fill=cs.CODE if mf else cs.DIM)
+        if cnt:                              # the page counter lives in the header now
+            cw = int(d.textlength(cnt, font=UF))
+            x -= S(20) + cw
+            d.text((x, S(33)), cnt, font=UF, fill=cs.DIM)
+        for key, lab in reversed(segs):       # the key legend, moved up from the footer
+            t = key + " " + lab
+            tw = int(d.textlength(t, font=UF))
+            x -= S(22) + tw
+            d.text((x, S(33)), t, font=UF, fill=cs.DIM)
         # Keep the title clear of the logo when the side panel is off and the body is centred.
         tx = max(x0 + S(5), S(MX) + HF.getlength(brand) + S(24))
-        d.text((tx, S(26)), fit(title, HF, self.w - tx - S(MX) - vw - S(12)),
-               font=HF, fill=cs.CODE)
+        d.text((tx, S(26)), fit(title, HF, x - tx - S(16)), font=HF, fill=cs.CODE)
         d.line((S(MX), y0 - S(8), self.w - S(MX), y0 - S(8)), fill=cs.LINE, width=S(2))
 
     def side(self, d, side, y0, y1):
@@ -316,22 +306,13 @@ class App(cs.App):
         d.text((x, y1 - S(38)), clock, font=UF, fill=cs.DIM)
 
     def foot(self, d, foot, y1):
-        t, toast, bad, segs, ctw = foot
+        t, toast, bad = foot
         y = y1 + S(8)
         if toast:
             d.rectangle((S(MX) - S(8), y, self.w - S(MX) + S(8), y + S(34)), fill=cs.FG)
         else:
             d.line((S(MX), y1 + S(4), self.w - S(MX), y1 + S(4)), fill=cs.LINE, width=S(2))
-        x = self._foot_x
-        fill = cs.mix(cs.BG, cs.FG, .12)
-        ch = max(S(26), getattr(UF, "size", 21) + S(10))
-        for key, lab in segs:
-            cw = d.textlength(key, font=UF) + S(20)
-            d.rectangle((x, y, x + cw - 1, y + ch), fill=fill, outline=cs.LINE)
-            d.text((x + S(10), y + S(4)), key, font=UF, fill=cs.FG)
-            d.text((x + cw + S(8), y + S(4)), lab, font=UF, fill=cs.DIM)
-            x += cw + S(8) + d.textlength(lab, font=UF) + S(20)
-        room = self._foot_x - S(MX) - S(10) - (ctw + S(14) if ctw else 0)
+        room = self.w - 2 * S(MX)                  # the keys moved to the header: the line is ours
         d.text((S(MX), y + S(4)), fit(cs.clean(t).replace("\n", " "), UF, room),
                font=UF, fill=cs.BG if toast else cs.BAD if bad else cs.DIM)
 

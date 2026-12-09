@@ -238,8 +238,7 @@ if HD:
     a.draw(); settle()
     assert cnt(FEEDPIC) == 4 and a.thumbs.get(FEEDPIC) is not None, PICS["calls"]
 else:
-    assert cnt(FEEDPIC) == 1, PICS["calls"]     # the panel previews it too, once
-    assert cnt(ATTPIC) == 0, PICS["calls"]      # that row is off the panel's view
+    assert cnt(FEEDPIC) == 1 and cnt(ATTPIC) == 1, PICS["calls"]   # rows below the view load too
     a.draw(); settle()
     assert cnt(FEEDPIC) == 1, PICS["calls"]     # and never twice
 # a preview is the whole picture, fitted: never zoomed or cropped to fill the column
@@ -791,16 +790,16 @@ if HD:
             ref = a.frame.copy(); ref.paste(a.img, (x0, y0))
             ro = _Out(*SIZE); D.Screen(ro).show(ref, a.solid, None, None, rain_ok=False)
             assert bytes(scr.out.mm) == bytes(ro.mm), ("strip send", i)
-    # the counter part must not leak onto a page that has none
+    # the page counter lives in the header now (only the list has one)
+    hh = U.S(U.HEAD)
     a.stack, a.view = [feed], 0
     a.toast = ("", 0)
+    a.last = time.time(); feed.sel = 0; a.draw()
+    im0 = a.frame.crop((0, 0, a.w, hh)).copy()
+    feed.sel = 3
     a.last = time.time(); a.draw()
-    assert "count" in a.st["parts"], a.st["parts"].keys()
-    ent2 = C.Entry(a, "p9", post(9))
-    a.stack, a.last = [ent2], time.time()
-    a.toast = ("", 0)
-    a.draw()
-    assert "count" not in a.st["parts"], a.st["parts"].keys()
+    assert a.frame.crop((0, 0, a.w, hh)).tobytes() != im0.tobytes(), "no page counter in the header"
+    feed.sel = 0
     # the profile page draws text only: it must not inherit the body-filling list
     assert not getattr(C.User, "covers_body", True)
 # `/` filters the visible list; Esc clears, then closes and restores the cursor

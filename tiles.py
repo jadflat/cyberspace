@@ -21,6 +21,7 @@ MAX_BYTES = 4 << 20          # per Entry stamp
 MAX_LIST = 10 << 20          # per List stamp: 20 feed rows x RGB is ~6.3 MB
 MAX_TILES = 400
 MAX_STAMPS = 4
+AHEAD = 100                 # rows below the view kept requested while the user reads
 
 
 def _stamp():
@@ -253,10 +254,10 @@ def _list_tile(row, rh, tw=0, ax=0, song=False):
     return img
 
 
-def _list_mask(row, rh, tw=0, ax=0):
+def _list_mask(row, rh, tw=0, ax=0, song=False):
     msk = Image.new("L", (cs.W + 1, rh), 0)
     scratch = Image.new("RGB", (cs.W + 1, rh), cs.BG)
-    _paint_list(cs.FastDraw(scratch, mask=msk), row, rh, tw=tw, ax=ax)
+    _paint_list(cs.FastDraw(scratch, mask=msk), row, rh, tw=tw, ax=ax, song=song)
     return msk
 
 
@@ -312,7 +313,7 @@ def _paint_row(self, d, it, y, sel, rh):
         return
     tile = _tile(self, (row, tw, ax, rh, song),
                  lambda row=row, rh=rh, tw=tw, ax=ax, song=song: _list_tile(row, rh, tw, ax, song))
-    mask = lambda row=row, rh=rh, tw=tw, ax=ax: _list_mask(row, rh, tw, ax)
+    mask = lambda row=row, rh=rh, tw=tw, ax=ax, song=song: _list_mask(row, rh, tw, ax, song)
     _blit(d, tile, 0, y, hit, mask)               # paste (background is cs.BG)
     if sel and not display.recolor(d._image, (0, y, cs.W, y + rh), cs.BG, cs.SEL):
         _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax, song=song)    # the helper failed at runtime
@@ -514,12 +515,18 @@ def list_draw(self, d):
         prevs = self._prevs = {}
     prevs[key] = (id(self.items), top, self.sel, rh,
                   getattr(self.app, "serials", {}).get(key, 0))
-    thumbs = getattr(self.app, "thumbs", None)     # the visible rows plus one below, once a draw
-    if thumbs is not None:
-        for it in self.items[top:top + n + 1]:
-            tw = _thumb_w(rh, it)
-            if tw:
-                thumbs.want(_pic_url(it), tw * 2, _thumb_h(rh) * 2)   # the dither halves it again
+    thumbs = getattr(self.app, "thumbs", None)     # the visible rows and the ones below them
+    av = getattr(self.app, "av", None)
+    sz = _avh(rh)
+    for it in self.items[top:top + n + 1 + AHEAD]:
+        if not isinstance(it, dict):
+            continue
+        tw = _thumb_w(rh, it)
+        if tw and thumbs is not None:
+            thumbs.want(_pic_url(it), tw * 2, _thumb_h(rh) * 2)   # the dither halves it again
+        uid = str(it.get("authorId") or "")
+        if uid and av is not None:
+            av.prefetch(uid)                   # url + picture, no dither until it is drawn
     if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
         self.load(True)
 

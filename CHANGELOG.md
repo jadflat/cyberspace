@@ -13,6 +13,16 @@
   in about a third of the time instead of one fetch after another. Feed thumbnails always
   use the two-colour look (an icon, not a photo), even when full pictures keep their
   colours, and are processed on the worker.
+- **Prefetch runs far ahead:** each feed draw requests the pictures and avatars of the
+  next 100 rows, not just the visible ones, so a scroll lands on rows that are already
+  cached; the job caps keep the visible rows first.
+- **Avatar pictures are kept between launches:** the 64 px sources live on disk (16 MB,
+  next to the saved avatar urls), so a known author shows at once and the network is asked
+  once per picture. Clear Avatars wipes them with the rest, and a logout clears them.
+- **A tidier header and footer:** the page counter and the key legend (`1-4 Size`,
+  `5 Side`, `? Help`) moved from the footer into the top header, next to the version. The
+  footer is one full-width line for the hint or the audio controls, so a playing track's
+  name is no longer cut short.
 
 ## 0.8.0
 

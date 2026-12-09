@@ -65,8 +65,8 @@
 
 - `0.8.0` is the released tree (tag `v0.8.0`), deployed to both board copies
   (`/home/pi/czapps/cyberspace` and `/usr/share/cyberspace`) and running.
-- Tests: PC `ok hd 118` and `ok panel 117` on this tree (the picture, viewer,
-  entry-highlight and side-bar tests included); `ok 63` for the avatar tests, the
+- Tests: PC `ok hd 118` and `ok panel 118` on this tree (the picture, viewer,
+  entry-highlight and side-bar tests included); `ok 64` for the avatar tests, the
   module tests (`find`, `threads`, `unread`, `cache`, the UI integration script)
   and `native/test_czfast.py` (15/15) pass.
 - Device re-baseline (both screens, key-frame ms): feed move **56.2** (min 40.9),

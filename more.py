@@ -1340,9 +1340,7 @@ class DisplayMenu(Menu):
             cs.picstore().clear()
             th = getattr(app, "thumbs", None)
             if th is not None:                  # the in-memory copies go too
-                th.imgs.clear()
-                th.bytes = 0
-                th.clear_failed()
+                th.clear()
             av = getattr(app, "av", None)
             if av is not None:
                 av.clear()
