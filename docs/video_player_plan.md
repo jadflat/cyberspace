@@ -98,10 +98,11 @@ Two toggles on top of the player:
 - mpv is the sync authority: audio clock, late video frames dropped. We never touch frames.
 - Wire budget: panel 320x170 RGB = 163 KB/frame (565 = 109 KB); HDMI 1280x720 RGB = 2.76 MB, BGRX =
   3.69 MB, 83/111 MB/s at 30 fps. That is why the Python pipeline cannot also decode.
-- Decode (Pi Zero 2 W, 4x A53 1 GHz, no video decoder): H.264 240p safe, 360p likely, 480p to test,
-  720p a stretch. YouTube often serves VP9/AV1, so force H.264:
+- Decode (Pi Zero 2 W, 4x A53 1 GHz, the V4L2 M2M decoder through `--hwdec=v4l2m2m`): measured in
+  M0 - 480p and 720p both keep up on HDMI, and the panel is fine at 480p. YouTube often serves
+  VP9/AV1, so force H.264:
   `yt-dlp -S vcodec:h264,res:480 -f "bv*[height<=N]+ba/b[height<=N]/b" -g --no-playlist <url>`.
-  HDMI cap 480p, panel cap 240p. Pass the video URL plus `--audio-file` when audio is a second URL.
+  HDMI cap 720p, panel cap 480p. Pass the video URL plus `--audio-file` when audio is a second URL.
 - The status redraw and the IPC poll share the loop: keys polled with a 50 ms timeout, time-pos read
   at most 2 Hz.
 
@@ -121,12 +122,17 @@ Two toggles on top of the player:
 Milestones:
 1. M0 board spike outside the app: `mpv --vo=gpu --gpu-context=drm --drm-device=/dev/dri/card0 <yt-dlp url>`.
    Done 2026-12-09: HDMI is card0 (HDMI-A-1), panel card1 (SPI-1); mpv 0.40 and VLC 3.0.23 are
-   installed. vo=gpu on card0 works (the dumb "high bit depth unsupported" mode; VT warnings are
-   harmless over SSH). Numbers, 480p H.264 (itag 135), 250 frames untimed: startup ~5-6 s from a
-   local file (~13.5 s including stream probing from a URL); after it, ~22 fps software, ~29 fps
-   with `--hwdec=v4l2m2m`; `--vo=drm` (no GPU) is far slower (~5 fps); `--hwdec=auto` tries
-   CUDA/Vulkan and fails. `--vo=null` decodes 28 fps, so the decode is fine and the render is the
-   cost. 720p is out; 360p is the safe default, 480p borderline at 25 fps. Audio sync is M2.
+   installed. vo=gpu on card0 works (the dumb "high bit depth unsupported" mode; the VT
+   warnings over SSH are harmless). Measured on 854x480 and 1280x720 H.264, 250 frames
+   untimed, startup subtracted (the numbers are noisy under load; treat sub-2x as noise):
+   480p HDMI ~105 fps baseline, ~146 fps with `--hwdec=v4l2m2m`; 720p HDMI ~34 fps
+   baseline, ~62 fps with hwdec (~45/~71 in a 1280x720 mode); 480p on the panel (card1)
+   ~69 fps baseline - it opens the panel fine and scales to 320x170. `--hwdec=v4l2m2m` is
+   the one consistent win; `--profile=fast`, bilinear and unscaled are noise or worse.
+   Realtime runs at 480p and 720p on HDMI kept up with 0 decoder and 0 VO drops. So 720p
+   on HDMI is viable with hwdec, 480p is comfortable, and the panel works too.
+   Startup is the real tax: 15-20 s under load, 5-7 s idle (`--vo=null --frames=1` was
+   7.4 s loaded), so the player needs a visible "Starting video..." state. Audio sync: M2.
 2. M1 suspend/resume skeleton with `sleep 5` as the "player", HDMI-only and panel-only; SIGTERM,
    SIGKILL, stub crash; check panel.json, the launcher CRTC and the mirror.
 3. M2 HDMI mpv + panel status page + IPC controls.
