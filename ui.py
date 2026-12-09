@@ -1050,6 +1050,18 @@ def play_video(screens, keys, app, url, title="", screen=None):
     import subprocess
     if not url:
         return
+    # never run two players: stop a video left playing first (P5)
+    if getattr(app, "video", None):
+        app.video_stop()
+        deadline = time.time() + 5.0
+        while getattr(app, "video", None) and time.time() < deadline:
+            try:
+                app.video_tick(time.time())
+            except Exception:
+                pass
+            time.sleep(0.1)
+        if getattr(app, "video", None):
+            app.video = None
     name = video_screen(screens, screen)
     dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
     sock = _video_sock()
