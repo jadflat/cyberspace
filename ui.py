@@ -1096,6 +1096,8 @@ def run(screens, keys, shift, client=None):
                     time.sleep(rest)
     finally:
         if app:
+            if getattr(app, "audio", None):
+                app.audio_kill()                 # never leave the music playing after the app
             app.remember()                       # the five views reopen where they were
             app.clear()
             time.sleep(.3)                       # lets "left the room" go out

@@ -8,6 +8,7 @@ fi
 rc=$?
 # A crash can leave the video guest behind: it holds a screen.
 pkill -f 'input-ipc-server=.*[c]z-video' 2>/dev/null || true
+pkill -f '[f]fplay -nodisp' 2>/dev/null || true
 # The app puts the launcher's CRTC back on a clean exit; after a crash, do it here.
 if [ -f "$HOME/.cache/cyberspace/panel.json" ]; then
     (cd /usr/share/cyberspace && /usr/bin/python3 -B -c 'import display; display.panel_restore()') >/dev/null 2>&1 || true

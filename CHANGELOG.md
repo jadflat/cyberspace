@@ -16,9 +16,10 @@
 - **A progress bar while a video loads:** the screen the video is not using shows the title,
   the state (starting, buffering with mpv's own percentage, playing with the position) and a
   bar, once a second - so the long mpv startup is visible instead of a frozen page.
+- **No player outlives the app:** quitting stops the audio player, and the launcher wrapper sweeps a leftover `ffplay` or `mpv` after a crash - they used to keep playing (and holding a screen) with no app.
 - **A song stays in the app:** `V` on a post with an audio attachment plays the song here (the
   entry already shows its big picture) instead of opening the video player; a YouTube link in
-  the text still opens the video.
+  the text still opens the video, and a second `V` on a song always does.
 - **Prefetch runs far ahead:** each feed draw requests the pictures and avatars of the
   next 100 rows, not just the visible ones, so a scroll lands on rows that are already
   cached; the job caps keep the visible rows first.

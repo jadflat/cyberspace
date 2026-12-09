@@ -16,6 +16,9 @@ if [ -n "$L" ]; then
     done
 fi
 back() {
+    # a crash can leave the audio or the video player behind: they hold a screen and sound
+    pkill -f '[f]fplay -nodisp' 2>/dev/null || true
+    pkill -f 'input-ipc-server=.*[c]z-video' 2>/dev/null || true
     # after a crash the app cannot restore the panel's KMS CRTC; do it here
     if [ -f "$HOME/.cache/cyberspace/panel.json" ]; then
         (cd "$HOME/czapps/cyberspace" && /usr/bin/python3 -B -c 'import display; display.panel_restore()') >/dev/null 2>&1 || true
