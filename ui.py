@@ -550,8 +550,22 @@ def play_video(screens, keys, app, url, title=""):
                 con = None
                 time.sleep(.1)
 
+        def reply():
+            """The next answer; mpv's event lines in between are skipped."""
+            for _ in range(50):
+                line = rd.readline()
+                if not line:
+                    return None
+                try:
+                    j = json.loads(line)
+                except ValueError:
+                    return None
+                if "event" not in j:
+                    return j
+            return None
+
         def ask(names):
-            """Read properties; every command gets one reply line, so the replies stay in step."""
+            """Read properties; every command gets one reply, events are skipped."""
             got = {}
             if rd is None:
                 return got
@@ -559,11 +573,11 @@ def play_video(screens, keys, app, url, title=""):
                 for nm in names:
                     con.sendall((json.dumps({"command": ["get_property", nm]}) + "\n").encode())
                 for nm in names:
-                    line = rd.readline()
-                    if not line:
+                    j = reply()
+                    if j is None:
                         break
-                    got[nm] = json.loads(line).get("data")
-            except (OSError, ValueError):
+                    got[nm] = j.get("data")
+            except OSError:
                 pass
             return got
 
@@ -572,8 +586,8 @@ def play_video(screens, keys, app, url, title=""):
                 return None
             try:
                 con.sendall((json.dumps({"command": list(args)}) + "\n").encode())
-                return json.loads(rd.readline())   # the reply, kept in step with ask()
-            except (OSError, ValueError):
+                return reply()                # the reply, kept in step with ask()
+            except OSError:
                 return None
 
         t0, last = time.time(), 0.0
