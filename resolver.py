@@ -252,6 +252,15 @@ class Resolver:
             return {"v": str(msg.get("v") or ""), "a": str(msg.get("a") or "")}
         return None
 
+    def busy(self):
+        """Whether the child has a request in flight (asked for, not answered yet)."""
+        return bool(self._want or self._sent)
+
+    def cached(self, url, fmt):
+        """Whether this ask would be answered at once from the cache (no child at all)."""
+        hit = self._cache.get((str(url), str(fmt or "")))
+        return bool(hit and time.time() < hit[0])
+
     def close(self):
         """Stop the child; safe twice and when it was never started."""
         p, self._proc = self._proc, None

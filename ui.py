@@ -744,6 +744,19 @@ def _item_yt(item):
     return None
 
 
+def _row_yt(page, item):
+    """The YouTube link of one list row: the row itself, or the post a wrapper points at."""
+    url = _item_yt(item)
+    if url is None:
+        post_of = getattr(page, "post_of", None)
+        if post_of is not None:
+            try:
+                return _item_yt(post_of(item))
+            except Exception:
+                return None
+    return url
+
+
 def _prefetch_fmt(screens):
     return FMT_HD if video_screen(screens) == "hdmi" else FMT_PANEL
 
@@ -800,6 +813,7 @@ def _prefetch_tick(app, now, screens):
             and WARM["file"] != PF["url"] and now - PF["load_at"] > 2.0:
         PF["load_at"] = now
         _preload(PF["url"], PF["rep"], wait=.15)   # the idle player was not up when it resolved
+    _rows_tick(app, res, now, screens)              # the rows below, resolved too
     p = app.page()
     is_entry = isinstance(p, cs.Entry)
     if now - PF["chk"] < (.05 if is_entry else .1):       # the page lookup is not free
@@ -812,14 +826,7 @@ def _prefetch_tick(app, now, screens):
     else:
         items, sel = getattr(p, "items", None), getattr(p, "sel", 0)
         if isinstance(items, list) and 0 <= sel < len(items):
-            url = _item_yt(items[sel])
-            if url is None:                    # a wrapper row (Watching): its post, if loaded
-                post_of = getattr(p, "post_of", None)
-                if post_of is not None:
-                    try:
-                        url = _item_yt(post_of(items[sel]))
-                    except Exception:
-                        url = None
+            url = _row_yt(p, items[sel])
     fmt = _prefetch_fmt(screens)
     if url != PF["dwell"]:
         PF["dwell"], PF["since"] = url, now
@@ -832,6 +839,61 @@ def _prefetch_tick(app, now, screens):
     if res.ask(url, fmt):
         PF.update(url=url, fmt=fmt, rep=None, at=0.0)
         PF["live"] = True
+
+
+# The rows below the highlighted one: their videos are resolved in the background too, so
+# opening one you just scrolled to costs no resolve. One request at a time, only while the
+# highlighted row has nothing going (the resolver is single-threaded and V must never queue
+# behind a row that is merely on screen). Nothing is preloaded here: the one idle player
+# belongs to the highlighted row; these replies land in the resolver's own cache.
+ROWS = {"page": None, "sel": None, "since": 0.0, "next": 0.0, "url": None}
+ROWS_LOOK = 4                 # how far below the highlighted row to look
+ROWS_GAP = 1.5                # seconds between two background resolves
+ROWS_SETTLE = 1.0             # the list must have been still this long
+
+
+def _rows_tick(app, res, now, screens):
+    """Ask the resolver for the next few rows below the highlighted one (see ROWS)."""
+    def busy():
+        fn = getattr(res, "busy", None)
+        return bool(fn()) if fn is not None else False
+
+    if PF["live"]:
+        return                                 # the highlighted row owns the resolver now
+    if ROWS["url"] is not None:                # ours: collect the reply (it is cached)
+        if busy():
+            res.poll()
+            if busy():
+                return
+        ROWS.update(url=None, next=now + 0.5)  # answered, or read elsewhere: move on
+    if busy():
+        return
+    p = app.page()
+    items, sel = getattr(p, "items", None), getattr(p, "sel", 0)
+    if not isinstance(items, list) or not (0 <= sel < len(items)):
+        ROWS.update(page=None, sel=None, url=None)
+        return
+    if p is not ROWS["page"] or sel != ROWS["sel"]:
+        ROWS.update(page=p, sel=sel, since=now, next=0.0, url=None)
+        return                                 # a new row: the list must be still a moment
+    if now - ROWS["since"] < ROWS_SETTLE or now < ROWS["next"]:
+        return
+    fmt = _prefetch_fmt(screens)
+    hi = _row_yt(p, items[sel])
+    if hi is not None and PF["url"] != hi:
+        ROWS["next"] = now + 0.5               # the highlighted row goes first
+        return
+    for i in range(sel + 1, min(len(items), sel + 1 + ROWS_LOOK)):
+        url = _row_yt(p, items[i])
+        if not url or url == hi or url == PF["url"] or url == PF.get("fail_url"):
+            continue
+        cached = getattr(res, "cached", None)
+        if cached is not None and cached(url, fmt):
+            continue
+        ROWS.update(url=url, next=now + ROWS_GAP)
+        res.ask(url, fmt)                      # its reply is kept, never shown
+        return
+    ROWS["next"] = now + 2.0                   # nothing left below: look again later
 
 
 def _prefetch_rep(url, fmt):

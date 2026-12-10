@@ -1236,11 +1236,16 @@ U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=
 class _PRes:
     def __init__(self):
         self.asked, self.rep = [], None
+        self.have = set()
     def ask(self, url, fmt):
         self.asked.append((url, fmt))
         return True
     def poll(self):
         return self.rep
+    def cached(self, url, fmt):
+        return url in self.have
+    def busy(self):
+        return self.rep is None and bool(self.asked)
 e = C.Entry(a, "p1", post(1))
 e.e["content"] = "watch https://youtu.be/x1"
 class _PA:
@@ -1337,6 +1342,34 @@ U._prefetch_tick(watch, t + 0.3, sc)
 assert watch.resolver.asked == [("https://youtu.be/watchrow", U._prefetch_fmt(sc))], \
     watch.resolver.asked
 U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
+
+# the rows below the highlighted one resolve too: one at a time, after the highlight
+U.ROWS.update(page=None, sel=None, since=0.0, next=0.0, url=None)
+near = [post(21), post(22), post(23), post(24)]
+near_urls = ["https://youtu.be/r1", "https://youtu.be/r2", "https://youtu.be/r3"]
+for k, u in enumerate(near_urls):
+    near[k]["content"] = "listen " + u
+pfmt = U._prefetch_fmt(sc)
+U.PF.update(url=near_urls[0], fmt=pfmt, rep={"v": "http://r1", "a": ""}, at=time.time(),
+            live=False, dwell=near_urls[0], since=0.0, chk=0.0, load_at=0.0)
+nr = _PLA(_PL(near, 0))
+t = time.time()
+U._prefetch_tick(nr, t, sc)                       # a new row: nothing yet
+assert not nr.resolver.asked, nr.resolver.asked
+U._prefetch_tick(nr, t + 0.4, sc)                  # the list is not still yet
+assert not nr.resolver.asked, nr.resolver.asked
+U._prefetch_tick(nr, t + 1.1, sc)
+assert nr.resolver.asked == [(near_urls[1], pfmt)], nr.resolver.asked
+U._prefetch_tick(nr, t + 1.2, sc)                  # one request at a time
+assert len(nr.resolver.asked) == 1, nr.resolver.asked
+nr.resolver.rep = {"v": "http://r2", "a": ""}      # the reply lands in the resolver cache
+nr.resolver.have.add(near_urls[1])
+U._prefetch_tick(nr, t + 1.3, sc)
+assert len(nr.resolver.asked) == 1, nr.resolver.asked
+U._prefetch_tick(nr, t + 3.0, sc)                  # the next row, not the same one again
+assert nr.resolver.asked == [(near_urls[1], pfmt), (near_urls[2], pfmt)], nr.resolver.asked
+U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
+U.ROWS.update(page=None, sel=None, since=0.0, next=0.0, url=None)
 
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []

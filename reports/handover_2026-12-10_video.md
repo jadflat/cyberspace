@@ -6,11 +6,12 @@ Full path of this file:
 Repo: `C:\Users\user0\OneDrive\Documents\Arduino\CardputerZero\cyberspace`
 Board: `pi@192.168.2.200` (password `pi`), PuTTY at `C:\Program Files\PuTTY\` (`plink`, `pscp`).
 Board left: no app, no mpv, `cz-hdmi-fix.service` active (the handover called it
-`cz-hdmi-mirror`, which is not a unit on this board), sink volume 60 %, CMA ~21 MB free,
-yt-dlp 2026.11.23,
+`cz-hdmi-mirror`, which is not a unit on this board), sink volume restored (60 % before the
+last runs), CMA ~21 MB free, yt-dlp 2026.11.23,
 build `eb9cd094…` in **both** trees (`/usr/share/cyberspace`, `/home/pi/czapps/cyberspace`),
-with `resolver.py` `55f24107…` (the cache), `ui.py` `bd5a5eb6…` and `more.py` `c38fcdcf…`
-(prefetch for wrapper rows) deployed to both on 2026-12-10 17:44.
+with `resolver.py` `675c5c5e…` (the cache, `busy()`/`cached()`), `ui.py` `472c708f…` (wrapper
+rows, row prefetch) and `more.py` `c38fcdcf…` (the `post_of` hook) deployed to both on
+2026-12-10 17:44-18:00.
 
 ## What shipped (committed, deployed, suite green)
 
@@ -43,16 +44,17 @@ warnings) do not speed up yt-dlp.
 
 ## Open items, in priority order
 
-1. **Resolve the top rows as the list draws**, not just the highlighted one: the prefetch is
-   confirmed working (V → first frame **1.20 s** on the panel, see below), but it only covers the
-   row you sit on, and a row takes ~4 s to resolve. Opening the row you just scrolled to still
-   pays that. A small queue in `_prefetch_tick` (top 3 rows, one request at a time — the resolver
-   is single-threaded and the ui loop is the only caller) is the next cut. `Resolver.CACHE_MAX`
-   is 24, so a feed's worth fits.
-2. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
+1. **Stop the song path from running yt-dlp on the CPU during V.** `Entry.audio_toggle` uses
+   `cs.yt_url()` (the yt-dlp CLI, 5-9 s of CPU here) to start the audio, so the first V on a
+   song post starves mpv while it buffers: measured `buffer ready cache=0.44` after 14.3 s on
+   the Watching post. The resolver already holds that link's urls (`Resolver.cached`), so
+   `audio_toggle` should ask it first and only fall back to the CLI.
+2. **Resolve the top rows** — done (`ui.ROWS`), see below; the remaining cost when you move and
+   press V at once is the buffer, not the resolve.
+3. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
    stays as it is. If extraction must get faster, update yt-dlp itself (image ships 2026.11.23).
-3. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
-4. HDMI V→picture is still the 6–12 s vc4 GL init; only the persistent HDMI player
+4. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
+5. HDMI V→picture is still the 6–12 s vc4 GL init; only the persistent HDMI player
    (`_hd_start`/`_play_hd`) removes it. Not re-measured here.
 
 ## Done on 2026-12-10 (after the handover)

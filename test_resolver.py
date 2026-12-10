@@ -238,6 +238,25 @@ def test_cache_expiry():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def test_busy_cached():
+    """busy()/cached(): what the row prefetch uses to keep the resolver free for V."""
+    r = resolver.Resolver()
+    try:
+        check(r.busy() is False, "no request is in flight at start")
+        check(r.cached("one", "f") is False, "nothing is cached at start")
+        check(r.ask("one", "f") is True, "ask() sends")
+        check(r.busy() is True, "busy() sees the request in flight")
+        check(wait(r) == {"v": "v:one", "a": "a:f"}, "the reply arrives")
+        check(r.busy() is False, "busy() is false once it is answered")
+        check(r.cached("one", "f") is True, "the reply is cached for that (url, fmt)")
+        check(r.cached("one", "g") is False, "not for another format")
+        check(r.cached("two", "f") is False, "not for another url")
+        check(r.ask("one", "f") is True, "a cached ask is accepted")
+        check(r.busy() is False, "a cache hit leaves nothing in flight")
+    finally:
+        r.close()
+
+
 def test_child():
     """The real child program, against a stub yt_dlp (no yt-dlp, no network)."""
     d = tempfile.mkdtemp(prefix="czres-")
@@ -298,6 +317,7 @@ def main():
     test_cache()
     test_cache_scrollback()
     test_cache_expiry()
+    test_busy_cached()
     test_child()
     test_close()
     print("ok", PASSED)
