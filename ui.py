@@ -1483,6 +1483,7 @@ def _play_video(screens, keys, app, url, title="", screen=None):
         keep = False
         proc = ipc = None
         gave = False
+        unpaused_early = False
         log = "/tmp/cz-video.log"                 # mpv's own words: the only clue when it stops
         def _tick():
             for k in keys.poll(0):
@@ -1598,12 +1599,16 @@ def _play_video(screens, keys, app, url, title="", screen=None):
                 if vo == "gpu":
                     _prewarm_gl()                            # kernel readahead, not a blocking read
                     ipc.send("set_property", "vo", "gpu")     # do not block the keys on the GL init
+                    # Unpause now, not when vo-configured arrives: mpv then draws the moment its
+                    # commit lands instead of showing its clear colour until the next poll.
+                    ipc.send("set_property", "pause", False)
+                    unpaused_early = True
                 else:
                     r = ipc.cmd_wait(8.0, "set_property", "vo", vo)   # the panel VO is quick
                     if r is not None and r.get("error") not in (None, "success"):
                         ipc.send("set_property", "vo", "gpu")
                 _vlog("vo %s" % (vo,))
-            unpaused = (name == "panel")      # the panel VO is quick; HDMI waits for its GPU
+            unpaused = (name == "panel") or unpaused_early   # HDMI waits for its GPU otherwise
             if unpaused:
                 ipc.send("set_property", "pause", False)
             t0, last, paint = time.time(), 0.0, 0.0
@@ -2202,7 +2207,8 @@ def run(screens, keys, shift, client=None):
             elif falls and time.time() >= step:
                 for scr in screens.all():
                     scr.step()
-                step = time.time() + 1 / rain.FPS
+                # a video is playing in software decode: do not spend a second core on rain
+                step = time.time() + 1 / (4 if getattr(app, "video", None) else rain.FPS)
             if drew and _hd_alive() and not getattr(app, "video", None):
                 RELAY["want"] = True             # the app changed: update the HDMI when it pauses
             if _hd_alive() and not getattr(app, "video", None) \
