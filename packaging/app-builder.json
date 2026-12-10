@@ -1,6 +1,6 @@
 {
   "package_name": "cyberspace",
-  "version": "0.8.3",
+  "version": "0.8.7",
   "app_name": "Cyberspace",
   "bin_name": "cyberspace",
   "store": {
@@ -30,7 +30,7 @@
       "background_service": false,
       "external_display": true
     },
-    "description": "A native client for cyberspace.online on the Cardputer Zero. Read the feed, topics, notices and saved posts; open long entries with markdown, code blocks and pictures; reply, write a post, send C-Mail and join cIRC rooms. The 320x170 panel and a 1280x720 HDMI screen are driven at the same time, each with its own text size. Network use is limited to cyberspace.online and its image CDN; the HDMI output is the only external display.",
+    "description": "A native client for cyberspace.online on the Cardputer Zero. Read the feed, topics, notices and saved posts; open long entries with markdown, code blocks and pictures; reply, write a post, send C-Mail and join cIRC rooms. The 320x170 panel and a 1080p HDMI screen are driven at the same time, each with its own text size. Network use is cyberspace.online, its image CDN, and the media hosts of links in posts (such as YouTube), which are fetched ahead while a post is open; the HDMI output is the only external display.",
     "source_repo": "https://github.com/jadflat/cyberspace"
   }
 }

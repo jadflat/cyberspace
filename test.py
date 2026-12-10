@@ -440,6 +440,16 @@ assert (C.SYM["leftbrace"], C.SYM["rightbrace"], C.SYM["muhenkan"]) == ("!", "@"
 assert (C.SYM["numlock"], C.SYM["scrolllock"], C.SYM["henkan"]) == ("`", "_", "?")
 assert list(C.THEMES)[-1] in open(C.UI).read()
 C.load_ui(); assert C.PREF["theme"] == list(C.THEMES)[-1]
+# 0.8.4: the HDMI player is on by default; a saved "off" from before (the old default) is
+# not a choice, one picked in Settings is
+_hd = C.PREF["videoHd"]
+C.PREF.update(videoHd="off", videoHdPick=""); C.save_ui(); C.load_ui()
+assert C.PREF["videoHd"] == "on"
+C.PREF.update(videoHd="off", videoHdPick="1"); C.save_ui(); C.load_ui()
+assert C.PREF["videoHd"] == "off"
+C.PREF.update(videoHd=_hd, videoHdPick=""); C.save_ui()
+_dm = [x[0] for x in M.display_menu(a).build()]
+assert "HDMI Video Start" in _dm and "Skip Black Opening" in _dm, _dm
 C.set_theme("Dark")
 # chat
 more("Chat"); snap("rooms"); go("enter")
@@ -480,11 +490,25 @@ for x in ("My Entries", "My Replies", "Followers", "Following"):
 # profile, settings, entries
 more("Edit My Profile"); snap("profile"); ty("Z"); go("tab"); assert wrote("PATCH", "/users/me") == [{"displayName": "Z"}]
 more("Settings"); snap("settings")
-v0 = P().f[0][3]
+# Audio Out is the first row (moved from Display): a device choice, never sent to the site
+assert P().f[0][1] == "Audio Out" and P().f[0][3] == C.audio_name(), P().f[0]
+assert not any(x[0].startswith("Audio Out") for x in M.display_menu(a).build())
+_apply, C.audio_apply = C.audio_apply, lambda: True
+go("right", "tab")
+assert C.PREF["audio"] == "bt-usb" and not wrote("PATCH", "/settings"), C.PREF["audio"]
+assert not isinstance(P(), M.Form)                 # nothing else changed: the form closes
+_job, a.job = a.job, lambda f, done: done({}, "offline")   # the site's settings fail to load
+M.settings(a)
+assert isinstance(P(), M.Form) and [x[0] for x in P().f] == ["_audio"] and "offline" in P().hint()
+go("left", "tab"); assert C.PREF["audio"] == "auto" and not isinstance(P(), M.Form), C.PREF["audio"]
+a.job = _job
+C.set_audio("auto"); C.audio_apply = _apply
+more("Settings"); go("down")
+v0 = P().f[1][3]
 go("c")                                # the printed right arrow works on a field with no text
-assert P().f[0][3] != v0, "the printed arrow key did not move in the form"
+assert P().f[1][3] != v0, "the printed arrow key did not move in the form"
 go("z")
-assert P().f[0][3] == v0
+assert P().f[1][3] == v0
 go("right", "tab"); assert wrote("PATCH", "/settings") == [{"filterNSFW": True}], log[-1]
 assert a.opts["filterNSFW"] and not a.wanted(post(1, isNSFW=True)) and a.wanted(post(1))
 a.opts = {}
@@ -894,6 +918,12 @@ if HD:
         a.key("down")
     assert not a.stack, a.stack
     assert "search" in a.pre, a.pre
+    assert a.page() is a.pre["search"]      # the hovered section is on screen before Enter
+    a.key("up"); a.key("up")                # New Entry (4th): shown too, but keys stay in the menu
+    assert isinstance(a.page(), C.Compose) and a.side_focus, type(a.page())
+    a.key("x"); a.key("f")                  # the printed arrows still move the menu over a typing page
+    assert isinstance(a.page(), C.Compose) and a.side_sel == 3, (type(a.page()), a.side_sel)
+    a.key("down"); a.key("down")
     a.key("enter")                 # Enter switches to the preloaded page
     assert a.stack and isinstance(a.page(), M.Form) and a.page().title == "Search", type(a.page())
     assert not a.pre
@@ -1269,7 +1299,7 @@ assert ("set_property", "audio-files", ["http://a"]) in _IPC.last.cmds, _IPC.las
 # HDMI goes through the one persistent player: no spawn and no GL init per video
 class _HDIpc(_IPCX):
     def get(self, name, wait=None):
-        return {"video-params/w": 854, "demuxer-cache-time": 5.0, "time-pos": 1.0,
+        return {"path": "http://hv", "idle-active": False, "video-params/w": 854, "video-out-params/w": 854, "demuxer-cache-time": 5.0, "time-pos": 1.0,
                 "pause": False, "eof-reached": True}.get(name)
 _old_hd = (U._hd_start, U._hd_alive, U._hd_stop, dict(U.HD), U.show)
 hd_calls, hd_ipc, hd_stops = [], _HDIpc("/hd"), []
@@ -1296,6 +1326,30 @@ finally:
 assert hd_calls, "HDMI did not take the persistent player"
 assert ("loadfile", "http://hv", "replace") in hd_ipc.cmds, hd_ipc.cmds
 assert ("set_property", "audio-files", ["http://ha"]) in hd_ipc.cmds, hd_ipc.cmds
+# a video preloaded under the page is not loaded again: V lifts the page and unpauses
+_old_hd = (U._hd_start, U._hd_alive, U._hd_stop, dict(U.HD), U.show)
+hd_ipc2, _alive[0] = _HDIpc("/hd"), 40
+U._hd_start = lambda screens, keys=None, app=None, other=None: hd_ipc2
+U._hd_alive = lambda: (_alive.__setitem__(0, _alive[0] - 1) or _alive[0] > 0)
+U._hd_stop = lambda screens=None: hd_stops.append(1)
+U.show = lambda app, screens, scr: None
+C.PREF["videoHd"] = "on"
+U.HD.update(proc=object(), ipc=hd_ipc2, at=time.time(), pre="https://youtu.be/hd", pre_v="http://hv")
+U.PF.update(url="https://youtu.be/hd", fmt=U.FMT_HD, rep={"v": "http://hv", "a": "http://ha"},
+            at=time.time(), live=False, dwell="https://youtu.be/hd", since=0.0, chk=0.0)
+try:
+    hvs = _VS2(); hvs.big, hvs.panel = _Scr(), _Scr()
+    U.play_video(hvs, _KS(), a, "https://youtu.be/hd")
+    pre_left = U.HD.get("pre")
+finally:
+    U._hd_start, U._hd_alive, U._hd_stop, U.show = _old_hd[0], _old_hd[1], _old_hd[2], _old_hd[4]
+    U.HD.update(_old_hd[3])
+    C.PREF["videoHd"] = "off"
+    a.video = None
+assert not any(c[0] == "loadfile" for c in hd_ipc2.cmds), hd_ipc2.cmds
+assert ("set_property", "mute", False) in hd_ipc2.cmds, hd_ipc2.cmds
+assert ("set_property", "pause", False) in hd_ipc2.cmds, hd_ipc2.cmds
+assert pre_left is None
 # and it goes away after a quiet spell: the GL context holds CMA
 U.HD.update(proc=object(), ipc=object(), at=time.time() - U.HD_IDLE - 5)
 _old_stop2, _old_alive2 = U._hd_stop, U._hd_alive

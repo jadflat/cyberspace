@@ -195,14 +195,62 @@ def addr(a):
     return ctypes.addressof(a)
 
 
+HD_MODE = "1920x1080"                    # what the HDMI runs now: the video player asks for the same
+
+
+def hd_size():
+    """The persistent HDMI player's draw surface (and the app's page on it): 854x480,
+    scaled up to the TV mode. Measured 2026-12-11 on the board with 64 MB CMA:
+    1920x1080 - mpv dies at the first overlay (CMA allocation fails);
+    1280x720  - works, but CMA drops to ~1 MB: the first video took 17.8 s, keys froze 7 s;
+    854x480   - video in 1.5 s, longest key gap 0.6 s, ~20 ms of mpv CPU a page update.
+    With the player off (Settings) the app draws the TV at its full mode itself."""
+    return 854, 480
+
+
+def hd_surface():
+    return "%dx%d" % hd_size()
+
+
 def best(modes):
-    """1280x720 at 60 Hz if there is one, else the biggest that is not over 1920x1080."""
+    """1920x1080 at 60 Hz if there is one, then 1280x720, else the biggest that is not over 1920x1080."""
     ok = [m for m in modes if not m[12] & 0x30 and m[1] >= 640 and m[6] >= 400]      # not interlaced or doubled
-    hd = [m for m in ok if (m[1], m[6]) == (W, H)]
-    if hd:
-        return min(hd, key=lambda m: abs(m[11] - 60))
+    for size in ((1920, 1080), (W, H)):
+        hd = [m for m in ok if (m[1], m[6]) == size]
+        if hd:
+            return min(hd, key=lambda m: abs(m[11] - 60))
     ok = [m for m in ok if m[1] <= 1920 and m[6] <= 1080]
     return max(ok, key=lambda m: (m[1] * m[6], -abs(m[11] - 60))) if ok else None
+
+
+HD720 = (74250, 1280, 1390, 1430, 1650, 0, 720, 725, 730, 750, 0, 60, 5, 0x40, b"1280x720")   # CEA VIC 4
+HD1080 = (148500, 1920, 2008, 2052, 2200, 0, 1080, 1084, 1089, 1125, 0, 60, 5, 0x40, b"1920x1080")  # VIC 16
+
+
+def edid_has(card, size):
+    """True when the screen's EDID offers size at 60 Hz (its CEA VIC or a detailed timing)."""
+    vic = {(1280, 720): 4, (1920, 1080): 16}[size]
+    for p in glob.glob("/sys/class/drm/%s-HDMI*/edid" % os.path.basename(card)):
+        try:
+            with open(p, "rb") as f:
+                e = f.read()
+        except OSError:
+            continue
+        for k in range(54, min(len(e), 126), 18):                  # detailed timings
+            t = e[k:k + 18]
+            if len(t) == 18 and (t[0] or t[1]) and (t[2] | t[4] >> 4 << 8, t[5] | t[7] >> 4 << 8) == size:
+                return True
+        for b in range(128, len(e) - 127, 128):                    # CEA extensions
+            x = e[b:b + 128]
+            if x[0] != 2:
+                continue
+            i, end = 4, min(x[2], 127)
+            while i < end:
+                tag, n = x[i] >> 5, x[i] & 31
+                if tag == 2 and any(v & 127 == vic for v in x[i + 1:i + 1 + n]):
+                    return True
+                i += n + 1
+    return False
 
 
 class Drm:
@@ -211,6 +259,7 @@ class Drm:
     detached = False
     def __init__(self, path):
         self.mm, self.fb, self.handle, self.old, self.con = None, 0, 0, None, 0
+        self.path = path                         # the HDMI card: a guest player opens the same one
         self.fd = os.open(path, os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
         try:
             self.setup()
@@ -220,6 +269,10 @@ class Drm:
 
     def setup(self):
         fd = self.fd
+        try:
+            fcntl.ioctl(fd, 0x641E)              # master, so the zero-count query below re-probes the screen
+        except OSError:
+            pass
         r = call(fd, 0xA0, RES, *[0] * 12)
         nf, nc, nk, ne = r[4:8]
         a = [ids(n) for n in (nf, nc, nk, ne)]
@@ -232,7 +285,12 @@ class Drm:
             nm, np, n = c[4:7]
             b = [ids(n), ids(nm, MODE.size), ids(np), ids(np, 8)]
             c = call(fd, 0xA7, CONN, *map(addr, b), nm, np, n, 0, con, *[0] * 7)
-            mode = best([MODE.unpack_from(b[1], k * MODE.size) for k in range(min(nm, c[4]))])
+            mode = listed = best([MODE.unpack_from(b[1], k * MODE.size) for k in range(min(nm, c[4]))])
+            # A boot without a readable EDID leaves only 640x480..1024x768 in the list.
+            if mode and (mode[1], mode[6]) != (1920, 1080):
+                mode = next((m for m in (HD1080, HD720)
+                             if (mode[1], mode[6]) != (m[1], m[6]) and m[1] * m[6] > mode[1] * mode[6]
+                             and edid_has(self.path, (m[1], m[6]))), mode)
             encs = words(b[0], min(n, c[6]))
             if not mode or not encs:
                 continue
@@ -243,6 +301,8 @@ class Drm:
         else:
             raise NoScreen("no HDMI screen on this device")
         self.con, self.w, self.h = con, mode[1], mode[6]
+        global HD_MODE                           # the player's --drm-mode must name a mode the connector lists
+        HD_MODE = "%dx%d" % (listed[1], listed[6]) if listed else "%dx%d" % (self.w, self.h)
         self.old = call(fd, 0xA1, CRTC, 0, 0, crtc, 0, 0, 0, 0, 0, bytes(68))
         d = call(fd, 0xB2, DUMB, self.h, self.w, 32, 0, 0, 0, 0)
         self.handle, self.stride, self.size = d[4], d[5], d[6]
@@ -332,6 +392,91 @@ class Drm:
             self.fd = -1
 
 
+class MpvOut:
+    """HDMI through the persistent mpv player: the app's page is an OSD overlay.
+
+    The player owns DRM (its GL context costs 5-7 s to build, so it is built once and kept);
+    the app draws into a BGRA page in /dev/shm and `overlay-add` shows it over mpv's idle
+    window. A video plays under it: hide() takes the overlay away at the first frame, show()
+    puts the app back. Updates are coalesced: one overlay-add costs mpv ~35 ms of CPU."""
+    bpp = 4
+    detachable = False
+    mpv = True
+    GAP = .08                            # at most ~12 overlay updates a second
+
+    def __init__(self, ipc, w=854, h=480, on_close=None):
+        self.ipc, self.w, self.h, self.on_close = ipc, w, h, on_close
+        self.stride = w * 4
+        self.path = "/dev/shm/cz-hd-%d.bgra" % os.getpid()
+        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.ftruncate(self.fd, self.stride * h)
+        self.mm = mmap.mmap(self.fd, self.stride * h)
+        self.hidden = False
+        self.due = False                 # drawn but not yet sent to mpv
+        self.at = 0.0
+
+    def put(self, x, y, im):
+        if self.mm is None:
+            return
+        b, n = im.convert("RGBA").tobytes("raw", "BGRA"), im.width * 4
+        for k in range(im.height):
+            o = (y + k) * self.stride + x * 4
+            self.mm[o:o + n] = b[k * n:k * n + n]
+
+    def present(self, box=None):
+        self.due = True
+        self.flush()
+
+    def flush(self, force=False):
+        """Send the page to mpv when it changed (rate-limited unless forced)."""
+        if not self.due or self.hidden or self.mm is None or self.ipc is None:
+            return False
+        now = time.monotonic()
+        if not force and now - self.at < self.GAP:
+            return False
+        self.at, self.due = now, False
+        self.ipc.send("overlay-add", 1, 0, 0, self.path, 0, "bgra", self.w, self.h, self.stride)
+        return True
+
+    def hide(self):
+        """The video's first frame is up: take the app's page off the TV."""
+        self.hidden = True
+        if self.ipc is not None:
+            self.ipc.send("overlay-remove", 1)
+
+    def show(self):
+        """The video is over: the app's page goes back on (the caller redraws it whole)."""
+        self.hidden = False
+        self.due = True
+
+    def close(self, restore=True):
+        if self.ipc is not None:
+            self.ipc.send("overlay-remove", 1)
+        if self.mm is not None:
+            try:
+                self.mm.close()
+            except (BufferError, ValueError):
+                pass
+            self.mm = None
+        self.base = None
+        if self.fd >= 0:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = -1
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+        cb, self.on_close = self.on_close, None
+        if cb is not None:
+            cb()                         # the player goes with its page
+
+    def release(self):
+        self.close()
+
+
 def to565(im):
     """RGB565 bytes, little-endian: the two bytes are the two channels of an LA picture."""
     r, g, b = im.split()
@@ -379,75 +524,66 @@ class Fb:
 
 
 class PanelJobs:
-    """Sends panel boxes from snapshot buffers on one worker thread.
+    """Sends panel boxes on one worker thread, so drawing never waits for the panel.
 
-    `present(box)` copies the box out of the live panel buffer into a free snapshot and
-    queues a DIRTYFB for it; the caller returns at once.  Two snapshots are enough for
-    30 fps against a ~25 ms full-body transfer; when both are still in flight the next
-    present waits for one.  A dirty error falls back to synchronous present(main_fb).
+    DIRTYFB copies the shown buffer to the panel over SPI (25 ms for the whole panel) and
+    acts only on the framebuffer the CRTC scans out: dirtying any other buffer is a no-op
+    (measured on the board, 0.1 ms and nothing drawn). So the worker dirties the live
+    buffer. `present(box)` merges the box into the one waiting and returns at once; a
+    frame drawn during a send goes out with the next one. A dirty error falls back to
+    synchronous sends.
     """
-    def __init__(self, dirty, main_mm, main_fb, snaps, stride, w, h):
-        self.dirty, self.main, self.main_fb = dirty, main_mm, main_fb
-        self.snaps, self.stride, self.w, self.h = snaps, stride, w, h
-        self.q = queue.Queue()
-        self.error = None
+    def __init__(self, dirty, fb):
+        self.dirty, self.fb = dirty, fb
+        self.cv = threading.Condition()
+        self.box, self.busy, self.stop, self.error = None, False, False, None
         self.th = threading.Thread(target=self._run, daemon=True)
         self.th.start()
 
-    def _free(self):
-        while True:
-            for i, s in enumerate(self.snaps):
-                if not s["busy"].is_set():
-                    return i
-            time.sleep(.001)
-
-    def _box(self, box):
-        return (max(0, int(box[0])), max(0, int(box[1])),
-                min(self.w, int(box[2])), min(self.h, int(box[3])))
-
-    def present(self, box):
-        b = self._box(box)
+    def present(self, b):
         if b[2] <= b[0] or b[3] <= b[1]:
             return
-        if self.error is not None:               # the snapshot path failed: go synchronous
-            self.dirty(self.main_fb, b)
+        if self.error is not None or not self.th.is_alive():
+            self.dirty(self.fb, b)
             return
-        i = self._free()
-        s = self.snaps[i]
-        s["busy"].set()
-        n = (b[2] - b[0]) * 2
-        if b[0] == 0 and n == self.stride:    # a whole-width box: one slice, not one per row
-            s["mm"][b[1] * self.stride:b[3] * self.stride] = \
-                self.main[b[1] * self.stride:b[3] * self.stride]
-        else:
-            for y in range(b[1], b[3]):
-                o = y * self.stride + b[0] * 2
-                s["mm"][o:o + n] = self.main[o:o + n]
-        self.q.put((i, b))
+        with self.cv:
+            o = self.box
+            self.box = b if o is None else (min(o[0], b[0]), min(o[1], b[1]),
+                                            max(o[2], b[2]), max(o[3], b[3]))
+            self.cv.notify_all()
 
     def _run(self):
         while True:
-            job = self.q.get()
-            if job is None:
-                self.q.task_done()
-                break
-            i, b = job
-            s = self.snaps[i]
+            with self.cv:
+                while self.box is None and not self.stop:
+                    self.cv.wait()
+                if self.box is None:
+                    return
+                b, self.box, self.busy = self.box, None, True
             try:
-                self.dirty(s["fb"], b)
+                self.dirty(self.fb, b)
             except Exception as e:               # recorded; present() now goes synchronous
                 self.error = e
             finally:
-                s["busy"].clear()
-                self.q.task_done()
+                with self.cv:
+                    self.busy = False
+                    self.cv.notify_all()
 
-    def flush(self):
-        self.q.join()
+    def flush(self, timeout=1.0):
+        end = time.monotonic() + timeout
+        with self.cv:
+            while (self.box is not None or self.busy) and self.th.is_alive():
+                left = end - time.monotonic()
+                if left <= 0:
+                    break
+                self.cv.wait(left)
 
     def close(self):
         self.flush()
-        self.q.put(None)
-        self.th.join()
+        with self.cv:
+            self.stop = True
+            self.cv.notify_all()
+        self.th.join(1.0)
 
 
 class PanelDrm:
@@ -519,22 +655,8 @@ class PanelDrm:
         self.mm[:] = bytes(self.size)
         self.crtc = crtc
         self.save()                              # before the switch, so a crash can be undone
-        if os.environ.get("CZ_PANEL_ASYNC"):      # send boxes from snapshots on a worker
-            try:
-                snaps = []
-                for _ in range(2):
-                    d = call(fd, 0xB2, DUMB, self.h, self.w, 16, 0, 0, 0, 0)
-                    handle, stride, size = d[4], d[5], d[6]
-                    if stride != self.stride:
-                        raise ValueError("snapshot stride differs")
-                    fb = call(fd, 0xAE, FB, 0, self.w, self.h, stride, 16, 16, handle)[0]
-                    mm = mmap.mmap(fd, size, offset=call(fd, 0xB3, MAP, handle, 0, 0)[2])
-                    snaps.append({"mm": mm, "fb": fb, "handle": handle,
-                                  "busy": threading.Event()})
-                self.jobs = PanelJobs(self._dirty, self.mm, self.fb, snaps, self.stride,
-                                      self.w, self.h)
-            except Exception:
-                self.jobs = None
+        if os.environ.get("CZ_PANEL_ASYNC", "1") != "0":   # send boxes on a worker
+            self.jobs = PanelJobs(self._dirty, self.fb)
         one = (ctypes.c_uint32 * 1)(con)
         try:
             call(fd, 0xA2, CRTC, addr(one), 1, crtc, self.fb, 0, 0, 0, 1, MODE.pack(*mode))
@@ -563,7 +685,7 @@ class PanelDrm:
              ctypes.addressof(ctypes.c_char.from_buffer(clip)))
 
     def present(self, box):
-        """Send one box: now, or from a snapshot on the worker with CZ_PANEL_ASYNC=1."""
+        """Send one box on the worker (CZ_PANEL_ASYNC=0: now, in the caller)."""
         b = self.box(box)
         if self.jobs is not None:
             self.jobs.present(b)
@@ -586,6 +708,9 @@ class PanelDrm:
                 fn()
             except (OSError, ValueError):
                 pass
+        if self.jobs is not None:                # the last box goes out before the restore
+            quiet(self.jobs.close)
+            self.jobs = None
         restored = False
         if restore and self.old and self.old[3] and self.fb and self.crtc:
             o, one = self.old, (ctypes.c_uint32 * 1)(self.con)
@@ -594,13 +719,6 @@ class PanelDrm:
                 restored = True
             except OSError:
                 pass                             # the state file stays for the wrapper
-        if self.jobs is not None:
-            quiet(self.jobs.close)
-            for s in self.jobs.snaps:
-                quiet(s["mm"].close)
-                quiet(lambda s=s: call(self.fd, 0xAF, struct.Struct("=I"), s["fb"]))
-                quiet(lambda s=s: call(self.fd, 0xB4, struct.Struct("=I"), s["handle"]))
-            self.jobs = None
         if self.mm:
             quiet(self.mm.close)
             self.mm = None

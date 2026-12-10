@@ -315,6 +315,18 @@ def test_close():
         r.close()
 
 
+def test_forget():
+    r = resolver.Resolver()
+    t = resolver.time.time() + 600
+    r._cache[("u", "f1")] = (t, {"v": "1", "a": ""})
+    r._cache[("u", "f2")] = (t, {"v": "2", "a": ""})
+    r._cache[("w", "f1")] = (t, {"v": "3", "a": ""})
+    r.forget("u")
+    check(not r.cached("u", "f1") and not r.cached("u", "f2"), "forget() drops every format")
+    check(r.cached("w", "f1"), "forget() keeps other urls")
+    check(r.urls("u") is None, "a forgotten url has no streams")
+
+
 def main():
     test_reply()
     test_stale()
@@ -326,6 +338,7 @@ def main():
     test_busy_cached()
     test_child()
     test_close()
+    test_forget()
     print("ok", PASSED)
 
 

@@ -261,6 +261,12 @@ class Resolver:
         hit = self._cache.get((str(url), str(fmt or "")))
         return bool(hit and time.time() < hit[0])
 
+    def forget(self, url):
+        """Drops every cached answer for that url: its stream was refused (YouTube can
+        revoke a stream url before it expires), so the next ask resolves afresh."""
+        for k in [k for k in self._cache if k[0] == str(url)]:
+            del self._cache[k]
+
     def urls(self, url):
         """The cached {"v", "a"} for that url under any format, if still fresh, else None.
 

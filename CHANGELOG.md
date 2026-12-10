@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.8.7
+
+- **Audio Out is in Settings**, at the top, not under Display. It works offline too.
+- The HDMI video player asks the TV for a mode the TV lists.
+- Fixes from a code review: arrow keys reach the side menu while a typing page is behind it;
+  a video falls back to the plain player when the persistent one did not start; a failed
+  black skip no longer leaves the player muted or slowed; the player is stopped with the app.
+
+## 0.8.6
+
+- **The intro connects.** The dial-up now runs to the end: dial, a ring, the handshake and the
+  last negotiation, then the line goes quiet on "Connected 56k" (about 21 s; any key skips it).
+
+## 0.8.5
+
+- **New side menu order.** Feed, Topics, Notices, New Entry, Saved, Search, Help, More. A menu
+  still on the old default moves to the new one; a menu you arranged yourself is kept.
+
+## 0.8.4
+
+- **Videos start on the TV in under a second.** A persistent HDMI player (now on by default)
+  keeps the post's video loaded, paused, under the app's page; V lifts the page and plays.
+  Measured on the device: 0.3-2 s from the screen menu to the first picture, against 10-14 s
+  before. It holds about 100 MB while a TV is connected; Display > HDMI Video Start turns it
+  off. A setting saved by an older version (where off was only the default) does not count
+  as a choice.
+- **Videos start on the small screen in about a second.** The idle player now hands over to
+  the panel without the zimg scaler set-up and a second decoder start (0.4 s instead of 2.3 s
+  inside mpv), and picks the panel's own mode.
+- **No black screen at the start.** A video that fades in from black starts at its first
+  picture: while you read the post, the preloaded player runs muted through the black opening
+  (at most 3 s; longer black is left alone). Display > Skip Black Opening turns it off.
+- **HDMI at 1920x1080.** A boot that could not read the TV's EDID left only 640x480 to
+  1024x768 in the mode list; the app now re-probes the screen and runs the TV at 1080p (720p,
+  then the biggest mode, when the TV lacks it). With the HDMI video player on, the app's page
+  is still drawn at 854x480 and scaled: larger pages do not fit the 64 MB of video memory.
+- **The side menu shows a section as you scroll to it.** Forums, Watching, New Entry and the
+  other sections appear on the TV while hovered; Enter still opens them.
+- **Faster scrolling.** The small screen is sent on its own thread, so drawing no longer waits
+  25 ms for it. The rows just off screen are drawn ahead while you read. On the TV, the
+  post counter redraws on its own and a highlighted entry is no longer redrawn through a
+  mask. Measured on the device with both screens on, a feed step went from 70 ms to 20 ms
+  (48 ms with the key held) and an entry step on the TV from 58 ms to 32 ms. On the small
+  screen alone, a feed step takes about 4 ms.
+- **A refused stream is resolved afresh.** When YouTube revokes a stream link early, the app
+  forgets it and retries the prefetch after a minute, instead of failing on every V.
+- T (the feed) and scrolling while a video plays keep the video playing on both screens.
+
 ## 0.8.3
 
 - **Esc while a video loads no longer costs you the app.** During the resolve, the mpv start

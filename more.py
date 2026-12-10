@@ -248,23 +248,13 @@ def sizes(app, key="size"):
                   tip="Fn+1/2 panel  Fn+3/4 HDMI"))
 
 
-def choice(app, title, key, items):
+def choice(app, title, key, items, after=None):
     def pick(v):
         cs.PREF[key] = v
+        if after:
+            after(v)
         cs.save_ui()
     app.push(Menu(app, title, [(lab + (" *" if cs.PREF[key] == v else ""), lambda v=v: pick(v)) for lab, v in items]))
-
-
-def audio_menu(app):
-    """Display > Audio Out: where video and song audio goes, independent of the video screen."""
-    def pick(v):
-        cs.set_audio(v)
-        ok = cs.audio_apply()
-        app.say("Audio: " + cs.audio_name() + ("" if ok or v == "auto" else " (not found)"))
-    cur = cs.PREF.get("audio", "auto")
-    items = [(cs.AUDIO_NAMES[v] + (" *" if cur == v else ""), lambda v=v: pick(v))
-             for v in ("auto", "bt-usb", "bt-int", "hdmi", "builtin")]
-    app.push(Menu(app, "Audio Out", items))
 
 
 # ---- entries, replies, users
@@ -505,15 +495,39 @@ BOOLS = [("filterNSFW", "Hide NSFW Entries", False), ("imageColor", "Pictures in
          ("colorNicknames", "Coloured Names in Chat", False)]
 
 
+AUDIO_ORDER = ("auto", "bt-usb", "bt-int", "hdmi", "builtin")
+
+
+def audio_field():
+    """Settings' first row: where video and song audio goes (kept on this device, not the site)."""
+    return ["_audio", "Audio Out", [cs.AUDIO_NAMES[v] for v in AUDIO_ORDER], cs.audio_name()]
+
+
+def audio_pick(app, name):
+    """Apply an Audio Out choice from Settings (the name as the row shows it)."""
+    v = next((k for k in AUDIO_ORDER if cs.AUDIO_NAMES[k] == name), "auto")
+    cs.set_audio(v)
+    ok = cs.audio_apply()
+    app.say("Audio: " + cs.audio_name() + ("" if ok or v == "auto" else " (not found)"))
+
+
 def settings(app):
     def loaded(r, err):
         o = r.get("data") if not err else None
-        if not isinstance(o, dict):
-            app.say(err or "Not loaded")
+        if not isinstance(o, dict):            # offline: the device's own row still works
+            def local(form):
+                a = form.values()["_audio"]
+                if a != cs.audio_name():
+                    audio_pick(app, a)
+                app.pop(form)
+            form = Form(app, "Settings", [audio_field()], local, "Tab saves")
+            form.err = (err or "Site settings not loaded") + "  Tab saves"
+            app.push(form)
             return
         app.opts = o
         f = [[k, lab, "b", bool(o.get(k, d))] for k, lab, d in BOOLS]
         f.insert(2, ["imagePixelSize", "Picture Detail", ["rough", "medium", "sharp", "crisp"], o.get("imagePixelSize") or "sharp"])
+        f.insert(0, audio_field())
         for k, lab in (("followedTopics", "Followed Topics"), ("mutedTopics", "Muted Topics")):
             v = o.get(k)
             if v is None or (isinstance(v, list) and all(isinstance(x, str) for x in v)):
@@ -526,6 +540,8 @@ def settings(app):
 
         def go(form):
             v = {k: x for k, x in form.values().items() if x != was[k]}
+            if "_audio" in v:
+                audio_pick(app, v.pop("_audio"))
             for k in ("followedTopics", "mutedTopics"):
                 if k in v:
                     v[k] = tags(v[k])
@@ -1423,7 +1439,13 @@ class DisplayMenu(Menu):
             ("Keep Video Playing", lambda: choice(app, "Keep Video Playing", "videoKeep",
                                                  [("On: Esc leaves it playing", "on"),
                                                   ("Off: Esc stops it", "off")])),
-            ("Audio Out: " + cs.audio_name(), lambda: audio_menu(app)),
+            ("HDMI Video Start", lambda: choice(app, "HDMI Video Start", "videoHd",
+                                               [("Instant: a player waits (more memory)", "on"),
+                                                ("Slower: a new player each time", "off")],
+                                               after=lambda v: cs.PREF.update(videoHdPick="1"))),
+            ("Skip Black Opening", lambda: choice(app, "Skip Black Opening", "videoSkipBlack",
+                                                 [("On: start at the first picture", "on"),
+                                                  ("Off: play from 0:00", "off")])),
             ("Edit My Profile", lambda: profile(app)),
             ("Log Out on This Device", lambda: sure(app, "Log Out on This Device?", app.logout)),
             (f"Cyberspace {cs.VERSION}", None)]
@@ -1464,7 +1486,7 @@ def _view(i):
 # Side-menu entries a hover may build ahead (Enter still opens the rest): pure page
 # builders only - no toggle, no toast, no fetch that pushes its page later.
 PRELOAD = frozenset({"forums", "following", "watching", "mail", "chat", "guilds",
-                     "notes", "programs", "me", "search", "display", "help"})
+                     "notes", "programs", "new", "me", "search", "display", "help"})
 VIEW_ITEMS = [("feed", "Feed", _view(0)), ("topics", "Topics", _view(1)),
               ("notices", "Notices", _view(2)), ("saved", "Saved", _view(3)),
               ("more", "More", _view(4))]

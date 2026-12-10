@@ -14,10 +14,13 @@ import cs
 _proc = None
 WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modem.wav")
 
-# The opening is half as long as the sound: the whole phase/lock arc plays in
-# ~14 s instead of ~28 s, and the sound is stopped when it ends or is skipped.
-SCALE = 0.5
-LENGTH = 13.2      # timeline length; the players hold 0.8 s more, so ~14 s in all
+# modem.wav is the recording cut to ~19.7 s (research_notes/audio/modem-27s.wav is the
+# whole one): the dial and one ring (0-7.5 s), the first handshake (7.5-11.6 s), the last
+# negotiation (11.6-19.4 s), then quiet: connected.  WARP maps the sound's seconds onto the
+# 26 s timeline that PHASES and the letter locks use.
+SCALE = 0.5        # no sound: the short intro runs the timeline twice as fast, as before
+WARP = ((0.0, 0.0), (1.0, 1.5), (5.9, 6.0), (7.5, 10.0), (11.6, 18.0), (19.4, 26.0))
+LENGTH = 20.2      # "Connected 56k" at 19.4 s; the players hold 0.8 s more, so ~21 s in all
 
 # ---------------------------------------------------------------------------
 # Phase schedule tied to modem.wav
@@ -91,9 +94,13 @@ LOCK = _compute_locks()
 # Faster during handshake (10-18 s), slower during ring (6-10 s)
 # ---------------------------------------------------------------------------
 def timeline(t):
-    """The opening's seconds -> the timeline's: the arc plays twice as fast, so
-    t=14 s is where the old 28 s version was, and the last letter locks before it."""
-    return t / SCALE
+    """The opening's seconds -> the timeline's: WARP with the sound, else twice as fast."""
+    if not _proc:                       # the short intro (no sound)
+        return t / SCALE
+    for (a, ta), (b, tb) in zip(WARP, WARP[1:]):
+        if t < b:
+            return ta + (t - a) * (tb - ta) / (b - a)
+    return WARP[-1][1] + t - WARP[-1][0]
 
 
 def change_prob(t):
@@ -148,7 +155,7 @@ def stop():
 
 
 def span():
-    """The opening's length: ~14 s with the compressed timeline, else 0 (short intro)."""
+    """The opening's length: ~20 s with the sound, else 0 (short intro)."""
     if not sound():
         return 0
     return LENGTH
@@ -355,7 +362,7 @@ class Intro:
 def play(scr, keys, end_hold=0.8):
     """Run the opening intro on *scr.
 
-    If modem.wav is available, the intro runs the compressed ~14 s timeline + end_hold.
+    If modem.wav is available, the intro runs the ~20 s timeline + end_hold.
     If no sound, falls back to a ~4.5 s version with the same look and no status lines.
     The sound is stopped on the way out, whether the timeline ended or a key skipped it.
 

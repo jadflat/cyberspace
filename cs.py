@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.8.3"
+VERSION = "0.8.7"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which
@@ -106,14 +106,17 @@ VIEW_KEYS = ["feed", "topics", "notices", "saved", "more"]
 MENU_KEYS = tuple(VIEW_KEYS + ["forums", "following", "friends", "watching", "mail", "chat",
                                "guilds", "notes", "programs", "new", "me", "search", "display", "apps",
                                "settings", "side", "help"])
-MENU_DEFAULT = list(VIEW_KEYS) + ["search", "new", "help"]   # eight entries out of the box
+MENU_DEFAULT = ["feed", "topics", "notices", "new", "saved", "search", "help", "more"]  # eight out of the box
+MENU_084 = list(VIEW_KEYS) + ["search", "new", "help"]       # the default up to 0.8.4
 MENU_PREV = list(VIEW_KEYS) + ["mail", "chat", "notes"]      # the first 0.7.4 default
 MENU_MAX = 8                              # the HDMI side panel fits eight entries
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
         "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
         "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on", "avatars": "on",
-        "videoHd": "off",                    # the persistent HDMI player: experimental (see reports/handover_2026-12-10_hdmi.md)
+        "videoHd": "on",                     # the persistent HDMI player (reports/handover_2026-12-10_hdmi_instant.md)
+        "videoHdPick": "",                   # "1" once chosen in Settings: before 0.8.4 "off" was only the default
+        "videoSkipBlack": "on",              # start a video after its all-black opening (up to 3 s)
         "audio": "auto"}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
@@ -451,10 +454,12 @@ def load_ui():
             PREF["pos"] = d["pos"]
         if isinstance(d.get("menu"), list):
             PREF["menu"] = d["menu"]
-            if PREF["menu"] in (VIEW_KEYS, MENU_PREV):  # the old defaults grow/update
+            if PREF["menu"] in (VIEW_KEYS, MENU_PREV, MENU_084):  # the old defaults grow/update
                 PREF["menu"] = list(MENU_DEFAULT)
                 save_ui()
         PREF["keys"] = keys_now()                # drop missing/duplicate entries
+        if not d.get("videoHdPick"):             # a saved "off" was the old default, not a choice
+            PREF["videoHd"] = "on"
         if "size_hdmi" not in d:                 # first run after the split: inherit the panel's size
             PREF["size_hdmi"] = PREF["size"]
     except (OSError, ValueError, TypeError):
@@ -2367,7 +2372,21 @@ class App:
         save_ui()
 
     def page(self):
-        return self.stack[-1] if self.stack else self.views[self.view]
+        """The page on screen: the stack's top, the side menu's hovered section (preloaded,
+        shown before Enter), or the current view."""
+        if self.stack:
+            return self.stack[-1]
+        if self.side_focus and self.pre:
+            mk = menu_keys()
+            h = self.pre.get(mk[self.side_sel]) if 0 <= self.side_sel < len(mk) else None
+            if h is not None:
+                return h
+        return self.views[self.view]
+
+    def key_page(self):
+        """The page keys go to: while the side menu has focus the menu owns them (the
+        hovered section is only shown), so the view page, never the hovered one."""
+        return self.views[self.view] if self.side_focus and not self.stack else self.page()
 
     def push(self, p):
         if self._cap is not None:        # a hover builds the page; Enter pushes it
@@ -2578,6 +2597,8 @@ class App:
             except Exception:
                 pass
             self.video = None
+            if v.get("done"):
+                v["done"]()                  # the app's page goes back on the TV
             self.say("Video stopped")
             return
         v["stopping"] = True
@@ -2601,10 +2622,14 @@ class App:
             return
         if v.get("persistent"):             # the player lives on: stop only when the file ends
             try:
-                if v["ipc"].get("eof-reached", .3):   # a busy GL init must not freeze the app
-                    v["ipc"].cmd("stop")
+                gone = v["proc"] is None or v["proc"].poll() is not None
+                if gone or v["ipc"].get("eof-reached", .3):   # a busy GL init must not freeze the app
+                    if not gone:
+                        v["ipc"].cmd("stop")
                     self.video = None
                     self.dirty = True
+                    if v.get("done"):
+                        v["done"]()
             except Exception:
                 pass
             return
@@ -2933,7 +2958,8 @@ class App:
 
     def key(self, k, shift=False):
         """False = quit."""
-        p = self.page()
+        # a hovered side-menu section is only shown: keys go to the side menu, not into it
+        p = self.key_page()
         self.dirty, self.last = True, time.time()
         if k != "esc":
             self.ask = 0
@@ -3002,7 +3028,7 @@ class App:
                 else:
                     self.say("The side panel is on the HDMI screen")
                 return True
-        if self.video and not getattr(self.page(), "typing", False) and self.video_keys(k):
+        if self.video and not getattr(p, "typing", False) and self.video_keys(k):
             return True                  # a video left playing keeps M/K/L/J
         if k == "esc" and not self.stack and time.time() < self.ask:
             return False                 # a second Esc within three seconds quits

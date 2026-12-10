@@ -588,6 +588,15 @@ def _paint_text(td, r):
     td.text((x, 0), t, font=fnt, fill=r[4])
 
 
+def _sel_tile(tile, mask):
+    """A row of the marked block: the tile with its background in the highlight colour."""
+    img = tile[0].copy()
+    if not display.recolor(img, (0, 0, img.width, img.height), cs.BG, cs.SEL):
+        img = Image.new("RGB", tile[0].size, cs.SEL)     # no native helper: through the mask
+        img.paste(tile[0], (0, 0), _mask_of(tile, mask))
+    return img
+
+
 def _head_tile(r):
     img = Image.new("RGB", (cs.W, r[1]), cs.BG)
     _paint_head(cs.FastDraw(img), r)
@@ -671,18 +680,26 @@ def entry_draw(self, d):
             break
         if r[1] <= page and y + r[1] > end:      # a text row must fit whole
             break
-        if on:                                   # the whole block is highlighted, not just its header
+        fast = on and r[2] in "th" and display.can_recolor()   # a cached highlighted tile
+        if on and not fast:                      # the whole block is highlighted, not just its header
             d.rectangle((0, y, cs.W - 1, y + r[1] - 1), fill=cs.SEL)
             d.rectangle((0, y, 2, y + r[1] - 1), fill=cs.CODE)
-        if r[2] == "t":
-            key = ("t", r[1], r[3], r[4], bool(r[5]))
-            tile = _tile(self, key, lambda r=r: _text_tile(r))
-            _blit(d, tile, 0, y, ("rc", y) + key + (on,), lambda r=r: _text_mask(r), over=on)
-        elif r[2] == "h":
-            key = ("h", r[1], r[3], _avw())          # the avatar column is part of the tile
-            tile = _tile(self, key, lambda r=r: _head_tile(r))
-            _blit(d, tile, 0, y, ("rc", y) + key + (on,), lambda r=r: _head_mask(r), over=on)
-            _head_avatar(self, d, r[5] if len(r) > 5 else "", y, r[1])
+        if r[2] in "th":
+            if r[2] == "t":
+                key = ("t", r[1], r[3], r[4], bool(r[5]))
+                build, mask = (lambda r=r: _text_tile(r)), (lambda r=r: _text_mask(r))
+            else:
+                key = ("h", r[1], r[3], _avw())      # the avatar column is part of the tile
+                build, mask = (lambda r=r: _head_tile(r)), (lambda r=r: _head_mask(r))
+            tile = _tile(self, key, build)
+            if fast:                             # a plain paste of the recoloured copy, then the bar
+                tile = _tile(self, key + ("sel",), lambda t=tile, m=mask: _sel_tile(t, m))
+                _blit(d, tile, 0, y, ("rc", y) + key + (on,), mask)
+                d.rectangle((0, y, 2, y + r[1] - 1), fill=cs.CODE)
+            else:
+                _blit(d, tile, 0, y, ("rc", y) + key + (on,), mask, over=on)
+            if r[2] == "h":
+                _head_avatar(self, d, r[5] if len(r) > 5 else "", y, r[1])
         elif r[2] == "i":
             self.app.img.paste(r[3], (5, y))
             d.touch((5, y, 5 + r[3].width, y + r[3].height), ("i", id(r[3])))
@@ -704,25 +721,31 @@ cs.User.covers_body = False         # the profile page draws only text
 cs.Entry.draw = entry_draw
 
 
+WARM_BELOW, WARM_ABOVE = 3, 1   # idle-built rows: a held key then mostly hits the cache
+
+
 def list_prefetch(self):
-    """Build the tile of the row just below the view while idle: a page step then has it."""
+    """Build one missing tile near the view while idle (the rows below first, then above)."""
     if _full() or not self.items or not self.loaded or self.busy or self.err:
         return False
     rh = row_h()
     n = max(1, (cs.BOT - cs.TOP) // rh)
-    key = cs.look()
-    i = self.tops.get(key, self.top) + n
-    if i >= len(self.items):
-        return False
-    it = self.items[i]
-    row = self.rowof(it)
-    _, tw, song = _geo(self, it, rh)
-    ax = _ax(self, it, rh)
-    k = (row, tw, ax, rh, song)
+    top = self.tops.get(cs.look(), self.top)
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is None or k not in got[0]:        # not built yet: build it now, off the key path
-        _tile(self, k, lambda: _list_tile(row, rh, tw, ax, song))
-    return True
+    order = list(range(top + n, top + n + WARM_BELOW)) + \
+        list(range(top - 1, top - 1 - WARM_ABOVE, -1))
+    for i in order:
+        if not 0 <= i < len(self.items):
+            continue
+        it = self.items[i]
+        row = self.rowof(it)
+        _, tw, song = _geo(self, it, rh)
+        ax = _ax(self, it, rh)
+        k = (row, tw, ax, rh, song)
+        if got is None or k not in got[0]:    # not built yet: build it now, off the key path
+            _tile(self, k, lambda: _list_tile(row, rh, tw, ax, song))
+            return True
+    return False
 
 
 cs.List.prefetch = list_prefetch
