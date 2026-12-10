@@ -1266,7 +1266,12 @@ def _hd_start(screens, keys=None, app=None, other=None):
              "--idle=yes", "--keep-open=yes", "--force-window=immediate",
              "--image-display-duration=inf",
              "--vo=gpu", "--gpu-context=drm", "--gpu-api=opengl",
-             "--drm-device=/dev/dri/card0", "--drm-draw-surface-size=854x480",
+             "--drm-device=/dev/dri/card0",
+             # the same mode and draw surface the working HDMI path pins: a 1080p TV mode
+             # does not fit the 64 MB CMA and then nothing is ever drawn
+             "--drm-mode=1280x720", "--drm-draw-surface-size=854x480",
+             "--profile=fast", "--fbo-format=rgb8",
+             "--background-color=#%02x%02x%02x" % tuple(cs.BG),
              "--pause=yes",
              "--osd-level=0", "--osc=no", "--osd-bar=no",
              "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
@@ -1459,7 +1464,7 @@ def _play_hd(screens, keys, app, url, title):
             if k == "v":
                 continue
             _load_key(app, screens, other, k)
-        if ipc.get("video-params/w") and (ipc.get("demuxer-cache-time") or 0) > READY:
+        if ipc.get("video-params/w", .3) and (ipc.get("demuxer-cache-time", .3) or 0) > READY:
             _vlog("hd buffer ready")
             break
     ipc.send("set_property", "pause", False)
@@ -1475,6 +1480,11 @@ def _play_hd(screens, keys, app, url, title):
                 shown = True
                 _vlog("hd first time-pos %.1f" % pos)
                 _vphase("hd_first_time_pos", pos=round(pos, 2))
+            if not playing and not shown and now - t0 > 30:
+                _vlog("hd never played (%.0fs)" % (now - t0,))
+                app.say("The video did not play")
+                ipc.cmd("stop")
+                return
             if ipc.get("eof-reached", .5):
                 break
             if playing and other is not None \

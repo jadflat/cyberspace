@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.2
+
+- **The package installs the whole app again:** 0.8.1 shipped without `resolver.py`, so an
+  install from the store could not start (the app imports it at launch). The intro's
+  `modem.wav` was missing from the package too, which silenced the opening. Both are in the
+  package now, and a test install of the `.deb` is part of the release check.
+- **A repeat video starts at once.** The resolver keeps its last answers for 20 minutes, so
+  reopening a post, or scrolling back to a row you looked at, costs no resolve at all (0.000 s
+  on the board, was 3.5-8.5 s). A row you scrolled past is kept too, so coming back to it is
+  instant.
+- **The rows below the highlighted one resolve in the background**, one at a time and only while
+  the row you are on has nothing going, so opening the next row costs no resolve and never makes
+  `V` queue behind a row that is merely on screen. A row whose resolve fails is left alone for
+  90 s instead of being retried every couple of seconds.
+- **Watching and Saved rows prefetch too** (they are only a post id, their post is fetched for
+  the row), and so do the rows below them: a song's audio now starts from the urls the prefetch
+  already resolved instead of running yt-dlp again - that second yt-dlp run was what starved
+  mpv and made the first frame take 14 s on a song post (now 1.1 s).
+- **HDMI video plays again.** A cold player was started without mpv's cache options, so a
+  paused `vo=null` player never demuxed: the app waited out its 40 s cap and said "The video did
+  not load". It now gets the same cache and demuxer limits as the idle player, and the readiness
+  probes use short timeouts so a busy player cannot freeze the loop for minutes.
+- Panel, measured on the board with the same post: V to first frame **0.64 s** after a moment on
+  the row, **1.11 s** when you scroll to it and press V at once (was 14.7 s). HDMI: **13.3 s**,
+  of which 5.6 s is starting mpv and 5.0 s is the vc4 GL init.
+
 ## 0.8.1
 
 - **Tab leaves a post:** inside an entry `Tab` goes back like Esc (at the top level it still

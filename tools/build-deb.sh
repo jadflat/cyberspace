@@ -31,9 +31,10 @@ install -d "$STAGE/DEBIAN" \
            "$STAGE/usr/share/APPLaunch/share/images" \
            "$STAGE/usr/share/doc/$PKG"
 
-for f in cs.py ui.py more.py display.py rain.py intro.py cyberspace.py tiles.py cz.py help.py cache.py viewer.py unread.py threads.py find.py czmulti.py czmultid.py avatar.py; do
+for f in cs.py ui.py more.py display.py rain.py intro.py cyberspace.py tiles.py cz.py help.py cache.py viewer.py unread.py threads.py find.py czmulti.py czmultid.py avatar.py resolver.py; do
     install -m 644 "$f" "$STAGE/usr/share/$PKG/$f"
 done
+install -m 644 modem.wav "$STAGE/usr/share/$PKG/modem.wav"   # the intro's dial-up handshake
 install -m 644 native/libczfast.so "$STAGE/usr/share/$PKG/libczfast.so"
 install -m 755 packaging/cyberspace "$STAGE/usr/bin/cyberspace"
 install -m 644 packaging/cyberspace.desktop "$STAGE/usr/share/APPLaunch/applications/cyberspace.desktop"
