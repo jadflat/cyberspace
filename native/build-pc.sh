@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 
-ZIG="/c/Users/user0/AppData/Local/Microsoft/WinGet/Packages/zig.zig_Microsoft.Winget.Source_8wekyb3d8bbwe/zig-x86_64-windows-0.17.0/zig.exe"
+ZIG="${ZIG:-zig}"        # zig on PATH, or set ZIG
 
 echo "+ $ZIG cc -target x86_64-windows-gnu -O2 -shared -o czfast.dll czfast.c"
 if "$ZIG" cc -target x86_64-windows-gnu -O2 -shared -o czfast.dll czfast.c; then
