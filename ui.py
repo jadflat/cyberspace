@@ -1382,7 +1382,14 @@ def _hd_show(app, screens):
 
 
 def _play_hd(screens, keys, app, url, title):
+    """Try the persistent HDMI player; True once it has a picture, False to fall back."""
+    _play_hd_run(screens, keys, app, url, title)
+    return bool(HD.pop("shown", False))
+
+
+def _play_hd_run(screens, keys, app, url, title):
     """The HDMI video path: load into the persistent player (no per-video GL init)."""
+    HD["shown"] = False
     other = screens.panel
     if other is not None:                     # the free screen keeps the app while it loads
         try:
@@ -1484,6 +1491,7 @@ def _play_hd(screens, keys, app, url, title):
             playing = isinstance(pos, (int, float)) and not ipc.get("pause", .5)
             if playing and not shown:
                 shown = True
+                HD["shown"] = True
                 _vlog("hd first time-pos %.1f" % pos)
                 _vphase("hd_first_time_pos", pos=round(pos, 2))
             if not playing and not shown and now - t0 > 30:
@@ -1569,7 +1577,14 @@ def _play_video(screens, keys, app, url, title="", screen=None):
             pass
     name = video_screen(screens, screen)
     if name == "hdmi" and cs.PREF.get("videoHd") == "on":
-        return _play_hd(screens, keys, app, url, title)   # the persistent player
+        if _play_hd(screens, keys, app, url, title):
+            return
+        _vlog("hd fallback to the cold player")   # the persistent player had no picture
+        _hd_stop(screens)
+        try:
+            screens.sync(time.time())
+        except Exception:
+            pass
     dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
     try:
         # Paint the loading page first: taking the warm player and resolving can both take
