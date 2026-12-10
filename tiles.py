@@ -246,6 +246,8 @@ def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0, song=False):
     if sel:
         td.rectangle((0, oy, cs.W - 1, oy + rh - 2), fill=cs.SEL)
     ccols, pcols = _row_cols(tw, ax)
+    while r.startswith("#") and ccols - len(r) - 1 < len(h):     # the name wins over the topic tags
+        r = r.split(" ", 1)[1].lstrip() if " #" in r.split("  ", 1)[0] else r.split("  ", 1)[-1]
     lines = max(1, (rh - 4) // cs.LH - 1)        # as many as the row really holds
     xr = cs.W - 5 - tw - td.textlength(r, font=cs.F)
     td.text((5, oy + 1), h[:max(1, ccols - len(r) - 1)], font=cs.FB, fill=cs.CODE)

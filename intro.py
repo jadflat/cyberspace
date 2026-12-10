@@ -14,8 +14,7 @@ import cs
 _proc = None
 WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modem.wav")
 
-# modem.wav is the recording cut to ~19.7 s (research_notes/audio/modem-27s.wav is the
-# whole one): the dial and one ring (0-7.5 s), the first handshake (7.5-11.6 s), the last
+# modem.wav is a dial-up recording cut to ~19.7 s: the dial and one ring (0-7.5 s), the first handshake (7.5-11.6 s), the last
 # negotiation (11.6-19.4 s), then quiet: connected.  WARP maps the sound's seconds onto the
 # 26 s timeline that PHASES and the letter locks use.
 SCALE = 0.5        # no sound: the short intro runs the timeline twice as fast, as before

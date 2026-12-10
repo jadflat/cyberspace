@@ -17,3 +17,8 @@ dist/
 nul
 intro_preview/
 c64/build/
+
+# local notes, reports and experiments (not published)
+dev/
+NUL
+intro_preview/

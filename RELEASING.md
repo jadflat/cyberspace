@@ -13,21 +13,27 @@ One version, three places:
 Bump all three, then `CHANGELOG.md`.
 
 The app version, the package `Version:` and the store manifest all carry the
-same string (`0.7.3`); a later update must be strictly higher. If a packaging-only
+same string; a later update must be strictly higher. If a packaging-only
 fix ever needs a Debian revision, add it to the package and record it in the
 submission, but leave the manifest on the upstream version.
 
 ## 2. Test
 
 ```sh
-python -B test.py /tmp/cztest hd        # ok hd 119
-python -B test.py /tmp/cztest panel     # ok panel 118
-python native/test_czfast.py            # 15/15 on the PC DLL
-python perf/runloop/test_run.py         # headless run-loop smoke
+python -B tests/test.py /tmp/cztest hd      # ok hd 125
+python -B tests/test.py /tmp/cztest panel   # ok panel 125
+python tests/test_resolver.py               # ok 92
+python tests/test_media.py                  # ok 25
+python tests/test_avatar.py                 # ok 68
+python tests/test_paneljobs.py              # PASS
+python native/test_czfast.py                # OK
+python3 tests/test_run.py                   # Linux: headless run-loop smoke
 ```
 
-On the device, with the launcher closed for the screens and the app stopped:
-`python3 -B test.py /tmp/cztest hd` (Pillow 11.1.0), then restart the app.
+On the device, stop the app first, then run `python3 -B tests/test.py /tmp/cztest hd`.
+
+Regenerate the README pictures with `python tools/shots.py screenshots` and
+`python tools/intro_gif.py` when the look changes.
 
 ## 3. Build the package
 
@@ -78,7 +84,7 @@ release). Screenshots and the icon are already in `screenshots/` and
 - The manifest is `packaging/app-builder.json`; screenshots are `screenshots/*.png`
   (exactly 320×170), the icon `packaging/cyberspace.png` (256×256).
 - Check the share code (`CYBR`) and the name are still free immediately before
-  submitting — a local check cannot reserve them.
+  submitting (a local check cannot reserve them).
 - Publishing goes through the official AppBuilder `czdev publish --deb <file>`
   (it uploads the binary to a release and opens the metadata PR), or a manual PR
   with the `.deb` + manifest to `CardputerZero/packages`. Both are write

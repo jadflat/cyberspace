@@ -1225,6 +1225,66 @@ class SideMenuAdd(Menu):
             self.app.say("Side menu full" if len(cs.menu_keys()) >= cs.MENU_MAX else "No more apps")
 
 
+class MenuSetup(Menu):
+    """After the first log in: tick the eight side-menu entries, in the order they are ticked.
+
+    Enter ticks or unticks; Tab (or the Done row) saves; Esc keeps the default eight.
+    The order can be changed later in Display > Side Menu."""
+    def __init__(self, app):
+        super().__init__(app, "", [], keep=True)
+        tab = menu_table()
+        self.keys = [k for k in cs.MENU_KEYS if k in tab]
+        self.labels = {k: tab[k][0] for k in self.keys}
+        self.pick = [k for k in cs.MENU_DEFAULT if k in tab]
+        self.fill()
+
+    def fill(self):
+        rows = []
+        for k in self.keys:
+            n = self.pick.index(k) + 1 if k in self.pick else 0
+            rows.append((("%d " % n if n else "  ") + self.labels[k], None))
+        rows.append(("Done", None))
+        self.items = rows
+        self.title = f"Pick your side menu {len(self.pick)}/{cs.MENU_MAX}"
+        cs.PREF["menu"] = list(self.pick)      # the HDMI side panel shows the picks as they change
+        self.app.restyle()
+        self.app.dirty = True
+
+    def hint(self):
+        return "Enter tick/untick  Tab done  Esc default"
+
+    def finish(self, keys):
+        cs.set_menu(keys)
+        cs.PREF["menuPick"] = "1"
+        cs.save_ui()
+        self.app.pop(self)
+        self.app.restyle()
+        self.app.say("Side menu saved  Display > Side Menu changes it")
+
+    def key(self, k):
+        if k == "tab" or (k == "enter" and self.sel == len(self.keys)):
+            if not self.pick:
+                self.app.say("Pick at least one")
+                return True
+            self.finish(self.pick)
+            return True
+        if k == "esc":
+            self.finish(cs.MENU_DEFAULT)
+            return True
+        if k == "enter":
+            key = self.keys[self.sel]
+            if key in self.pick:
+                self.pick.remove(key)
+            elif len(self.pick) >= cs.MENU_MAX:
+                self.app.say(f"Up to {cs.MENU_MAX}: untick one first")
+                return True
+            else:
+                self.pick.append(key)
+            self.fill()
+            return True
+        return super().key(k)
+
+
 class FilterPage:
     """The / filter over the current list; Esc clears, then closes and restores."""
     typing = True

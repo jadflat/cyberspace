@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.8
+
+- **Pick your side menu at the first login:** tick up to eight sections; Esc keeps the
+  standard eight. Display > Side Menu still changes it later.
+- On the built-in screen, a feed row with a picture keeps the author's name and drops
+  topic tags first.
+- A setup guide (docs/SETUP.md), new screenshots and GIFs.
+
 ## 0.8.7
 
 - **Audio Out is in Settings**, at the top, not under Display. It works offline too.

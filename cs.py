@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.8.7"
+VERSION = "0.8.8"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which
@@ -114,10 +114,11 @@ KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the print
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
         "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
         "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on", "avatars": "on",
-        "videoHd": "on",                     # the persistent HDMI player (reports/handover_2026-12-10_hdmi_instant.md)
+        "videoHd": "on",                     # the persistent HDMI player
         "videoHdPick": "",                   # "1" once chosen in Settings: before 0.8.4 "off" was only the default
         "videoSkipBlack": "on",              # start a video after its all-black opening (up to 3 s)
-        "audio": "auto"}
+        "audio": "auto",
+        "menuPick": ""}                      # "1" once the side menu was picked after the first log in
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 WARM_ITEMS = 120                                    # feed items cached while the intro plays
@@ -2212,6 +2213,9 @@ class Login:
                     self.err = err
                 else:
                     self.app.start()
+                    if PREF.get("menuPick") != "1":      # the first log in: pick the side menu
+                        import more
+                        self.app.push(more.MenuSetup(self.app))
             self.app.job(lambda a: a.login(em, pw), done)
         return True
 

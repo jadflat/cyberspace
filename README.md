@@ -1,142 +1,143 @@
 # Cyberspace
 
-A reader and writer for **cyberspace.online** on the M5Stack **Cardputer Zero**:
-the feed, topics, notices, saved posts, long entries, replies, C-Mail and cIRC —
-on the built-in **320×170** panel and a **1280×720** HDMI screen at the same time.
+A native client for [cyberspace.online](https://cyberspace.online) on the M5Stack
+**Cardputer Zero**. Read the feed, follow topics and notices, open long entries,
+reply, write, send C-Mail and chat in cIRC, on the built-in 320×170 screen and
+on an HDMI screen at the same time.
 
-![The opening](screenshots/intro.gif)
+<p align="center">
+  <img src="screenshots/intro.gif" alt="The dial-up opening" width="480">
+</p>
 
-![Feed on the Cardputer Zero](screenshots/feed.png)
-
-On HDMI (1280×720), the wide layout with the side bar:
-
-![Feed on HDMI](screenshots/hdmi-feed.png)
+| On the Cardputer Zero | On HDMI |
+|---|---|
+| ![Browsing on the panel](screenshots/browse.gif) | ![Browsing on HDMI](screenshots/hdmi-browse.gif) |
 
 ## Features
 
-- Feed, topics, notices, saved posts, user profiles and long entries (markdown,
-  code blocks, pictures, a picture viewer). Both feeds show a thumbnail for
-  picture and song posts (a song's is its YouTube picture), a post's pictures
-  load as it opens, and pictures are cached on disk (Display shows the size and
-  can clear it).
-- Profile pictures are read from Firebase with your own token and dithered in the
-  theme's two colours beside entry author names and on profiles (Display > Avatars).
-- Reply, write a post, C-Mail and cIRC chat; replies are threaded, unread feed
-  posts get a dot, and `/` filters any list.
-- Works offline for ten minutes on the last answers, and autosaves drafts.
-- Two-app mode: with the `czmulti` broker running, another app can share the
-  two screens; `Alt+Tab` moves the keyboard and the version dot shows who has
-  it. Without the broker nothing changes.
-- Both screens live at once: the panel keeps the text UI, HDMI gets the wide
-  layout with a side bar. Each screen has its own text size (fifteen steps on
-  the panel, ten on the HDMI, up to 34 px there).
-- The **More** tab is a section grid (Discussions, Interests, Notices, Saved,
-  Forums, Following, Friends, Watching, Mail, Chat, My guilds, Notes, Programs,
-  New entry, Me, Search, Display, Settings) so the whole site is one key away.
-- Remembers the account, the theme (16), the text sizes, the last view and the
-  arrow-key remap.
+- **The whole site, from the keyboard.** Feed, topics, notices, saved entries,
+  forums, following, friends, watched threads, C-Mail, cIRC chat, guilds, notes,
+  programs, profiles and search.
+- **Two screens at once.** The panel keeps a compact layout. An HDMI screen gets
+  a wide layout with a side menu, and each screen has its own text size.
+- **Long entries read well.** Markdown, code blocks, quotes, lists and pictures.
+  A picture viewer zooms and pans, and threaded replies are indented.
+- **Media.** Songs and YouTube links play on the device. Videos play full screen
+  on HDMI and start in about a second.
+- **Your side menu.** Pick the eight sections you use most when you first log in,
+  and change them any time. Keys `1`–`8` open them.
+- **Sixteen themes**, from VT320 amber to C64 blue.
+- **Rides out a dropped connection.** Recent pages are kept on disk, and unsent drafts are kept.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Feed](screenshots/feed.png) | ![Entry](screenshots/entry.png) |
+| ![Sections](screenshots/more.png) | ![Chat](screenshots/chat.png) |
+| ![Notices](screenshots/notices.png) | ![Writing an entry](screenshots/compose.png) |
+
+![The feed on HDMI](screenshots/hdmi-feed.png)
+
+![An entry on HDMI](screenshots/hdmi-entry.png)
+
+<p align="center">
+  <img src="screenshots/themes.gif" alt="Themes" width="320">
+  <img src="screenshots/menupick.gif" alt="Picking the side menu" width="320">
+</p>
 
 ## Install
 
-The release ships as a Debian package (the Cardputer Zero store format):
+Download the latest `.deb` from
+[Releases](https://github.com/jadflat/cyberspace/releases/latest) and install it on
+the Cardputer Zero:
 
 ```sh
-sudo apt install ./cyberspace_0.8.0_arm64.deb
+sudo apt install ./cyberspace_<version>_arm64.deb
 ```
 
-The app then appears as **Cyberspace** in APPLaunch. It needs `python3`,
-`python3-pil` (Pillow) and `fonts-dejavu-core`, which the package declares.
+**Cyberspace** then appears in the launcher. The
+[setup guide](docs/SETUP.md) covers the first start, logging in, HDMI, Bluetooth
+audio and updating.
 
-Manual install without the package manager: copy the folder to
-`/usr/share/cyberspace`, the wrapper to `/usr/bin/cyberspace`, and the
-`.desktop` + icon into `/usr/share/APPLaunch/`.
+You need an account on [cyberspace.online](https://cyberspace.online); accounts
+are made on the website.
 
-## Controls
+## Keys
 
-| Key | What |
+| Key | Action |
 |---|---|
-| `Tab` | the side menu takes up/down (the five views switch as it scrolls); `Tab` again goes back across |
-| `1`–`2` / `3`–`4` | panel / HDMI text size down-up |
-| `5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
-| `6` / `7` | system volume down / up (JBL, HDMI or built-in, as Audio Out says) |
-| `1`–`8` while the side menu is focused | open that entry, in the order the side bar lists it |
-| `S` | show / hide the HDMI side panel in a list (also Display → Side Panel); in an entry it saves the thread |
-| `B` / `S` | save (bookmark) in an entry |
-| `W` | watch / stop watching the thread |
-| `H` / `E` | show / hide warned or NSFW text |
-| `J` / `M` | play-stop / pause (audio; while a video player is up, `M` pauses it and `J` stops it) |
-| `K` / `L` | rewind / forward 10 s (audio; video while the player is up) |
-| `V` | play the entry's video (a song plays its audio first; `V` again opens the video) |
-| `Esc` while a video plays | leave it playing and keep reading; `J` stops it |
-| `Home` / `End` | jump to the top / bottom of the current list, entry, text or help page (the device has no Home key: `T` returns to the top of the Feed from anywhere, except while typing or in chat) |
-| `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
-| `/` | filter the current list by any words in its rows (Esc clears, then closes) |
-| `I` | open the picture viewer over every picture in the entry (arrows, ± zoom); they load on demand |
-| arrows + `Enter` | move around the More section grid and open a section |
-| `Up` `Down` `Left` `Right` | move, page, scroll; hold to repeat |
-| `F` `X` `Z` `C` | the printed arrow keys, without Fn, hold to repeat; they type normally while writing |
-| `Enter` | open / choose |
-| `N` | write a post (in the Feed) |
-| `R` | refresh |
-| `P` | profile |
-| `M` | menu |
-| `Fn+1` / `Fn+2` | panel text size down / up |
-| `Fn+3` / `Fn+4` | HDMI text size down / up |
-| `Fn+5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
-| `Alt+Tab` | switch the keyboard between the two apps (two-app mode) |
-| `Alt+Delete` | swap screens between the two apps (two-app mode) |
-| `Esc` | back; at the top level, `Esc` twice quits |
+| Arrows (`Fn` + arrows, or `F` `X` `Z` `C`) | Move, scroll, page |
+| `Enter` | Open |
+| `Esc` | Back. At the top level, `Esc` twice quits |
+| `Tab` | Next view. With HDMI: move into the side menu and back |
+| `1`–`8` (side menu focused) | Open that side menu entry |
+| `N` | Write an entry |
+| `R` | Refresh |
+| `P` | Profile |
+| `M` | Menu |
+| `/` | Filter the current list |
+| `T` | Back to the top of the Feed |
+| `S` | Save the entry you are reading. In a list: show or hide the HDMI side menu |
+| `Del` | Remove from Saved |
+| `W` | Watch the thread |
+| `I` | Picture viewer |
+| `V` | Play the entry's video or song |
+| `J` / `M` | Stop / pause the playing song or video |
+| `K` / `L` | Rewind / forward 10 s |
+| `H` / `E` | Show / hide content-warned text |
+| `Fn`+`1` / `Fn`+`2` | Panel text smaller / bigger |
+| `Fn`+`3` / `Fn`+`4` | HDMI text smaller / bigger |
+| `5` | Show or hide the HDMI side menu |
+| `Home` / `End` | Top / bottom of a list |
+| `6` / `7` | Volume down / up |
+| `?` | Every shortcut, on the Help page |
 
-The HDMI screen is detected at start; plugging it in later switches to it
-automatically. The panel always stays live.
+While writing, `Enter` starts a new line, `Tab` sends and `Esc` cancels. The
+printed arrow keys can be remapped in **Display > Arrow Keys**.
 
-## Build
+## Building from source
 
-The app is Python 3 + Pillow, with one small C helper for the key path.
-On the device (or any aarch64 Debian host):
+The app is Python 3 with Pillow, plus a small C helper for drawing. On the
+Cardputer Zero (or any arm64 Debian):
 
 ```sh
 cc -O3 -fPIC -shared -o native/libczfast.so native/czfast.c
-sh tools/build-deb.sh            # writes dist/cyberspace_<ver>_arm64.deb
+sh tools/build-deb.sh            # writes dist/cyberspace_<version>_arm64.deb
 ```
 
-The package depends on the distribution's Pillow; the C helper is built from
-`native/czfast.c` and shipped as `libczfast.so`. On the PC the same file is
-built as a DLL by `native/build-pc.sh` for the tests.
-
-## Tests
+Run the tests on a PC with Python 3 and Pillow:
 
 ```sh
-python test.py /tmp/cztest hd        # ok hd 119
-python test.py /tmp/cztest panel     # ok panel 118
-python native/test_czfast.py         # 15/15 (PC DLL)
-python perf/runloop/test_run.py      # headless ui.run smoke
+python tests/test.py out hd       # the HDMI layout, against a mock API
+python tests/test.py out panel    # the panel layout
+python tests/test_resolver.py
+python tests/test_media.py
+python tests/test_avatar.py
+python tests/test_paneljobs.py
+python native/test_czfast.py
+python3 tests/test_run.py         # Linux only
 ```
 
-`test.py` is an off-screen run against a mock API: it checks every page, the
-difference between incremental and full frames, the rain masks, the tile cache,
-the scroll shift and the per-screen view state.
+The tests use a mock of the API: no account and no network. `tools/shots.py`
+renders the screenshots and GIFs in this README from invented demo data.
 
-## Repository layout
-
-| Path | What |
+| Path | Contents |
 |---|---|
-| `cs.py` | API client, models, Lists/Entries/Compose, `FastDraw`, text composer |
-| `ui.py` | the dual-screen loop, layout, keys, rain transitions |
-| `more.py` | chat, C-Mail, menus, themes, settings, `/` filter, arrow-key remap |
-| `display.py` | DRM/fbdev output (KMS panel + HDMI), damage send, in-place packers |
-| `tiles.py` | row-tile cache and the one-row scroll shift |
-| `cache.py` | 10-minute GET cache + offline stale fallback |
-| `unread.py` | read store behind the feed dots |
-| `threads.py` | reply indentation |
-| `viewer.py` | the picture viewer |
-| `find.py` | the local list filter |
-| `help.py` | the `?` shortcut page |
-| `native/czfast.c` | compose / pack / copy / recolour helpers |
-| `perf/` | prototypes and benchmarks (not imported by the app) |
-| `reports/`, `research_notes/` | the 60 fps study |
+| `cs.py` | API client, pages, text layout |
+| `ui.py` | the two-screen loop, layout, keys |
+| `more.py` | menus, settings, chat, C-Mail, themes |
+| `display.py` | panel and HDMI output |
+| `tiles.py` | the list row cache |
+| `intro.py` | the opening |
+| `native/` | the C drawing helper |
+| `packaging/` | Debian package and store manifest |
+| `tests/` | off-screen tests |
+| `tools/` | package build, release and screenshot scripts |
 
 ## Licence
 
-MIT — see `LICENSE`. Third-party components and their licences are listed in
-`THIRD_PARTY_NOTICES.md`.
+MIT. See [LICENSE](LICENSE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Cyberspace is an independent client, not made by cyberspace.online.
