@@ -4,15 +4,18 @@
   "app_name": "Cyberspace",
   "bin_name": "cyberspace",
   "store": {
-    "summary": "Read, reply and write on cyberspace.online from the Cardputer Zero.",
+    "summary": "Read, reply and write on cyberspace.online, on the panel and on HDMI.",
     "categories": [
+      "Radio & Comms",
       "Lifestyle"
     ],
     "screenshots": [
       "screenshots/feed.png",
       "screenshots/entry.png",
+      "screenshots/notices.png",
+      "screenshots/chat.png",
       "screenshots/compose.png",
-      "screenshots/more.png"
+      "screenshots/menupick.png"
     ],
     "icon": "packaging/cyberspace.png",
     "license": "MIT",
@@ -30,7 +33,7 @@
       "background_service": false,
       "external_display": true
     },
-    "description": "A native client for cyberspace.online on the Cardputer Zero. Read the feed, topics, notices and saved posts; open long entries with markdown, code blocks and pictures; reply, write a post, send C-Mail and join cIRC rooms. The 320x170 panel and a 1080p HDMI screen are driven at the same time, each with its own text size. Network use is cyberspace.online, its image CDN, and the media hosts of links in posts (such as YouTube), which are fetched ahead while a post is open; the HDMI output is the only external display.",
+    "description": "A full cyberspace.online client for the Cardputer Zero keyboard. Read the feed, topics, notices, forums and saved entries; open long entries with markdown, code blocks, quotes and pictures; reply, write, send C-Mail and talk in cIRC chat rooms.\n\nPlug in an HDMI screen and the app shows on both screens at once: a compact layout on the 320x170 panel and a wide layout with a side menu on the TV, up to 1080p, each with its own text size. Songs and YouTube links in entries play on the device, and videos play full screen on HDMI.\n\nAfter the first login you pick the eight sections for your side menu. Sixteen themes, from VT320 amber to C64 blue. Press ? for every shortcut.\n\nYou need a cyberspace.online account, made on the website. The app keeps only the session token on the device, never the password. Network use: cyberspace.online, its picture host, and the media hosts of links in entries (such as YouTube). External display: the HDMI output. Setup guide: https://github.com/jadflat/cyberspace/blob/main/docs/SETUP.md\n\nAn independent client, not made by cyberspace.online.",
     "source_repo": "https://github.com/jadflat/cyberspace"
   }
 }
