@@ -679,8 +679,8 @@ def _load_key(app, screens, other, k):
     Never raises (a page's error must not leak the resolver) and never starts a second
     video: a V pressed meanwhile is dropped."""
     _read_layout(app, screens)               # keys are read on the primary screen's layout
-    if k == "v":                             # a video is loading: V must not open its screen menu
-        return
+    if k in ("v", "esc"):                    # a video is loading: V must not open its menu and
+        return                               # Esc must not arm the quit (the load is slow)
     try:
         ok = app.key(k, False)
     except Exception as e:
@@ -942,7 +942,10 @@ def _warm_start():
         pass
     try:
         argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-                "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
+                "--idle=yes", "--vo=null", "--pause=yes",
+                # no --gpu-context/--gpu-api here: with vo=null they only build a vc4 GL
+                # context, which holds ~30 MB of CMA for the whole session and starves
+                # every HDMI video (mpv picks the DRM context itself when vo=gpu is set)
                 "--osd-level=0", "--osc=no", "--osd-bar=no",
                 "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
                 "--audio-buffer=1",                            # a sleeping BT sink wakes in half the time
@@ -1253,6 +1256,7 @@ def _hd_start(screens, keys=None, app=None, other=None):
         return ipc
     _hd_stop(screens)
     if not screens.suspend("hdmi"):
+        _vlog("hd start: hdmi not ours to take")
         return None
     sock = _hd_sock()
     try:
@@ -1296,10 +1300,12 @@ def _hd_start(screens, keys=None, app=None, other=None):
         return True
 
     if not ipc.connect(alive=_hd_alive, tick=_tick):
+        _vlog("hd start: no socket")
         _hd_stop(screens)
         return None
     HD["ipc"] = ipc
     HD["at"] = time.time()
+    _vlog("hd start: ready")
     return ipc
 
 
