@@ -948,6 +948,10 @@ def _warm_start():
                 # every HDMI video (mpv picks the DRM context itself when vo=gpu is set)
                 "--osd-level=0", "--osc=no", "--osd-bar=no",
                 "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
+                # ready for a TV later: if this player is taken for an HDMI video, the mode
+                # and draw surface are already the ones that fit CMA (inert while vo=null)
+                "--drm-mode=1280x720", "--drm-draw-surface-size=854x480",
+                "--profile=fast", "--fbo-format=rgb8",
                 "--audio-buffer=1",                            # a sleeping BT sink wakes in half the time
                 "--cache=auto", "--cache-secs=20",              # a paused preload stays bounded
                 "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"]
@@ -1051,7 +1055,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
     loaded = lrep = None
     try:
         stop = []
-        got = None if name == "hdmi" else _warm_take(keys, app, screens, other, stop)
+        got = _warm_take(keys, app, screens, other, stop)   # any screen: the idle player is cheap
         if got is not None:                  # an idle mpv from earlier: no cold start now
             proc, ipc, loaded, lrep = got
         elif stop:                            # cancelled while connecting: do not restart
@@ -1384,13 +1388,16 @@ def _hd_show(app, screens):
 def _play_hd(screens, keys, app, url, title):
     """Try the persistent HDMI player; True once it has a picture, False to fall back."""
     _play_hd_run(screens, keys, app, url, title)
-    return bool(HD.pop("shown", False))
+    ok = bool(HD.pop("shown", False))
+    _vlog("hd done shown=%r" % (ok,))
+    return ok
 
 
 def _play_hd_run(screens, keys, app, url, title):
     """The HDMI video path: load into the persistent player (no per-video GL init)."""
     HD["shown"] = False
     other = screens.panel
+    _vlog("hd run enter url=%r" % (url[:40],))
     if other is not None:                     # the free screen keeps the app while it loads
         try:
             show(app, screens, other)
@@ -1400,6 +1407,7 @@ def _play_hd_run(screens, keys, app, url, title):
     res = getattr(app, "resolver", None)
     rep = _prefetch_rep(url, fmt)
     wait = rep is None and _prefetch_waiting(url, fmt)
+    _vlog("hd run rep=%r wait=%r res=%r" % (bool(rep), wait, res is not None))
     t0, last = time.time(), 0.0
     vurl = aurl = ""
     if rep is not None:
@@ -1456,6 +1464,7 @@ def _play_hd_run(screens, keys, app, url, title):
         return
     _vlog("hd resolved")
     ipc = _hd_start(screens, keys, app, other)
+    _vlog("hd start ipc=%r" % (ipc is not None,))
     if ipc is None:
         app.say("The video player did not start")
         return
@@ -1577,6 +1586,7 @@ def _play_video(screens, keys, app, url, title="", screen=None):
             pass
     name = video_screen(screens, screen)
     if name == "hdmi" and cs.PREF.get("videoHd") == "on":
+        _vlog("hdmi -> persistent player")
         if _play_hd(screens, keys, app, url, title):
             return
         _vlog("hd fallback to the cold player")   # the persistent player had no picture
