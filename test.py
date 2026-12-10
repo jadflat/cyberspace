@@ -1303,6 +1303,30 @@ finally:
 assert got is not None and got[0] is w, got
 assert U.WARM["proc"] is None
 
+# the list path: the highlighted row (not only an opened post) is what resolves ahead
+class _PL:
+    def __init__(self, items, sel=0):
+        self.items, self.sel = items, sel
+class _PLA:
+    def __init__(self, p):
+        self.p, self.resolver = p, _PRes()
+    def page(self):
+        return self.p
+rows = [post(7), post(8), post(9)]
+rows[1]["content"] = "listen https://youtu.be/row1"
+U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0,
+            chk=0.0, load_at=0.0)
+pl = _PLA(_PL(rows, 1))
+t = time.time()
+U._prefetch_tick(pl, t, sc)                    # first sight only starts the dwell
+assert not pl.resolver.asked, pl.resolver.asked
+U._prefetch_tick(pl, t + 0.1, sc)
+assert not pl.resolver.asked, pl.resolver.asked  # 0.2 s of dwell is not over yet
+U._prefetch_tick(pl, t + 0.3, sc)
+assert pl.resolver.asked == [("https://youtu.be/row1", U._prefetch_fmt(sc))], pl.resolver.asked
+assert not U._prefetch_rep("https://youtu.be/row1", U._prefetch_fmt(sc))  # not answered yet
+U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
+
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
 old_open = a.open_reply
