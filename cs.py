@@ -113,7 +113,7 @@ KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the print
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
         "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
         "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on", "avatars": "on",
-        "videoHd": "on",                     # the persistent HDMI player (a video starts in ~3 s)
+        "videoHd": "off",                    # the persistent HDMI player: experimental (see reports/handover_2026-12-10_hdmi.md)
         "audio": "auto"}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
