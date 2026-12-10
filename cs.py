@@ -10,7 +10,7 @@ R reply (to the marked one), B save, U author,
 I pictures, C show hidden, Enter = menu. More pages: more.py. Screens: ui.py.
 Writing: type, Enter = new line, Tab = send, Esc = cancel. The password is never kept, only the login token
 (~/.config/cardputerzero/cyberspace.json, readable by you only)."""
-VERSION = "0.8.2"
+VERSION = "0.8.3"
 import hashlib, html, http.client, io, json, os, queue, re, socket, ssl, subprocess, sys, threading, time
 import urllib.request
 from shutil import which as shutil_which

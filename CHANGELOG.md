@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.3
+
+- **Esc while a video loads no longer costs you the app.** During the resolve, the mpv start
+  and the first frame, Esc reached the page and armed "Esc again quits", so the next Esc
+  dropped the app to the launcher even though the video was still loading. Esc is now ignored
+  while a video loads, exactly as V already was. (Reported from the device: "loading screen
+  then launcher".)
+- **The idle player stops holding memory it never uses.** It was started with
+  `--gpu-context=drm --gpu-api=opengl` while its output was `vo=null`, which built a vc4 GL
+  context for nothing and held ~10-15 MB of CMA for the whole session. HDMI videos need that
+  memory: with it freed, the same video that stalled now reaches its first frame in ~10 s
+  (measured on the packaged build from this release).
+- **`videoHd` is a real preference** (default off) for the one-persistent-HDMI-player path.
+  `load_ui` had only adopted keys already in `cs.PREF`, so it could not be set from
+  `ui.json`; the player itself stays off until the CMA budget is understood.
+
 ## 0.8.2
 
 - **The package installs the whole app again:** 0.8.1 shipped without `resolver.py`, so an
