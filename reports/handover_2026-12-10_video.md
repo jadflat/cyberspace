@@ -6,7 +6,8 @@ Full path of this file:
 Repo: `C:\Users\user0\OneDrive\Documents\Arduino\CardputerZero\cyberspace`
 Board: `pi@192.168.2.200` (password `pi`), PuTTY at `C:\Program Files\PuTTY\` (`plink`, `pscp`).
 Board left: no app, no mpv, `cz-hdmi-mirror.service` active, CMA ~21 MB free, yt-dlp 2026.11.23,
-build `eb9cd094…` in **both** trees (`/usr/share/cyberspace`, `/home/pi/czapps/cyberspace`).
+build `eb9cd094…` in **both** trees (`/usr/share/cyberspace`, `/home/pi/czapps/cyberspace`),
+with `resolver.py` `55f24107…` (the cache) deployed to both on 2026-12-10 17:29.
 
 ## What shipped (committed, deployed, suite green)
 
@@ -103,4 +104,6 @@ cd "C:\Users\user0\OneDrive\Documents\Arduino\CardputerZero\cyberspace"
 
 `/tmp/vtest.mp4` (20 s 854x480 clip), `/tmp/apphd.py` (drives the real `play_video` with a local
 http URL; needs `python3 -m http.server 8099` in `/tmp`), `/tmp/probe4.py` (mpv GL-init timing +
-read_bytes), `/tmp/handtest.sh`, `/tmp/clean.sh`, `/tmp/look3.sh`, `/tmp/deno` (2.9.9).
+read_bytes), `/tmp/handtest.sh`, `/tmp/clean.sh`, `/tmp/look3.sh`, `/tmp/deno` (2.9.9),
+`/tmp/cache_probe.py` (the resolver cache: two real videos, cold/repeat/scroll-back — 45 s),
+`/tmp/test_resolver.py` + `/tmp/bres/` (the suite, run `python3 -B` there).
