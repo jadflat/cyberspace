@@ -261,6 +261,17 @@ class Resolver:
         hit = self._cache.get((str(url), str(fmt or "")))
         return bool(hit and time.time() < hit[0])
 
+    def urls(self, url):
+        """The cached {"v", "a"} for that url under any format, if still fresh, else None.
+
+        For a caller that wants the stream itself rather than one format's answer (the
+        audio player), so a prefetched link needs no yt-dlp run of its own."""
+        now = time.time()
+        for (u, _fmt), (expiry, rep) in self._cache.items():
+            if u == str(url) and now < expiry:
+                return dict(rep)
+        return None
+
     def close(self):
         """Stop the child; safe twice and when it was never started."""
         p, self._proc = self._proc, None

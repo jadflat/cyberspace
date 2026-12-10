@@ -1804,6 +1804,23 @@ class Entry:
                 seen.add(u)
         return out
 
+    def audio_url(self, src):
+        """The stream url for a YouTube link the resolver already holds, else None.
+
+        The video prefetch fills the resolver's cache for the post on top, so a song's
+        audio can start from that answer instead of paying a second yt-dlp run (5-9 s of
+        CPU here, which starves mpv when V follows J)."""
+        res = getattr(self.app, "resolver", None)
+        if res is None:
+            return None
+        try:
+            rep = res.urls(src)
+        except Exception:
+            return None
+        if not rep:
+            return None
+        return rep.get("a") or rep.get("v") or None
+
     def audio_toggle(self):
         """J: play the entry's audio (attachments and YouTube links), again to stop; each J plays the next."""
         if getattr(self.app, "audio", None):
@@ -1818,10 +1835,12 @@ class Entry:
             return
         kind, src, name = tracks[getattr(self, "track_i", 0) % len(tracks)]
         self.track_i = (getattr(self, "track_i", 0) + 1) % len(tracks)
+        known = self.audio_url(src) if kind == "yt" else None
 
         def fetch(a):
-            return (yt_url(src) if kind == "yt" else
-                    audio_get(src, lambda got, total: self.app.audio_progress(got, total))), kind
+            if kind != "yt":
+                return audio_get(src, lambda got, total: self.app.audio_progress(got, total)), kind
+            return (known or yt_url(src)), kind
 
         g = self.app.agen
 

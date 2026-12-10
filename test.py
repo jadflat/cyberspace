@@ -976,7 +976,42 @@ try:
     assert a.audio is None, "J did not stop it"
 finally:
     C.subprocess.Popen = _old_pop
+# a song's audio uses the resolver's answer when the prefetch already resolved that link
+class _UR:
+    def __init__(self, rep):
+        self.rep = rep
+    def urls(self, url):
+        return self.rep
+e7 = C.Entry(a, "p1", post(70))
+e7.e["content"] = "song https://youtu.be/au1"
+a.resolver = _UR({"v": "https://vv", "a": "https://aa"})
+assert e7.audio_url("https://youtu.be/au1") == "https://aa"
+a.resolver = _UR({"v": "https://vv", "a": ""})
+assert e7.audio_url("https://youtu.be/au1") == "https://vv"       # no audio track
+a.resolver = _UR(None)
+assert e7.audio_url("https://youtu.be/au1") is None               # not resolved yet: yt-dlp
+a.resolver = None
+assert e7.audio_url("https://youtu.be/au1") is None
+a.resolver = _UR({"v": "", "a": ""})
+assert e7.audio_url("https://youtu.be/au1") is None
+old_yt = C.yt_url
+def _boom(url):
+    raise AssertionError("yt-dlp must not run when the resolver has the urls")
+C.yt_url = _boom
+old_job, old_play = a.job, a.audio_play
+played = []
+a.job = lambda fn, done: done(fn(None), None)      # run the fetch on this thread
+a.audio_play = lambda url, kind, name: played.append(url) or True
+try:
     a.audio = None
+    a.resolver = _UR({"v": "https://vv", "a": "https://aa"})
+    e7.audio_toggle()
+finally:
+    C.yt_url = old_yt
+    a.job, a.audio_play = old_job, old_play
+    a.resolver = None
+assert played == ["https://aa"], played           # the audio track, not the video url
+a.audio = None
 # V on a song plays it here (its picture is already shown); a plain link still opens video
 a.audio = {"player": _Proc(), "paused": False, "off": 0, "name": "x"}
 _old_stack, a.want_video = a.stack, None
@@ -1237,15 +1272,18 @@ class _PRes:
     def __init__(self):
         self.asked, self.rep = [], None
         self.have = set()
+        self.pending = False
     def ask(self, url, fmt):
         self.asked.append((url, fmt))
+        self.pending = True
         return True
     def poll(self):
-        return self.rep
+        rep, self.pending = self.rep, False
+        return rep
     def cached(self, url, fmt):
         return url in self.have
     def busy(self):
-        return self.rep is None and bool(self.asked)
+        return self.pending
 e = C.Entry(a, "p1", post(1))
 e.e["content"] = "watch https://youtu.be/x1"
 class _PA:
@@ -1344,7 +1382,7 @@ assert watch.resolver.asked == [("https://youtu.be/watchrow", U._prefetch_fmt(sc
 U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
 
 # the rows below the highlighted one resolve too: one at a time, after the highlight
-U.ROWS.update(page=None, sel=None, since=0.0, next=0.0, url=None)
+U.ROWS.update(page=None, sel=None, since=0.0, next=0.0, url=None, fail={})
 near = [post(21), post(22), post(23), post(24)]
 near_urls = ["https://youtu.be/r1", "https://youtu.be/r2", "https://youtu.be/r3"]
 for k, u in enumerate(near_urls):
@@ -1368,8 +1406,14 @@ U._prefetch_tick(nr, t + 1.3, sc)
 assert len(nr.resolver.asked) == 1, nr.resolver.asked
 U._prefetch_tick(nr, t + 3.0, sc)                  # the next row, not the same one again
 assert nr.resolver.asked == [(near_urls[1], pfmt), (near_urls[2], pfmt)], nr.resolver.asked
+nr.resolver.rep = {"err": "boom"}                  # that one fails
+nr.resolver.pending = True
+U._prefetch_tick(nr, t + 3.2, sc)
+assert U.ROWS["fail"].get(near_urls[2], 0.0) > t, U.ROWS["fail"]
+U._prefetch_tick(nr, t + 5.0, sc)                  # a failed row is not asked again at once
+assert len(nr.resolver.asked) == 2, nr.resolver.asked
 U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
-U.ROWS.update(page=None, sel=None, since=0.0, next=0.0, url=None)
+U.ROWS.update(page=None, sel=None, since=0.0, next=0.0, url=None, fail={})
 
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []
@@ -1526,3 +1570,4 @@ C.Api().logout()
 assert not os.path.exists(C.CONF) and not os.path.exists(C.OLD_CONF)
 assert C.Api().tok is None
 print("ok", "hd" if HD else "panel", len(log))
+

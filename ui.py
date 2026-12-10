@@ -846,7 +846,7 @@ def _prefetch_tick(app, now, screens):
 # highlighted row has nothing going (the resolver is single-threaded and V must never queue
 # behind a row that is merely on screen). Nothing is preloaded here: the one idle player
 # belongs to the highlighted row; these replies land in the resolver's own cache.
-ROWS = {"page": None, "sel": None, "since": 0.0, "next": 0.0, "url": None}
+ROWS = {"page": None, "sel": None, "since": 0.0, "next": 0.0, "url": None, "fail": {}}
 ROWS_LOOK = 4                 # how far below the highlighted row to look
 ROWS_GAP = 1.5                # seconds between two background resolves
 ROWS_SETTLE = 1.0             # the list must have been still this long
@@ -861,10 +861,13 @@ def _rows_tick(app, res, now, screens):
     if PF["live"]:
         return                                 # the highlighted row owns the resolver now
     if ROWS["url"] is not None:                # ours: collect the reply (it is cached)
+        rep = None
         if busy():
-            res.poll()
+            rep = res.poll()
             if busy():
                 return
+        if isinstance(rep, dict) and rep.get("err") and len(ROWS["fail"]) < 64:
+            ROWS["fail"][ROWS["url"]] = now + 90   # a bad link: not again for a while
         ROWS.update(url=None, next=now + 0.5)  # answered, or read elsewhere: move on
     if busy():
         return
@@ -887,6 +890,8 @@ def _rows_tick(app, res, now, screens):
         url = _row_yt(p, items[i])
         if not url or url == hi or url == PF["url"] or url == PF.get("fail_url"):
             continue
+        if now < ROWS["fail"].get(url, 0.0):
+            continue                           # its resolve failed recently: skip it
         cached = getattr(res, "cached", None)
         if cached is not None and cached(url, fmt):
             continue

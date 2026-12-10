@@ -7,7 +7,7 @@ first thread), scripted keys. Volume is set to 8 % for a run and put back afterw
 |---|---|---|---|
 | feed, row with a YouTube link | 1.20 s | 0.0 s (prefetch hit) | 20.2 s cached |
 | **More → Watching, first thread** | **0.64 s** | 0.0 s (prefetch hit) | 20.2 s cached |
-| Watching, moved down one row and V at once | 14.7 s | 0.0 s (0.09 s, cache hit) | 0.44 s - see below |
+| Watching, moved down one row and V at once | 14.7 s → **1.11 s** | 0.06 s (cache hit) | 10.2 s cached |
 
 The third run is the row prefetch (`ui.ROWS`): the rows below the highlighted one are resolved
 in the background too, so moving down and pressing V no longer pays the resolve. The buffer,
@@ -65,18 +65,24 @@ object and a recorded `App` (subclass of `cs.App`, so `page()` and `video` are v
 
 ## Still open
 
-- **Buffer, not resolve, is the cost when you move and press V at once.** The rows below the
-  highlighted one are now resolved in the background (`ui.ROWS`, 1.5 s apart, after the list
-  has been still for 1 s, only while the highlight has nothing in flight). Measured: two rows
-  resolved during 14 s of idle time, and the highlight move then resolved in **0.09 s** (cache
-  hit). But the one idle player had just been reloaded with the new row, so the *buffer* is
-  paid at V: `buffer ready cache=0.44` after 14.3 s in this run.
-- **That 14.3 s is the song path, not the prefetch.** This post has an audio attachment, so the
-  first V starts `audio_toggle`, whose `yt_url()` runs the **yt-dlp CLI** (5-9 s of CPU on this
-  board) in the app's worker while mpv tries to buffer; the second/third V then played a stream
-  whose cache had barely moved. Next cut: make `audio_toggle` ask the app's `Resolver` for the
-  URLs instead of the CLI (the video's urls are already cached for the same link) - that takes
-  the CPU spike out of the V path.
+- **Buffer, not resolve, is what a move-then-V press costs.** The rows below the highlighted one
+  are resolved in the background (`ui.ROWS`, 1.5 s apart, after the list has been still for 1 s,
+  only while the highlight has nothing in flight; a row whose resolve failed is skipped for
+  90 s). Measured: two rows resolved during 14 s of idle time, and the highlight move then
+  resolved in **0.06 s**. The idle player has just been reloaded with the new row, so the buffer
+  is still paid at V - 10.2 s of it was already there when V came 0.7 s after the move.
+
+## The audio path was the 14.3 s (fixed)
+
+The first run of the move-then-V case gave `buffer ready cache=0.44` after **14.3 s**. The
+cause was the song post: `Entry.audio_toggle` called `cs.yt_url()`, i.e. the **yt-dlp CLI**
+(5-9 s of CPU on this board) to start the audio, while mpv was trying to buffer the video.
+
+`Entry.audio_url()` now asks the resolver's cache first (`Resolver.urls(url)` returns the
+`{"v", "a"}` pair kept for that link under any format) and the CLI is only the fallback when
+the link has not been resolved yet. The answer comes from the prefetch, so the audio starts at
+once and the CPU stays with mpv. Same run after the fix: V -> first frame **1.11 s**
+(`resolve_done +0.245`, `buffer_ready +0.292 cache=10.16`).
 - The prefetch covers the rows just below the highlight. Sitting on a row costs ~4-6 s of resolve
   (44 s once, on a bot-checked extract), which the highlight prefetch hides if you stay put.
 - HDMI is unchanged: its cost is the 6-12 s vc4 GL init, and the persistent HDMI player

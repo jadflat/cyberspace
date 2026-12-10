@@ -244,6 +244,7 @@ def test_busy_cached():
     try:
         check(r.busy() is False, "no request is in flight at start")
         check(r.cached("one", "f") is False, "nothing is cached at start")
+        check(r.urls("one") is None, "urls() is None before the reply")
         check(r.ask("one", "f") is True, "ask() sends")
         check(r.busy() is True, "busy() sees the request in flight")
         check(wait(r) == {"v": "v:one", "a": "a:f"}, "the reply arrives")
@@ -253,6 +254,11 @@ def test_busy_cached():
         check(r.cached("two", "f") is False, "not for another url")
         check(r.ask("one", "f") is True, "a cached ask is accepted")
         check(r.busy() is False, "a cache hit leaves nothing in flight")
+        check(r.urls("one") == {"v": "v:one", "a": "a:f"}, "urls() returns the cached pair")
+        u = r.urls("one")
+        u["v"] = "changed"
+        check(r.urls("one") == {"v": "v:one", "a": "a:f"}, "urls() hands out a copy")
+        check(r.urls("other") is None, "urls() is None for an unknown link")
     finally:
         r.close()
 

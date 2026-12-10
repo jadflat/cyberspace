@@ -9,9 +9,10 @@ Board left: no app, no mpv, `cz-hdmi-fix.service` active (the handover called it
 `cz-hdmi-mirror`, which is not a unit on this board), sink volume restored (60 % before the
 last runs), CMA ~21 MB free, yt-dlp 2026.11.23,
 build `eb9cd094…` in **both** trees (`/usr/share/cyberspace`, `/home/pi/czapps/cyberspace`),
-with `resolver.py` `675c5c5e…` (the cache, `busy()`/`cached()`), `ui.py` `472c708f…` (wrapper
-rows, row prefetch) and `more.py` `c38fcdcf…` (the `post_of` hook) deployed to both on
-2026-12-10 17:44-18:00.
+with `resolver.py` `bd1b1f16…` (the cache, `busy()`/`cached()`/`urls()`), `cs.py` `925810fe…`
+(`audio_url`, the song path uses the cache), `ui.py` `92c06de0…` (wrapper rows, row prefetch,
+failed-row backoff) and `more.py` `c38fcdcf…` (the `post_of` hook) deployed to both on
+2026-12-10 17:44-18:35.
 
 ## What shipped (committed, deployed, suite green)
 
@@ -44,13 +45,12 @@ warnings) do not speed up yt-dlp.
 
 ## Open items, in priority order
 
-1. **Stop the song path from running yt-dlp on the CPU during V.** `Entry.audio_toggle` uses
-   `cs.yt_url()` (the yt-dlp CLI, 5-9 s of CPU here) to start the audio, so the first V on a
-   song post starves mpv while it buffers: measured `buffer ready cache=0.44` after 14.3 s on
-   the Watching post. The resolver already holds that link's urls (`Resolver.cached`), so
-   `audio_toggle` should ask it first and only fall back to the CLI.
-2. **Resolve the top rows** — done (`ui.ROWS`), see below; the remaining cost when you move and
-   press V at once is the buffer, not the resolve.
+1. **The audio (J) path for a link the resolver has not seen yet** still runs the yt-dlp CLI.
+   After the fix below it only happens when the post was never prefetched (e.g. a link in a
+   reply). A cheap next step: make `audio_toggle` ask the resolver over the pipe (it needs the
+   ui thread to poll, so via `app.job` + a callback) instead of falling back to the CLI.
+2. **Resolve the top rows** — done (`ui.ROWS`); what remains when you move and press V at once
+   is the buffer, not the resolve.
 3. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
    stays as it is. If extraction must get faster, update yt-dlp itself (image ships 2026.11.23).
 4. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
