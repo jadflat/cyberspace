@@ -5,7 +5,9 @@ Full path of this file:
 
 Repo: `C:\Users\user0\OneDrive\Documents\Arduino\CardputerZero\cyberspace`
 Board: `pi@192.168.2.200` (password `pi`), PuTTY at `C:\Program Files\PuTTY\` (`plink`, `pscp`).
-Board left: no app, no mpv, `cz-hdmi-mirror.service` active, CMA ~21 MB free, yt-dlp 2026.11.23,
+Board left: no app, no mpv, `cz-hdmi-fix.service` active (the handover called it
+`cz-hdmi-mirror`, which is not a unit on this board), sink volume 60 %, CMA ~21 MB free,
+yt-dlp 2026.11.23,
 build `eb9cd094…` in **both** trees (`/usr/share/cyberspace`, `/home/pi/czapps/cyberspace`),
 with `resolver.py` `55f24107…` (the cache), `ui.py` `bd5a5eb6…` and `more.py` `c38fcdcf…`
 (prefetch for wrapper rows) deployed to both on 2026-12-10 17:44.
