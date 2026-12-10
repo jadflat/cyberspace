@@ -35,6 +35,7 @@ for f in cs.py ui.py more.py display.py rain.py intro.py cyberspace.py tiles.py 
     install -m 644 "$f" "$STAGE/usr/share/$PKG/$f"
 done
 install -m 644 modem.wav "$STAGE/usr/share/$PKG/modem.wav"   # the intro's dial-up handshake
+install -m 644 warm.mp4 "$STAGE/usr/share/$PKG/warm.mp4"     # 1 s black clip: warms the HDMI player's decoder
 install -m 644 native/libczfast.so "$STAGE/usr/share/$PKG/libczfast.so"
 install -m 755 packaging/cyberspace "$STAGE/usr/bin/cyberspace"
 install -m 644 packaging/cyberspace.desktop "$STAGE/usr/share/APPLaunch/applications/cyberspace.desktop"
