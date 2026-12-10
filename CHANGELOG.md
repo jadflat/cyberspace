@@ -18,7 +18,10 @@
   no longer leaks a socket per try.
 - **The yt-dlp import is paid once:** a small child process (`resolver.py`) imports yt-dlp at
   app start and answers one resolve at a time over pipes, so the 5-7 s import is not paid
-  again for every video; it ends with the app (and by itself if the app crashes).
+  again for every video; it ends with the app (and by itself if the app crashes). Its last
+  answers are also kept for 20 minutes, so the same video asked again (a post reopened, a row
+  scrolled back to) starts at once instead of resolving again; a row abandoned by scrolling
+  is kept too, so scrolling back costs nothing.
 - **A warm player and a cheaper one on the panel:** one idle mpv is kept from app start (and
   again after each video), so its 12-20 s cold start happens while reading; the panel uses
   mpv's plain DRM output (its 320x170 screen makes software scaling cheap) and skips the

@@ -10,12 +10,17 @@ close()s it at shutdown. A cancelled request keeps the child busy, and its reply
 discarded by id, so the next ask never receives the old answer.
 
 Only one request is in flight at a time and poll() reads the child's stdout itself, so a
-Resolver belongs to one thread (the ui loop)."""
+Resolver belongs to one thread (the ui loop).
+
+A successful reply is also remembered for a while, so asking the same (url, fmt) again
+within the TTL answers from memory: the ui re-asks whenever a row is highlighted or a post
+is reopened, and a resolve costs seconds while a googlevideo url lives hours."""
 import json
 import os
 import select
 import subprocess
 import sys
+import time
 
 CHILD = '''\
 import json
@@ -120,6 +125,9 @@ main()
 class Resolver:
     """One yt-dlp child process, asked for stream urls one request at a time."""
 
+    TTL = 1200                         # 20 min: a video reopened, not a stale link
+    CACHE_MAX = 24                     # a feed's worth; the oldest entry makes room
+
     def __init__(self, python=None):
         self.python = python or sys.executable
         self._proc = None
@@ -127,6 +135,9 @@ class Resolver:
         self._id = 0                       # the last id handed out
         self._want = 0                     # the id being waited for; 0 = nothing
         self._eof_seen = False
+        self._sent = {}                    # id -> (url, fmt): what every live request asked
+        self._eager = None                 # a cached reply waiting for poll() to return it
+        self._cache = {}                   # (url, fmt) -> (expiry, {"v", "a"})
 
     def start(self):
         """Spawn the child; True when it runs. Idempotent, and restarts a dead one."""
@@ -150,11 +161,33 @@ class Resolver:
         return True
 
     def ask(self, url, fmt):
-        """Send one request; False when the child cannot take it (never raises)."""
+        """Send one request; False when the child cannot take it (never raises).
+
+        A request still in the cache is answered by the next poll() with no child at all;
+        any request already in flight is abandoned (its reply is discarded by id, exactly
+        as for a cancelled request, but its urls are kept for the cache, and one that is
+        already waiting in the pipe is read and kept right here).
+        Everything below this is the ordering that was here before the cache: start, take
+        the id, then write."""
+        key = (str(url), str(fmt or ""))
+        hit = self._cache.get(key)
+        if hit is None and self._proc is not None and not self._want and self._sent:
+            self._take()                   # a cancelled reply already waiting: cache it now
+            hit = self._cache.get(key)
+        if hit is not None:
+            expiry, rep = hit
+            if time.time() < expiry:
+                self._eager = rep
+                self._want = 0
+                return True
+            del self._cache[key]
         if not self.start():
             return False
         self._id += 1
         self._want = self._id
+        self._sent[self._id] = key
+        while len(self._sent) > 32:         # only ids still wanted can matter
+            self._sent.pop(next(iter(self._sent)), None)
         req = {"id": self._id, "url": str(url), "fmt": str(fmt or "")}
         try:
             self._proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
@@ -168,9 +201,30 @@ class Resolver:
         """The reply to the request being waited for: {"v", "a"} or {"err"}, else None.
 
         None means still working (or nothing asked). A dead child or an unreadable reply
-        comes back as {"err": ...} once; replies to older, cancelled ids are discarded."""
-        if self._proc is None or not self._want:
+        comes back as {"err": ...} once; replies to older, cancelled ids are not returned,
+        but a good one is still remembered for the cache (a scroll-back then costs nothing)."""
+        if self._eager is not None:        # a cache hit from ask(): no child involved
+            rep, self._eager = self._eager, None
+            return dict(rep)
+        if self._proc is None:
             return None
+        if not self._want and not self._sent:   # nothing asked and nothing left to read
+            return None
+        rep = self._take()
+        if rep is not None:
+            return rep
+        if not self._want:                 # only draining stale replies: nothing to report
+            if self._eof_seen or not self._running():
+                self._drop()
+            return None
+        if self._eof_seen or not self._running():
+            self._want = 0
+            self._drop()
+            return {"err": "resolver stopped"}
+        return None
+
+    def _take(self):
+        """Read what the child has written; cache good stale replies; the wanted one back."""
         self._read()
         while b"\n" in self._buf:
             line, self._buf = self._buf.split(b"\n", 1)
@@ -183,17 +237,19 @@ class Resolver:
             except (ValueError, AttributeError):
                 self._buf = b""
                 self._want = 0
+                self._sent.clear()
                 return {"err": "bad reply"}
+            key = self._sent.pop(rid, None)
+            good = (not msg.get("err")) and msg.get("v")
+            if key is not None and good:   # a cancelled request's answer is still useful
+                self._remember(key, {"v": str(msg.get("v")),
+                                     "a": str(msg.get("a") or "")})
             if rid != self._want:
-                continue                   # a cancelled request's answer: drop it
+                continue                   # a cancelled request's answer: never returned
             self._want = 0
             if "err" in msg:
                 return {"err": str(msg.get("err") or "failed")}
             return {"v": str(msg.get("v") or ""), "a": str(msg.get("a") or "")}
-        if self._eof_seen or not self._running():
-            self._want = 0
-            self._drop()
-            return {"err": "resolver stopped"}
         return None
 
     def close(self):
@@ -201,6 +257,8 @@ class Resolver:
         p, self._proc = self._proc, None
         self._want = 0
         self._buf = b""
+        self._sent.clear()                 # the cache itself survives a restart
+        self._eager = None
         if p is None:
             return
         try:
@@ -264,11 +322,20 @@ class Resolver:
         except (OSError, ValueError, AttributeError):
             self._eof_seen = True
 
+    def _remember(self, key, rep):
+        """Keep a good reply for that (url, fmt) until its TTL runs out (see ask())."""
+        if not key or not rep.get("v") or self.TTL <= 0:
+            return
+        self._cache[key] = (time.time() + self.TTL, rep)
+        while len(self._cache) > self.CACHE_MAX:
+            self._cache.pop(next(iter(self._cache)), None)
+
     def _drop(self):
         """Forget a dead child's pipes and reap it."""
         p, self._proc = self._proc, None
         self._want = 0
         self._buf = b""
+        self._sent.clear()
         if p is None:
             return
         for s in (p.stdin, p.stdout):

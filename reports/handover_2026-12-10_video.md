@@ -17,7 +17,7 @@ build `eb9cd094…` in **both** trees (`/usr/share/cyberspace`, `/home/pi/czapps
 | `5c7c0d8` | `--ytdl=no` for every mpv (it is only ever handed a direct URL) |
 | `a91f865` | unpause as soon as `vo=gpu` is set (first frame lands with mpv's commit); rain animation 4 fps while a kept video plays |
 
-Suite at handover: `test.py hd` 123, `test.py panel` 123, `test_resolver.py` 34, `test_media.py` 25, `test_avatar.py` 68 — all `ok`.
+Suite at handover: `test.py hd` 123, `test.py panel` 123, `test_resolver.py` 74, `test_media.py` 25, `test_avatar.py` 68 — all `ok`.
 
 ## Measured facts (do not re-derive)
 
@@ -39,17 +39,39 @@ warnings) do not speed up yt-dlp.
 
 ## Open items, in priority order
 
-1. **Resolver URL cache** (`resolver.py`) — 3.5 s on every repeat view. Implementation that
-   failed once: setting `_want` before `start()` broke `test_resolver.py`
-   ("poll() returns the request's stream urls"). Correct approach: leave `ask()`'s existing
-   order untouched; store `(url, fmt) → (expiry, {"v","a"})` on a successful reply; in `poll()`,
-   before touching `_proc`, return a `_eager` hit. TTL 20 min (a googlevideo URL lives ~6 h).
-   Gate: `test_resolver.py` green + a new case proving one child round-trip for two identical asks.
-2. **Prefetch on highlight** (list selection), not only on an opened post — this is what turns an
-   8–20 s extraction into ~0.1 s.
-3. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
+1. **Prefetch on highlight** (list selection), not only on an opened post — this is what turns an
+   8–20 s extraction into ~0.1 s. The list path exists (`_prefetch_tick` reads `items[sel]` after
+   0.2 s, `PF` rep cache 30 min) but the resolver cache now also answers a scrolled-back row in
+   0.000 s, so measure the list path on the board before assuming it misses.
+2. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
    stays as it is. If extraction must get faster, update yt-dlp itself (image ships 2026.11.23).
-4. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
+3. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
+
+## Done on 2026-12-10 (after the handover)
+
+**Resolver URL cache** (`resolver.py`, uncommitted at the time of writing): `ask()` takes a
+`(url, fmt)` key first and, on a live entry, holds the reply for `poll()` (`_eager`) with no
+child at all; a good reply is stored for `Resolver.TTL` = 1200 s, `CACHE_MAX` = 24 entries,
+oldest out. Failures are never cached. Replies to cancelled ids are not returned but *are*
+cached (that is the scroll-back win), and `ask()` drains a reply already sitting in the pipe
+before deciding it has to send (`_take()`), because the ui only polls while it wants something.
+`ask()`'s original order (start → id → `_want` → write) is unchanged below that.
+
+Board numbers (`/tmp/cache_probe.py`, two real videos, panel fmt; the repeat, other-row and
+other-fmt misses match the handover's 3.5 s repeat / 4–8.5 s cold resolve):
+
+| ask | measured |
+|---|---|
+| cold | 7.7 s |
+| same url again | **0.000 s** |
+| other row | 4.0 s |
+| back to a row resolved earlier | **0.000 s** |
+| same url, other fmt | 4.6 s |
+| row abandoned by scrolling, then scrolled back | **0.000 s** (4.5 s until `ask()` learned to drain) |
+
+Tests: `test_resolver.py` 74 on the PC and 74 on the board (new: `test_cache`,
+`test_cache_scrollback`, `test_cache_expiry`); `test.py hd` 123, `test.py panel` 123,
+`test_media.py` 25, `test_avatar.py` 68. Deployed to both trees.
 
 ## Board workflow that works (and the traps)
 

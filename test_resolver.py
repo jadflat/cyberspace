@@ -17,8 +17,10 @@ import resolver
 REAL = resolver.CHILD
 
 # The fake child: one JSON line in, one JSON line out, 0.15 s later (so poll() sees "busy").
+# Every request it receives is appended to $CZRES_LOG when that is set, so a test can count
+# the child's round-trips.
 FAKE = "\n".join([
-    "import json, sys, time",
+    "import json, os, sys, time",
     "for raw in sys.stdin:",
     "    raw = raw.strip()",
     "    if not raw:",
@@ -30,7 +32,12 @@ FAKE = "\n".join([
     "    rid = msg.get('id')",
     "    url = msg.get('url') or ''",
     "    fmt = msg.get('fmt') or ''",
-    "    time.sleep(0.15)",
+    "    try:",
+    "        with open(os.environ['CZRES_LOG'], 'a') as f:",
+    "            f.write(url + '\\n')",
+    "    except (KeyError, OSError):",
+    "        pass",
+    "    time.sleep(0.6 if url == 'slow' else 0.15)",
     "    if url == 'die':",
     "        break",
     "    if url == 'junk':",
@@ -138,6 +145,99 @@ def test_dead():
         r.close()
 
 
+def _asks(path):
+    """The urls the fake child has seen so far, in order."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [x for x in f.read().splitlines() if x]
+    except OSError:
+        return []
+
+
+def test_cache():
+    """Two identical asks are one child round-trip; a failure is never remembered."""
+    d = tempfile.mkdtemp(prefix="czcache-")
+    log = os.path.join(d, "asks")
+    os.environ["CZRES_LOG"] = log
+    r = resolver.Resolver()
+    try:
+        check(r.ask("one", "f") is True, "the first ask is sent to the child")
+        check(wait(r) == {"v": "v:one", "a": "a:f"}, "the first reply is the child's")
+        t0 = time.time()
+        check(r.ask("one", "f") is True, "the same ask is accepted again")
+        check(r.poll() == {"v": "v:one", "a": "a:f"}, "the second ask answers at once")
+        check(time.time() - t0 < 0.1, "a cached ask costs no round-trip")
+        check(_asks(log) == ["one"], "the child saw one request for two identical asks")
+        check(r.poll() is None, "a cached reply is returned once, not twice")
+        check(r.ask("one", "f") is True, "the cache is not consumed by that answer")
+        check(r.poll() == {"v": "v:one", "a": "a:f"}, "the cached reply is still there")
+        check(r.ask("one", "g") is True, "a different format is a different request")
+        check(wait(r) == {"v": "v:one", "a": "a:g"}, "a different format asks the child")
+        check(_asks(log) == ["one", "one"], "the other format was a round-trip")
+        check(r.ask("boom", "") is True, "a failing url is sent")
+        check(wait(r) == {"err": "boom"}, "the failure comes back")
+        check(r.ask("boom", "") is True, "the failing url is sent again")
+        check(wait(r) == {"err": "boom"}, "a failure is not answered from the cache")
+        check(_asks(log) == ["one", "one", "boom", "boom"], "the child saw both attempts")
+        check(r.ask("one", "f") is True, "a good reply survives later errors")
+        check(r.poll() == {"v": "v:one", "a": "a:f"}, "and it is still the cached urls")
+    finally:
+        r.close()
+        os.environ.pop("CZRES_LOG", None)
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_cache_scrollback():
+    """A request abandoned by scrolling still lands in the cache: scrolling back is instant."""
+    d = tempfile.mkdtemp(prefix="czscroll-")
+    log = os.path.join(d, "asks")
+    os.environ["CZRES_LOG"] = log
+    r = resolver.Resolver()
+    try:
+        check(r.ask("a", "f") is True, "the first row is asked")
+        check(r.ask("b", "f") is True, "scrolling on asks the next row over it")
+        check(wait(r) == {"v": "v:b", "a": "a:f"}, "the row on screen gets its own reply")
+        check(_asks(log) == ["a", "b"], "the child resolved both rows")
+        check(r.ask("a", "f") is True, "scrolling back to the first row is accepted")
+        check(r.poll() == {"v": "v:a", "a": "a:f"}, "and answered from the abandoned reply")
+        check(_asks(log) == ["a", "b"], "scrolling back cost no round-trip")
+        # the reply may not have arrived at the moment the ui asks again: ask() drains it
+        check(r.ask("slow", "") is True, "a slow row is asked")
+        check(r.ask("fast", "") is True, "the next row is asked over it")
+        check(wait(r) == {"v": "v:fast", "a": "a:"}, "the row on screen answers first")
+        time.sleep(0.8)                    # the abandoned reply is now waiting, unread
+        check(r.ask("slow", "") is True, "scrolling back to the slow row is accepted")
+        check(r.poll() == {"v": "v:slow", "a": "a:"}, "the waiting reply is read and cached")
+        check(_asks(log) == ["a", "b", "slow", "fast"], "and that cost no round-trip")
+    finally:
+        r.close()
+        os.environ.pop("CZRES_LOG", None)
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_cache_expiry():
+    """A reply older than the TTL is asked again, so a stale googlevideo url is never reused."""
+    d = tempfile.mkdtemp(prefix="czexp-")
+    log = os.path.join(d, "asks")
+    os.environ["CZRES_LOG"] = log
+    r = resolver.Resolver()
+    r.TTL = 0.2
+    try:
+        check(r.ask("old", "") is True, "the first ask is sent")
+        check(wait(r) == {"v": "v:old", "a": "a:"}, "the first reply arrives")
+        check(r.ask("old", "") is True, "a fresh cached ask is accepted")
+        check(r.poll() == {"v": "v:old", "a": "a:"}, "and answered from the cache")
+        time.sleep(0.25)
+        check(r.ask("old", "") is True, "the same ask after the TTL is accepted")
+        check(r.poll() is None, "an expired reply is not reused")
+        check(wait(r) == {"v": "v:old", "a": "a:"}, "the child answers it again")
+        check(_asks(log) == ["old", "old"], "the TTL decided the second round-trip")
+    finally:
+        r.close()
+        os.environ.pop("CZRES_LOG", None)
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def test_child():
     """The real child program, against a stub yt_dlp (no yt-dlp, no network)."""
     d = tempfile.mkdtemp(prefix="czres-")
@@ -195,6 +295,9 @@ def main():
     test_stale()
     test_errors()
     test_dead()
+    test_cache()
+    test_cache_scrollback()
+    test_cache_expiry()
     test_child()
     test_close()
     print("ok", PASSED)
