@@ -10,6 +10,10 @@ Two things keep a scroll cheap:
 * a tile's rain mask is built only when the rain actually needs it (a key burst draws
   with `d.mask = None`), so a new row costs one text render, not two.
 
+A one-row step moves the body image and builds only the row it exposes (the same tile a
+full repaint would build), and what a draw asks of a row - its picture url and thumbnail
+column, which parse the post's markdown - is answered once per item (see _geo).
+
 Tiles are LRU-evicted within a byte budget per screen/theme/size stamp.  Old stamps are
 kept (a size switch uses two), pruned to MAX_STAMPS.
 """
@@ -165,14 +169,38 @@ def _pic_url(it):
     return ""
 
 
-def _thumb_w(rh, it):
-    """The thumbnail column: picture rows only, and not when Display hides them."""
-    if not cs.pics_on() or not _pic_url(it):
+def _thumb_w(rh, it, url=None):
+    """The thumbnail column: picture rows only, and not when Display hides them.
+
+    url: _pic_url(it) when the caller already has it (a draw asks for both)."""
+    if not cs.pics_on() or not (_pic_url(it) if url is None else url):
         return 0
     if cs.W < 640:                                # the panel: a small one, as tall as the avatar
         return min(_avh(rh), cs.W // 4)
     rh = min(rh, 5 * cs.LH + 4)                    # a full-post row keeps a normal picture
     return min(4 * (rh - 6) // 3, cs.W // 4)
+
+
+def _geo(self, it, rh):
+    """(picture url, thumbnail width, song) of one row, cached per page and item.
+
+    A draw asks these on every visible row, then again on the AHEAD window below it;
+    _pic_url parses the post's markdown, which is the dearest part of a row scan.  A
+    post does not change while it is listed (rowof's cache makes the same assumption),
+    and the width/Display switches that do change the answer are part of the key."""
+    c = getattr(self, "_gc", None)
+    if c is None:
+        c = self._gc = {}
+    k = (id(it), rh, cs.look(), cs.pics_on())
+    got = c.get(k)
+    if got is None or got[0] is not it:          # a recycled id is not this row
+        url = _pic_url(it)
+        got = (it, url, _thumb_w(rh, it, url), cs.is_song(it))
+        c[k] = got
+        if len(c) > 600:                         # a long feed paged through: start over
+            c.clear()
+            c[k] = got
+    return got[1], got[2], got[3]
 
 
 def _thumb_h(rh):
@@ -237,11 +265,13 @@ def _paint_list(td, row, rh, sel=False, oy=0, tw=0, ax=0, song=False):
     td.line((0, oy + rh - 1, cs.W, oy + rh - 1), fill=cs.LINE)
 
 
-def _avatar(self, d, it, y, rh):
-    """The author's picture at the left of a row's preview (a miss starts the fetch)."""
+def _avatar(self, d, it, y, rh, ax=None):
+    """The author's picture at the left of a row's preview (a miss starts the fetch).
+
+    ax: the indent _paint_row already measured (it asks the avatar store once a frame)."""
     av = getattr(self.app, "av", None)
     uid = str(it.get("authorId") or "") if isinstance(it, dict) else ""
-    ax = _ax(self, it, rh)
+    ax = _ax(self, it, rh) if ax is None else ax
     if av is None or not ax or not uid:
         return
     sz = _avh(rh)
@@ -269,9 +299,9 @@ def _list_mask(row, rh, tw=0, ax=0, song=False):
     return msk
 
 
-def _thumb(self, d, it, y, rh, tw):
+def _thumb(self, d, it, y, rh, tw, url=None):
     """Pastes the row's thumbnail (or its placeholder) into the reserved column."""
-    url = _pic_url(it)
+    url = _pic_url(it) if url is None else url
     if not tw or not url:
         return
     th = _thumb_h(rh)
@@ -293,9 +323,9 @@ def _thumb(self, d, it, y, rh, tw):
         thumbs.want(url, tw * 2, th * 2)   # the dither halves it again
 
 
-def _thumb_hit(self, d, it, y, rh, tw):
+def _thumb_hit(self, d, it, y, rh, tw, url=None):
     """A shifted row: the thumbnail moved with the image, so only its hit is registered."""
-    url = _pic_url(it)
+    url = _pic_url(it) if url is None else url
     if not tw or not url:
         return
     thumbs = getattr(self.app, "thumbs", None)
@@ -309,14 +339,13 @@ def _thumb_hit(self, d, it, y, rh, tw):
 
 def _paint_row(self, d, it, y, sel, rh):
     row = self.rowof(it)
-    tw = _thumb_w(rh, it)
+    url, tw, song = _geo(self, it, rh)
     ax = _ax(self, it, rh)
-    song = cs.is_song(it)
     hit = ("rc", y, sel, row, tw, ax)
     if sel and not display.can_recolor():
         _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax, song=song)    # no native recolour: draw it exactly
-        _thumb(self, d, it, y, rh, tw)
-        _avatar(self, d, it, y, rh)
+        _thumb(self, d, it, y, rh, tw, url)
+        _avatar(self, d, it, y, rh, ax)
         d._hit(hit, (0, y, cs.W + 1, y + rh))
         return
     tile = _tile(self, (row, tw, ax, rh, song),
@@ -326,16 +355,17 @@ def _paint_row(self, d, it, y, sel, rh):
     if sel and not display.recolor(d._image, (0, y, cs.W, y + rh), cs.BG, cs.SEL):
         _paint_list(d, row, rh, sel=True, oy=y, tw=tw, ax=ax, song=song)    # the helper failed at runtime
         d._hit(hit, (0, y, cs.W + 1, y + rh))
-    _thumb(self, d, it, y, rh, tw)                # over the recolour: the picture keeps its colours
-    _avatar(self, d, it, y, rh)
+    _thumb(self, d, it, y, rh, tw, url)           # over the recolour: the picture keeps its colours
+    _avatar(self, d, it, y, rh, ax)
 
 
 def _scroll_shift(self, d, top, sel, n, rh):
     """A one-row page step: move the body image instead of re-blitting every tile.
 
     Only inside a key burst (no rain mask), and only when the previous draw of this
-    screen layout was the immediately preceding one and the incoming row is already
-    cached.  Returns the rows that must be painted, or None."""
+    screen layout was the immediately preceding one.  The incoming row's tile is built
+    by the paint that follows when it is missing, which is no dearer than the full
+    repaint this saves.  Returns the rows that must be painted, or None."""
     if n < 2 or not getattr(self.app, "mask_off", False):
         return None
     prevs = getattr(self, "_prevs", None)
@@ -347,13 +377,6 @@ def _scroll_shift(self, d, top, sel, n, rh):
     dy = top - prev[1]
     if dy not in (1, -1) or sel - prev[2] != dy:
         return None
-    incoming = self.items[top + (n - 1 if dy > 0 else 0)]
-    row = self.rowof(incoming)
-    tw = _thumb_w(rh, incoming)
-    ax = _ax(self, incoming, rh)
-    got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is None or (row, tw, ax, rh, cs.is_song(incoming)) not in got[0]:
-        return None                      # the row is not built yet: a full paint is no worse
     img = d._image
     w = img.width
     if img.height < cs.BOT or w < cs.W:
@@ -515,9 +538,10 @@ def list_draw(self, d):
             if k in ks:
                 _paint_row(self, d, it, y, sel, rh)
             else:                       # already on the image after the shift
-                row, tw = self.rowof(it), _thumb_w(rh, it)
-                d._hit(("rc", y, sel, row, tw), (0, y, cs.W + 1, y + rh))
-                _thumb_hit(self, d, it, y, rh, tw)
+                row = self.rowof(it)
+                url, tw, _ = _geo(self, it, rh)
+                d._hit(("rc", y, sel, row, tw, _ax(self, it, rh)), (0, y, cs.W + 1, y + rh))
+                _thumb_hit(self, d, it, y, rh, tw, url)
     prevs = getattr(self, "_prevs", None)
     if prevs is None:
         prevs = self._prevs = {}
@@ -529,12 +553,12 @@ def list_draw(self, d):
     for it in self.items[top:top + n + 1 + AHEAD]:
         if not isinstance(it, dict):
             continue
-        tw = _thumb_w(rh, it)
+        url, tw, _ = _geo(self, it, rh)
         if tw and thumbs is not None:
-            thumbs.want(_pic_url(it), tw * 2, _thumb_h(rh) * 2)   # the dither halves it again
+            thumbs.want(url, tw * 2, _thumb_h(rh) * 2)   # the dither halves it again
         uid = str(it.get("authorId") or "")
         if uid and av is not None:
-            av.prefetch(uid)                   # url + picture, no dither until it is drawn
+            av.prefetch(uid, sz)               # url + picture + dither, off the draw
     if self.sel >= len(self.items) - 4 and self.cursor and not self.err:
         self.load(True)
 
@@ -690,14 +714,14 @@ def list_prefetch(self):
     i = self.tops.get(key, self.top) + n
     if i >= len(self.items):
         return False
-    row = self.rowof(self.items[i])
-    tw = _thumb_w(rh, self.items[i])
-    ax = _ax(self, self.items[i], rh)
-    song = cs.is_song(self.items[i])
+    it = self.items[i]
+    row = self.rowof(it)
+    _, tw, song = _geo(self, it, rh)
+    ax = _ax(self, it, rh)
+    k = (row, tw, ax, rh, song)
     got = (getattr(self, "_rc", None) or {}).get(_stamp())
-    if got is not None and (row, tw, ax, rh, song) not in got[0]:
-        return False
-    _tile(self, (row, tw, ax, rh, song), lambda: _list_tile(row, rh, tw, ax, song))
+    if got is None or k not in got[0]:        # not built yet: build it now, off the key path
+        _tile(self, k, lambda: _list_tile(row, rh, tw, ax, song))
     return True
 
 

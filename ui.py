@@ -199,8 +199,9 @@ class App(cs.App):
             segs = (("1-8", "Pick"), ("Tab", "Back"))
         else:
             segs = (("1-4", "Size"), ("5", "Side"), ("?", "Help"))
-        self.part("head", (title, bool(m), mf, cnt, segs, mh), (0, 0, w, y0),
-                  lambda d: self.head(d, title, x0, y0, cnt, segs, mh))
+        vol = ("vol %d%%" % cs.VOL) if cs.VOL is not None else ""
+        self.part("head", (title, bool(m), mf, cnt, segs, mh, vol), (0, 0, w, y0),
+                  lambda d: self.head(d, title, x0, y0, cnt, segs, mh, vol))
         foot = (t or tip, bool(t), bool(getattr(p, "err", "")))
         self.part("foot", foot, (0, y1, w, h), lambda d: self.foot(d, foot, y1))
         self.ops_all = set().union(*self.st["parts"].values())
@@ -253,7 +254,7 @@ class App(cs.App):
             x0, y0, x1, y1 = min(x0, b[0]), min(y0, b[1]), max(x1, b[2]), max(y1, b[3])
         return (x0, y0, x1, y1)
 
-    def head(self, d, title, x0, y0, cnt="", segs=(), mh=""):
+    def head(self, d, title, x0, y0, cnt="", segs=(), mh="", vol=""):
         brand = "cyberspace.online"
         d.text((S(MX), S(26)), brand, font=HF, fill=cs.FG)
         m = getattr(self, "multi", None)
@@ -270,6 +271,10 @@ class App(cs.App):
         if mh:                               # the media keys too: the footer keeps the page's
             x -= S(20) + mw
             d.text((x, S(33)), mh, font=UF, fill=cs.DIM)
+        if vol:                              # 6/7: the output volume, always in view
+            vw2 = int(d.textlength(vol, font=UF))
+            x -= S(20) + vw2
+            d.text((x, S(33)), vol, font=UF, fill=cs.DIM)
         for key, lab in reversed(segs):       # the key legend, moved up from the footer
             t = key + " " + lab
             tw = int(d.textlength(t, font=UF))
@@ -535,6 +540,17 @@ class MpvIPC:
                 except OSError:
                     pass
 
+    def send(self, *args):
+        """One command, no wait: its reply is skipped by id by a later cmd()."""
+        if self.sock is None:
+            return
+        self.n += 1
+        try:
+            self.sock.sendall((json.dumps({"command": list(args), "request_id": self.n})
+                               + "\n").encode())
+        except OSError:
+            pass
+
     def cmd(self, *args):
         """One command; its reply as a dict, or None when it could not be read in time."""
         if self.sock is None:
@@ -598,7 +614,7 @@ def _video_status(scr, title, line, frac):
         n = int((w - 2 * x - 2) * max(0.0, min(1.0, frac)))
         if n > 0:
             d.rectangle((x + 1, y0 + 1, x + n, y1 - 1), fill=cs.FG)
-        d.text((x, y1 + cs.LH), "M pause  T screen  J stop  Esc keep reading", font=cs.F, fill=cs.DIM)
+        d.text((x, y1 + cs.LH), "M pause  J stop  Esc keep reading", font=cs.F, fill=cs.DIM)
         scr.show(im, [])
     except Exception:
         pass          # a status page must never break the video
@@ -614,6 +630,8 @@ def video_screen(screens, pref=None):
     want = cs.PREF.get("videoScreen") if pref is None else pref
     if want == "panel" and screens.panel is not None:
         return "panel"
+    if want == "hdmi" and (screens.big is not None or _hd_alive()):
+        return "hdmi"                 # an explicit choice: the persistent player may hold it
     return "hdmi" if screens.big is not None else "panel"
 
 
@@ -659,6 +677,8 @@ def _load_key(app, screens, other, k):
     Never raises (a page's error must not leak the resolver) and never starts a second
     video: a V pressed meanwhile is dropped."""
     _read_layout(app, screens)               # keys are read on the primary screen's layout
+    if k == "v":                             # a video is loading: V must not open its screen menu
+        return
     try:
         ok = app.key(k, False)
     except Exception as e:
@@ -696,15 +716,68 @@ def _bar_frac(bar, lo, hi, part):
 
 # The video prefetch: the post on top resolves in the background, so V finds it ready.
 PF = {"url": None, "fmt": None, "rep": None, "at": 0.0, "live": False,
-      "dwell": None, "since": 0.0, "chk": 0.0}
+      "dwell": None, "since": 0.0, "chk": 0.0, "load_at": 0.0,
+      "fail_url": None, "fail_at": 0.0}
+BUSY = [False]              # a video is starting or playing: a stop signal must not kill us
+FMT_PANEL = "bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b"
+FMT_HD = FMT_PANEL          # the vc4 / Pi Zero 2 W does not decode 720p in real time
+try:                                     # seconds of cache before the first frame
+    READY = float(os.environ.get("CZ_VIDEO_READY") or 0.3)
+except ValueError:
+    READY = 0.3
+
+
+def _item_yt(item):
+    """The first YouTube link of a feed row (the shape an Entry's audio_tracks reads)."""
+    if not isinstance(item, dict):
+        return None
+    try:
+        import types
+        for kind, src, _ in cs.Entry.audio_tracks(types.SimpleNamespace(e=item)):
+            if kind == "yt" and src:
+                return src
+    except Exception:
+        pass
+    return None
+
+
+def _prefetch_fmt(screens):
+    return FMT_HD if video_screen(screens) == "hdmi" else FMT_PANEL
+
+
+def _warm_stream(rep):
+    """Open the stream once, ahead of time.
+
+    The first bytes cost seconds on this board (DNS, TLS and the CDN edge), and that is the
+    part a prefetched URL does not remove. One small range request while the post is open
+    leaves the path hot, so V gets straight to the picture."""
+    urls = [u for u in (rep.get("v"), rep.get("a")) if u]
+
+    def work():
+        import urllib.request
+        for u in urls:
+            try:
+                req = urllib.request.Request(u, headers={"Range": "bytes=0-16383",
+                                                        "User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    r.read(1024)
+                _vlog("stream warmed")
+            except Exception as e:
+                _vlog("stream warm skipped: %r" % (e,))
+    import threading
+    threading.Thread(target=work, daemon=True).start()
 
 
 def _prefetch_tick(app, now, screens):
-    """Resolves the video of the post on top, once it has been there a second.
+    """Resolves the video of the post on top ahead of time, so V finds it ready.
 
-    One request at a time, on the ui loop only (the resolver is single-threaded)."""
+    An open post starts at once (a deliberate choice); a feed row waits a moment,
+    so scrolling past posts does not resolve them all. The idle player preloads the
+    stream too, so V skips both the resolve and the buffering. One request at a
+    time, on the ui loop only (the resolver is single-threaded)."""
     res = getattr(app, "resolver", None)
-    if res is None:
+    if res is None or getattr(app, "video", None) \
+            or cs.PREF.get("videoPrefetch", "on") != "on":
         return
     if PF["live"]:
         r = res.poll()
@@ -714,34 +787,51 @@ def _prefetch_tick(app, now, screens):
         PF["rep"] = r if r.get("v") else None
         PF["at"] = now
         if PF["rep"] is not None:            # start buffering it in the idle player too
+            _warm_stream(PF["rep"])
             _preload(PF["url"], PF["rep"])
+        else:                                # a failed resolve: allow a retry later, not a flood
+            PF["fail_url"], PF["fail_at"] = PF["url"], now
+            PF["url"] = None
         return
-    if now - PF["chk"] < .5:                  # the page lookup is not free: twice a second
+    if PF["rep"] is not None and WARM.get("proc") is not None \
+            and WARM["file"] != PF["url"] and now - PF["load_at"] > 2.0:
+        PF["load_at"] = now
+        _preload(PF["url"], PF["rep"], wait=.15)   # the idle player was not up when it resolved
+    p = app.page()
+    is_entry = isinstance(p, cs.Entry)
+    if now - PF["chk"] < (.05 if is_entry else .1):       # the page lookup is not free
         return
     PF["chk"] = now
-    p = app.page()
-    url = fmt = None
-    if app.stack and isinstance(p, cs.Entry):
+    url = None
+    if is_entry:
         yt = [x for x in p.audio_tracks() if x[0] == "yt"]
-        if yt:
-            url = yt[0][1]
-            fmt = ("bv[vcodec^=avc1][height<=720]+ba/b[height<=720]/b"
-                   if video_screen(screens) == "hdmi" else
-                   "bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b")
+        url = yt[0][1] if yt else None
+    else:
+        items, sel = getattr(p, "items", None), getattr(p, "sel", 0)
+        if isinstance(items, list) and 0 <= sel < len(items):
+            url = _item_yt(items[sel])
+    fmt = _prefetch_fmt(screens)
     if url != PF["dwell"]:
         PF["dwell"], PF["since"] = url, now
         return
-    if not url or url == PF["url"] or now - PF["since"] < 1.0:
+    dwell = .05 if is_entry else .2
+    if not url or url == PF["url"] or now - PF["since"] < dwell:
         return
-    PF.update(url=url, fmt=fmt, rep=None, at=0.0)
+    if url == PF.get("fail_url") and now - PF.get("fail_at", 0.0) < 60:
+        return                            # that resolve failed: wait a minute, not a flood
     if res.ask(url, fmt):
+        PF.update(url=url, fmt=fmt, rep=None, at=0.0)
         PF["live"] = True
 
 
 def _prefetch_rep(url, fmt):
-    """A finished prefetch for this exact request, if it is still fresh (30 min)."""
-    if PF["url"] == url and PF["fmt"] == fmt and PF["rep"] is not None \
-            and time.time() - PF["at"] < 1800:
+    """A finished prefetch for this request, if still fresh (30 min).
+
+    A 720p resolve serves the small screen too, so choosing a screen at V does not
+    waste the request (the panel alone only prefetches 480p)."""
+    if PF["url"] != url or PF["rep"] is None or time.time() - PF["at"] >= 1800:
+        return None
+    if PF["fmt"] == fmt or (fmt == FMT_PANEL and PF["fmt"] == FMT_HD):
         return PF["rep"]
     return None
 
@@ -772,14 +862,18 @@ def _warm_start():
     except OSError:
         pass
     try:
+        argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+                "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
+                "--osd-level=0", "--osc=no", "--osd-bar=no",
+                "--input-default-bindings=no", "--input-terminal=no",
+                "--audio-buffer=1",                            # a sleeping BT sink wakes in half the time
+                "--cache=auto", "--cache-secs=20",              # a paused preload stays bounded
+                "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"]
+        ad = cs.audio_device()
+        if ad:
+            argv.append("--audio-device=" + ad)
         WARM["proc"] = subprocess.Popen(
-            ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-             "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm",
-             "--osd-level=0", "--osc=no", "--osd-bar=no",
-             "--input-default-bindings=no", "--input-terminal=no",
-             "--audio-buffer=1",                            # a sleeping BT sink wakes in half the time
-             "--cache=auto", "--cache-secs=20",              # a paused preload stays bounded
-             "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"],
+            argv,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
@@ -812,16 +906,16 @@ def _warm_ipc(wait=.5):
     return ipc
 
 
-def _preload(url, rep):
+def _preload(url, rep, wait=.5):
     """Loads a resolved video into the idle mpv: it buffers while the post is read, paused."""
-    ipc = _warm_ipc()
+    ipc = _warm_ipc(wait)
     if ipc is None or WARM["file"] == url:
         return
     ipc.cmd("set_property", "pause", True)     # a finished video left the option false
     ipc.cmd("set_property", "audio-files", [rep["a"]] if rep.get("a") else [])
     r = ipc.cmd("loadfile", rep["v"], "replace")
     _vlog("preload %r" % (r,))
-    if r is None or r.get("error") in (None, "success"):
+    if r is not None and r.get("error") in (None, "success"):
         WARM["file"], WARM["rep"] = url, (rep["v"], rep.get("a") or "")
 
 
@@ -846,13 +940,21 @@ def _warm_take(keys, app, screens, other, stop=None):
         if not ipc.connect(alive=lambda: p.poll() is None, tick=tick):
             return None if not stop else None
     f, rep = WARM["file"], WARM["rep"]
-    _warm_drop()
+    WARM.update(proc=None, ipc=None, file=None, rep=None)   # the caller owns p and ipc now
     return p, ipc, f, rep
 
 
 def _prefetch_waiting(url, fmt):
     """The same request is already resolving: wait for it instead of asking again."""
-    return bool(PF["live"] and PF["url"] == url and PF["fmt"] == fmt)
+    return bool(PF["live"] and PF["url"] == url)
+
+
+def _direct_media(url):
+    """A URL that already points at playable media, so the resolver is pure overhead."""
+    u = (url or "").lower().split("?")[0].split("#")[0]
+    return u.startswith("file://") or u.endswith(
+        (".mp4", ".m4v", ".webm", ".mkv", ".mov", ".ogv", ".m3u8", ".mpd",
+         ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav"))
 
 
 def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, bar):
@@ -867,7 +969,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
     loaded = lrep = None
     try:
         stop = []
-        got = _warm_take(keys, app, screens, other, stop)
+        got = None if name == "hdmi" else _warm_take(keys, app, screens, other, stop)
         if got is not None:                  # an idle mpv from earlier: no cold start now
             proc, ipc, loaded, lrep = got
         elif stop:                            # cancelled while connecting: do not restart
@@ -891,12 +993,20 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 pass
             errf = open(log, "wb")
             try:
+                argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+                        "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
+                        "--osd-level=0", "--osc=no", "--osd-bar=no",
+                        "--input-default-bindings=no", "--input-terminal=no"]
+                if name == "hdmi":
+                    # 720p, not the TV's preferred 1080p: no modeset mid-app and a quarter of
+                    # the fill. The 854x480 draw surface keeps the GL buffers inside 64 MB CMA.
+                    argv += ["--profile=fast", "--fbo-format=rgb8", "--drm-mode=1280x720",
+                             "--drm-draw-surface-size=854x480"]
+                ad = cs.audio_device()
+                if ad:
+                    argv.append("--audio-device=" + ad)
                 proc = subprocess.Popen(
-                    ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-                     "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm",
-                     "--drm-device=" + dev, "--drm-atomic=no", "--osd-level=0",
-                     "--osc=no", "--osd-bar=no",
-                     "--input-default-bindings=no", "--input-terminal=no"],
+                    argv,
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=errf, start_new_session=True)
             finally:
@@ -905,13 +1015,17 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
         vurl = aurl = ""
         t0, last = time.time(), 0.0
         _vphase("resolve_start")
-        skip = loaded == url and ipc.get("path") and bool(lrep)  # need the resolved urls too
-        if skip:
-            _vlog("preloaded")
-            vurl, aurl = lrep or ("", "")
-        rep = _prefetch_rep(url, fmt)             # resolved already while the post was open
-        wait = rep is None and _prefetch_waiting(url, fmt)
-        if skip:
+        if _direct_media(url):
+            have, lrep = True, (url, "")           # a plain file or stream: yt-dlp adds nothing
+            _vlog("direct media")
+        have = loaded == url and bool(lrep)       # the idle player may already hold it
+        skip = have and bool(ipc.get("path"))     # ...and confirmed loaded
+        if have:
+            _vlog("preloaded" if skip else "preloaded, reload")
+            vurl, aurl = lrep
+        rep = None if have else _prefetch_rep(url, fmt)   # resolved while the post was open
+        wait = (not have) and rep is None and _prefetch_waiting(url, fmt)
+        if have:
             pass
         elif rep is not None:
             _vlog("prefetch hit")
@@ -937,9 +1051,20 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                     _load_key(app, screens, other, k)
             PF.update(live=False, url=None, rep=None)
             if rep.get("err") or not rep.get("v"):
-                app.say(rep.get("err") or "No video found")
-                return None
-            vurl, aurl = rep["v"], rep.get("a") or ""
+                _vlog("resolver failed (%r): retrying with yt-dlp" % (rep.get("err"),))
+                try:
+                    p = subprocess.Popen(
+                        ["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                    got = (p.stdout.read() or "").split()
+                except OSError:
+                    got = []
+                if not got:
+                    app.say(rep.get("err") or "No video found")
+                    return None
+                vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
+            else:
+                vurl, aurl = rep["v"], rep.get("a") or ""
         else:
             try:
                 ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g", "--no-playlist", url],
@@ -1021,7 +1146,273 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 pass
 
 
+HD = {"proc": None, "ipc": None}
+RELAY = {"at": 0.0, "shown": False, "want": False}   # snapshot relay on the idle HDMI player
+
+
+def _hd_sock():
+    """The HDMI player's own socket: the warm panel player owns cz-video-<pid>.sock."""
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                        "cz-hd-%d.sock" % os.getpid())
+
+
+def _hd_alive():
+    p = HD.get("proc")
+    return p is not None and p.poll() is None
+
+
+def _hd_start(screens, keys=None, app=None, other=None):
+    """The one persistent HDMI player: GL/GBM built once, reused by every HDMI video."""
+    import subprocess
+    ipc = HD.get("ipc")
+    if _hd_alive() and ipc is not None:
+        return ipc
+    _hd_stop(screens)
+    if not screens.suspend("hdmi"):
+        return None
+    sock = _hd_sock()
+    try:
+        os.unlink(sock)
+    except OSError:
+        pass
+    log = open("/tmp/cz-video.log", "wb")
+    try:
+        HD["proc"] = subprocess.Popen(
+            ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
+             "--idle=yes", "--keep-open=yes", "--force-window=immediate",
+             "--image-display-duration=inf",
+             "--vo=gpu", "--gpu-context=drm", "--gpu-api=opengl",
+             "--drm-device=/dev/dri/card0", "--drm-draw-surface-size=854x480",
+             "--pause=yes",
+             "--osd-level=0", "--osc=no", "--osd-bar=no",
+             "--input-default-bindings=no", "--input-terminal=no",
+             "--audio-buffer=1", "--audio-stream-silence=yes",
+             "--cache=auto", "--cache-secs=20",
+             "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=log, start_new_session=True)
+    finally:
+        log.close()
+    ipc = MpvIPC(sock)
+
+    def _tick():
+        if keys is None:
+            return True
+        for k in keys.poll(0):
+            if k in ("j", "q"):
+                return False
+            if k == "v":
+                continue
+            _load_key(app, screens, other, k)
+        return True
+
+    if not ipc.connect(alive=_hd_alive, tick=_tick):
+        _hd_stop(screens)
+        return None
+    HD["ipc"] = ipc
+    return ipc
+
+
+def _hd_stop(screens=None):
+    """Stop the persistent player and, when asked, take the HDMI back for the app."""
+    ipc, p = HD.get("ipc"), HD.get("proc")
+    HD.update(proc=None, ipc=None)
+    if ipc is not None:
+        try:
+            ipc.cmd("quit")
+        except Exception:
+            pass
+        try:
+            ipc.close()
+        except Exception:
+            pass
+    if p is not None and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(2)
+        except Exception:
+            try:
+                p.kill()
+            except OSError:
+                pass
+    try:
+        os.unlink(_hd_sock())
+    except OSError:
+        pass
+    if screens is not None:
+        try:
+            screens.reclaim_screen("hdmi", time.time())
+        except Exception:
+            pass
+
+
+def _hd_show(app, screens):
+    """Snapshot relay: draw the app at HDMI size and show it in the idle persistent player."""
+    ipc = HD.get("ipc")
+    panel = screens.panel
+    if ipc is None or panel is None or not _hd_alive():
+        return
+    try:
+        setup(854, 480)
+        app.resize(854, 480)
+        app.draw().save("/tmp/cz-relay.bmp")
+    except Exception:
+        return
+    finally:
+        try:
+            setup(panel.w, panel.h)
+            app.resize(panel.w, panel.h)
+        except Exception:
+            pass
+    ipc.send("set_property", "pause", True)
+    ipc.send("loadfile", "/tmp/cz-relay.bmp", "replace")
+    ipc.send("set_property", "pause", False)
+    RELAY["shown"] = True
+
+
+def _play_hd(screens, keys, app, url, title):
+    """The HDMI video path: load into the persistent player (no per-video GL init)."""
+    other = screens.panel
+    if other is not None:                     # the free screen keeps the app while it loads
+        try:
+            show(app, screens, other)
+        except Exception:
+            pass
+    fmt = FMT_HD
+    res = getattr(app, "resolver", None)
+    rep = _prefetch_rep(url, fmt)
+    wait = rep is None and _prefetch_waiting(url, fmt)
+    t0, last = time.time(), 0.0
+    vurl = aurl = ""
+    if rep is not None:
+        _vlog("prefetch hit")
+        PF["rep"] = None
+        vurl, aurl = rep["v"], rep.get("a") or ""
+    elif res is not None and (wait or res.ask(url, fmt)):
+        if not wait:
+            PF.update(live=False, url=None, rep=None)
+        rep = None
+        while rep is None:
+            rep = res.poll()
+            if rep is not None:
+                break
+            if time.time() - t0 > 45:              # a stuck/bot-checked resolve: fall back
+                break
+            if time.time() - last >= 1.0:
+                last = time.time()
+                _video_status_load(screens, "hdmi", title, "Loading",
+                                   _bar_frac([0.0], .05, .35, (time.time() - t0) / 20.0))
+            for k in keys.poll(.02):
+                if k in ("j", "q"):
+                    return
+                if k == "v":
+                    continue
+                _load_key(app, screens, other, k)
+        PF.update(live=False, url=None, rep=None)
+        if rep is not None and rep.get("v"):
+            vurl, aurl = rep["v"], rep.get("a") or ""
+        elif rep is not None and rep.get("err"):
+            _vlog("resolver err %r" % (rep.get("err"),))
+    if not vurl:                                    # yt-dlp CLI: works even after a bot-check
+        import subprocess
+        try:
+            ytdl = subprocess.Popen(["yt-dlp", "-S", "vcodec:h264", "-f", fmt, "-g",
+                                     "--no-playlist", url],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            app.say("yt-dlp is missing")
+            return
+        while ytdl.poll() is None:
+            for k in keys.poll(.02):
+                if k in ("j", "q"):
+                    ytdl.kill()
+                    return
+                if k == "v":
+                    continue
+                _load_key(app, screens, other, k)
+        got = (ytdl.stdout.read() or "").split()
+        if got:
+            vurl, aurl = got[0], (got[1] if len(got) > 1 else "")
+    if not vurl:
+        app.say("No video found")
+        return
+    _vlog("hd resolved")
+    ipc = _hd_start(screens, keys, app, other)
+    if ipc is None:
+        app.say("The video player did not start")
+        return
+    RELAY["shown"] = False
+    ipc.cmd_wait(10.0, "set_property", "pause", True)
+    ipc.cmd_wait(10.0, "set_property", "audio-files", [aurl] if aurl else [])
+    r = ipc.cmd_wait(10.0, "loadfile", vurl, "replace")
+    _vlog("hd loadfile r=%r" % (r,))
+    if r is not None and r.get("error") not in (None, "success"):
+        app.say("The video did not start")
+        return
+    t0, last = time.time(), 0.0
+    while time.time() - t0 < 30:
+        for k in keys.poll(.02):
+            if k in ("j", "q"):
+                ipc.cmd("stop")
+                return
+            if k == "v":
+                continue
+            _load_key(app, screens, other, k)
+        if ipc.get("video-params/w") and (ipc.get("demuxer-cache-time") or 0) > READY:
+            _vlog("hd buffer ready")
+            break
+    ipc.send("set_property", "pause", False)
+    t0, last = time.time(), 0.0
+    playing = shown = keep = False
+    while _hd_alive():
+        now = time.time()
+        if now - last >= 1.0:
+            last = now
+            pos = ipc.get("time-pos", .5)
+            playing = isinstance(pos, (int, float)) and not ipc.get("pause", .5)
+            if playing and not shown:
+                shown = True
+                _vlog("hd first time-pos %.1f" % pos)
+                _vphase("hd_first_time_pos", pos=round(pos, 2))
+            if ipc.get("eof-reached", .5):
+                break
+            if playing and other is not None \
+                    and cs.PREF.get("videoKeep", "on") == "on":
+                keep = True
+                break
+        for k in keys.poll(.05):
+            if k in ("j", "q"):
+                ipc.cmd("stop")
+                return
+            if k == "esc" and other is not None:
+                keep = True
+                break
+            if k == "v" and other is not None:
+                continue
+            _load_key(app, screens, other, k)
+        if keep:
+            break
+    if keep:
+        app.video = {"proc": HD["proc"], "ipc": ipc, "name": "hdmi", "title": title,
+                     "persistent": True}
+        return
+    ipc.cmd("stop")
+
+
 def play_video(screens, keys, app, url, title="", screen=None):
+    """Starts a video; see _play_video. A stop signal is ignored until it returns.
+
+    The launcher shares the keyboard with the app and answers some keys itself (T) by
+    terminating the child; without this a keypress during the load dropped the app back to
+    the launcher and the video never appeared."""
+    BUSY[0] = True
+    try:
+        return _play_video(screens, keys, app, url, title, screen)
+    finally:
+        BUSY[0] = False
+
+
+def _play_video(screens, keys, app, url, title="", screen=None):
     """Hands one screen to mpv and plays url until it ends; the app keeps the other.
 
     HDMI first; when it is the only screen the panel is handed over. The free screen
@@ -1037,6 +1428,8 @@ def play_video(screens, keys, app, url, title="", screen=None):
         return
     _VPHASE_T0[0] = time.time()
     _vphase("enter", url=url[:40])
+    if screen != "panel":
+        _prewarm_gl()                # hidden by the resolve; the HDMI GL init needs it cached
     # never run two players: stop a video left playing first (P5)
     if getattr(app, "video", None):
         app.video_stop()
@@ -1049,6 +1442,13 @@ def play_video(screens, keys, app, url, title="", screen=None):
             time.sleep(0.1)
         if getattr(app, "video", None):
             app.video = None
+    scr = getattr(app, "screens", None)
+    if scr is not None and scr.big is None:
+        try:
+            scr.yielded = None           # the player is gone: let sync take the screen back
+            scr.sync(time.time())
+        except Exception:
+            pass
     name = video_screen(screens, screen)
     dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
     sock = _video_sock()
@@ -1058,8 +1458,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
     other = screens.panel if name == "hdmi" else screens.big
     # Resolve here first: YouTube's extraction inside mpv is slow and blocks its command
     # socket, so cyberspace keeps both screens while yt-dlp runs.
-    fmt = ("bv[vcodec^=avc1][height<=720]+ba/b[height<=720]/b" if name == "hdmi"
-           else "bv[vcodec^=avc1][height<=480]+ba/b[height<=480]/b")
+    fmt = FMT_HD if name == "hdmi" else FMT_PANEL
     t0, last = time.time(), 0.0
     _vlog("play_video on %s, other=%s" % (name, other is not None))
     if other is not None:                     # the menu is gone: show the post while it loads
@@ -1072,11 +1471,9 @@ def play_video(screens, keys, app, url, title="", screen=None):
     if got is None:
         return
     warm, vurl, aurl = got
-    pos0 = 0.0
     while True:
         dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
         other = screens.panel if name == "hdmi" else screens.big
-        switch = None
         keep = False
         proc = ipc = None
         gave = False
@@ -1099,16 +1496,25 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 # Load with no output at all (mpv switches it at runtime): cyberspace keeps the
                 # screen until the stream is buffered and the picture is ready.
                 argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
-                        "--vo=null", "--pause=yes", "--gpu-context=drm", "--drm-device=" + dev,
+                        "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
                         "--osd-level=0", "--osc=no", "--osd-bar=no",
                         "--input-default-bindings=no", "--input-terminal=no",
+                        "--msg-level=all=warn",                # the log needs mpv's own reasons
                         "--audio-buffer=1",                    # a sleeping BT sink wakes in half the time
                         "--cache=auto", "--cache-secs=20",
-                        "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB", vurl]
+                        "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"]
+                if name == "hdmi":
+                    argv += ["--profile=fast", "--fbo-format=rgb8", "--drm-mode=1280x720",
+                             "--drm-draw-surface-size=854x480",
+                             # the clear mpv paints when it takes the screen matches the
+                             # page we were painting, so the hand-off does not flash black
+                             "--background-color=#%02x%02x%02x" % tuple(cs.BG)]
+                argv.append(vurl)
                 if aurl:
                     argv += ["--audio-file=" + aurl]
-                if pos0 > 0:
-                    argv += ["--start=%.1f" % pos0]
+                ad = cs.audio_device()
+                if ad:
+                    argv.append("--audio-device=" + ad)
                 errf = open(log, "wb")
                 try:
                     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -1126,28 +1532,12 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     return True
                 if not ipc.connect(alive=lambda: proc.poll() is None, tick=tick):
                     if not stop:
+                        _vlog("player did not come up")
                         app.say("The video player did not start")
                     return
             t0, last, chk = time.time(), 0.0, 0.0
             _vlog("mpv loading")
-            # The HDMI's GL init is the long part: hand it over now, paused, so it runs
-            # while the stream buffers; the panel keeps the loading page.
-            early = False
-            if name == "hdmi" and screens.suspend(name):
-                early = gave = True
-                ipc.cmd("set_property", "drm-device", dev)
-                def _tick():
-                    for k in keys.poll(0):
-                        if k in ("j", "q"):
-                            return False
-                        _load_key(app, screens, other, k)
-                    return True
-                r = ipc.cmd_wait(20.0, "set_property", "vo", "gpu")
-                _vlog("vo early r=%r" % (r,))
-                if r is not None and r.get("error") not in (None, "success"):
-                    app.say("No video output")
-                    app.dirty = True
-                    return
+            early = False                # buffer with vo=null first, then take the screen
             while proc.poll() is None and time.time() - t0 < 40:
                 for k in keys.poll(.02):
                     if k in ("j", "q"):      # Esc is not a stop: it goes to the app
@@ -1155,10 +1545,11 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     _load_key(app, screens, other, k)
                 if time.time() - chk >= .15:      # readiness: one cheap property, no redraw
                     chk = time.time()
-                    if ipc.get("video-params/w") and (ipc.get("demuxer-cache-time") or 0) > 1.0:
-                        _vlog("buffer ready")
-                        _vphase("buffer_ready")
-                        break                    # the picture is ready: take the screen now
+                    cache = ipc.get("demuxer-cache-time") or 0
+                    if ipc.get("video-params/w") and cache > READY:
+                        _vlog("buffer ready cache=%.2f" % cache)
+                        _vphase("buffer_ready", cache=round(cache, 2))
+                        break                    # a frame is decoded: take the screen now
                 if time.time() - last < 1.0:
                     continue
                 last = time.time()
@@ -1168,6 +1559,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                               _bar_frac(bar, .35, .6, (b / 100.0) if isinstance(b, (int, float))
                                         else (time.time() - t0) / 30.0))
             if proc.poll() is not None:
+                _vlog("player died before the buffer (exit=%r)" % (proc.poll(),))
                 return
             if not ipc.get("video-params/w"):     # the cap ran out with nothing loaded
                 app.say("The video did not load")
@@ -1175,9 +1567,15 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 return
             ipc.cmd("frame-step")                # decode one frame first: no black after the hand-off
             if not gave:
-                if not screens.suspend(name):
+                _vlog("taking screen %s" % (name,))
+                if name == "hdmi" and hasattr(screens, "detach"):
+                    ok = screens.detach("hdmi")   # keep the page: the app paints the wait
+                else:
+                    ok = screens.suspend(name)
+                _vlog("took screen %s ok=%r" % (name, ok))
+                if not ok:
                     back = "panel" if name == "hdmi" else "hdmi"
-                    if pos0 > 0 and screens.suspend(back):
+                    if screens.suspend(back):
                         name = back
                         app.say("The other screen is busy")
                     else:
@@ -1189,83 +1587,84 @@ def play_video(screens, keys, app, url, title="", screen=None):
                 # The panel's tiny output makes the plain DRM vo (software scaling) cheap and
                 # it skips the ~10 s GL init; the HDMI needs the GPU vo to keep 720p up.
                 ipc.cmd("set_property", "drm-device", dev)    # a warm player has none yet
+                _vlog("drm-device %s" % (dev,))
                 vo = "drm" if name == "panel" else "gpu"
-                r = ipc.cmd_wait(8.0, "set_property", "vo", vo)   # the VO init holds the reply
-                if vo != "gpu" and r is not None and r.get("error") not in (None, "success"):
-                    vo = "gpu"
-                    r = ipc.cmd_wait(20.0, "set_property", "vo", vo)   # no DRM vo: the GPU output
-                if r is not None and r.get("error") not in (None, "success"):
-                    app.say("No video output")
-                    app.dirty = True
-                    return
-                _vlog("vo %s r=%r" % (vo, r))
-            ipc.cmd("set_property", "pause", False)
-            t0, last = time.time(), 0.0
+                if vo == "gpu":
+                    _prewarm_gl()                            # kernel readahead, not a blocking read
+                    ipc.send("set_property", "vo", "gpu")     # do not block the keys on the GL init
+                else:
+                    r = ipc.cmd_wait(8.0, "set_property", "vo", vo)   # the panel VO is quick
+                    if r is not None and r.get("error") not in (None, "success"):
+                        ipc.send("set_property", "vo", "gpu")
+                _vlog("vo %s" % (vo,))
+            unpaused = (name == "panel")      # the panel VO is quick; HDMI waits for its GPU
+            if unpaused:
+                ipc.send("set_property", "pause", False)
+            t0, last, paint = time.time(), 0.0, 0.0
             playing = keyed = shown_pos = False
             while proc.poll() is None:
                 now = time.time()
-                if now - last >= 1.0:            # the status page: once a second, it costs CPU too
+                if name == "hdmi" and getattr(screens, "soft", None) and not unpaused \
+                        and now - paint >= 1.0:
+                    paint = now                # keep the loading page alive through the GL init
+                    _video_status_load(screens, name, title, "Starting",
+                                       _bar_frac(bar, .5, .95, (now - t0) / 8.0))
+                if now - last >= 1.0:            # once a second: is it playing yet?
                     last = now
-                    pos, dur = ipc.get("time-pos"), ipc.get("duration")
-                    playing = isinstance(pos, (int, float))
+                    if not unpaused and ipc.get("vo-configured", .5):
+                        ipc.send("set_property", "pause", False)   # audio starts with the picture
+                        unpaused = True
+                        if name == "hdmi" and hasattr(screens, "hand_over"):
+                            screens.hand_over()   # the guest has the page now
+                            _vphase("hand_over", s=round(now - t0, 2))
+                    pos = ipc.get("time-pos", .5)
+                    if name == "hdmi" and getattr(screens, "soft", None) \
+                            and isinstance(pos, (int, float)) and hasattr(screens, "hand_over"):
+                        screens.hand_over()      # frames are on screen: stop painting ours
+                        _vphase("hand_over", s=round(now - t0, 2))
+                    playing = unpaused and isinstance(pos, (int, float))
+                    if not playing and now - t0 > 30:
+                        app.say("The video did not load")
+                        app.dirty = True
+                        return
                     if playing and not shown_pos:
                         shown_pos = True
                         _vlog("first time-pos %.1f" % pos)
                         _vphase("first_time_pos", pos=round(pos, 2))
+                    if not playing:
+                        _vlog("vo pending %.0fs soft=%r unpaused=%r" % (
+                            now - t0, getattr(screens, "soft", None), unpaused))
                     if playing and other is not None \
                             and cs.PREF.get("videoKeep", "on") == "on":
                         keep = True          # it is playing: back to reading on its own
                         break
-                    if not playing:
-                        line, frac = "Loading", _bar_frac(bar, .6, .92, (now - t0) / 15.0)
-                    elif ipc.get("paused-for-cache") or pos <= 0:
-                        b = ipc.get("cache-buffering-state")
-                        line = "Buffering" + (" %d%%" % b if isinstance(b, (int, float)) else "...")
-                        frac = (b / 100.0) if isinstance(b, (int, float)) else .5
-                    else:
-                        line = ("Paused" if ipc.get("pause") else "Playing") + "  " + _mmss(pos) \
-                            + " / " + _mmss(dur)
-                        frac = (pos / dur) if isinstance(dur, (int, float)) and dur > 0 else 0.0
-                    if name == "hdmi" and not keyed:   # the status page is for the panel; with
-                        _video_status(other, title, line, frac)   # video on it the HDMI keeps the app
-                    keyed = False
                 for k in keys.poll(.05):
                     if k == "esc":           # Esc never stops the video: leave it playing
                         if other is not None:
                             keep = True
                             break
                         continue             # the only screen is the video's: J stops it
+                    if k in ("j", "q"):
+                        return
                     if not playing:          # still starting: the app keeps the free screen usable
-                        if k in ("j", "q"):
-                            return
                         _load_key(app, screens, other, k)
                         keyed = True
                         continue
-                    if k in ("j", "q"):
-                        return
-                    if k in ("t", "v") and other is not None:   # no other screen: nothing to move to
-                        at = ipc.get("time-pos", 2.0)     # the GPU init can make mpv slow
-                        try:
-                            with open(log, "a") as f:
-                                f.write("\n[app] switch key %r: time-pos=%r\n" % (k, at))
-                        except OSError:
-                            pass
-                        if not isinstance(at, (int, float)):
-                            continue         # still starting: nothing to move yet
-                        switch = at
-                        break
                     act = {"m": ("cycle", "pause"), "space": ("cycle", "pause"),
                            "left": ("seek", -5, "relative"), "right": ("seek", 5, "relative"),
                            ",": ("seek", -10, "relative"), ".": ("seek", 10, "relative"),
                            "up": ("add", "volume", 5), "down": ("add", "volume", -5)}.get(k)
                     if act:
                         ipc.cmd(*act)
-                if keep or switch is not None:
+                    else:                    # every other key stays with the page (T = top)
+                        _load_key(app, screens, other, k)
+                        keyed = True
+                if keep:
                     break
         finally:
             if keep:
                 # the post is left but the player stays: the app keeps the ipc and the screen
-                app.video = {"proc": proc, "ipc": ipc, "name": name, "title": title}
+                app.video = {"proc": proc, "ipc": ipc, "name": name, "title": title, "url": url}
             else:
                 if ipc is not None:
                     ipc.close()
@@ -1294,15 +1693,7 @@ def play_video(screens, keys, app, url, title="", screen=None):
                     pass
                 if gave:
                     screens.reclaim_screen(name, time.time())
-        if keep:
-            return
-        if switch is None:
-            return
-        pos0 = switch
-        name = "panel" if name == "hdmi" else "hdmi"
-        _video_status(screens.panel if name == "hdmi" else screens.big, title,
-                      "Switching the screen...", .95)
-        app.say("On the " + ("small screen" if name == "panel" else "HDMI"))
+        return
 
 
 def get_keys():
@@ -1338,11 +1729,16 @@ class Screens:
         self.panel = display.Screen(panel)
         self.panel_factory = panel_factory or display.panel
         self.big, self.next, self.why, self.said = None, 0, "", ""
+        self.big_old = None                  # the launcher's CRTC/fb, kept across a video
+        self.big_mirror = None               # whether the HDMI mirror was on before a video
         self.yielded = None                  # "panel"/"hdmi" while a guest owns it
+        self.soft = None                     # "hdmi" while a guest is starting: the page is ours
         self.held = {}                       # name -> Screen kept open (holder fd) for the guest
 
     def sync(self, now):
         """Opens or drops HDMI. True when the set of screens changed."""
+        if self.soft:                        # a guest is starting; the page is ours until it commits
+            return False
         if self.yielded == "hdmi":           # the guest owns it; do not take it back
             return False
         if not (now >= self.next or now < self.next - 120):
@@ -1352,6 +1748,14 @@ class Screens:
         if want and not self.big:
             try:
                 self.big = display.Screen(*display.hdmi())
+                if self.big_old is not None:     # a reclaim after a video: keep the launcher's frame
+                    self.big.old = self.big_old
+                else:
+                    self.big_old = self.big.old
+                if self.big_mirror is not None:   # a reclaim after a video: keep the mirror state
+                    self.big.mirror = self.big_mirror
+                else:
+                    self.big_mirror = self.big.mirror
                 self.why = ""
                 return True
             except display.NoScreen as e:
@@ -1394,13 +1798,53 @@ class Screens:
                 return False
             s, self.big = self.big, None
             try:
-                s.close(restore=False)       # its fd stays open: the frame holds for the guest
+                s.close(restore=False)
             except (OSError, ValueError):
                 pass
-            self.held[name] = s
+            try:
+                s.release()                  # close card0: mpv must be able to take DRM master
+            except (OSError, ValueError):
+                pass
+            self.held.pop(name, None)
             self.yielded = "hdmi"
             return True
         return False
+
+    def detach(self, name):
+        """Hands the HDMI's *page* over without giving up the picture yet.
+
+        The guest needs DRM master before it can commit, but it spends seconds building its
+        GL context first. Closing the card while keeping the mapping lets the app keep
+        painting the loading page: the TV shows that until the guest's own commit replaces
+        it, so there is no launcher and no black in between."""
+        if name != "hdmi" or self.big is None:
+            return False
+        out = getattr(self.big, "out", None)
+        if not getattr(out, "detachable", False):
+            return self.suspend(name)                # an fbdev page cannot survive a modeset
+        try:
+            if getattr(out, "mirror", False):
+                out.mirror = False
+            if not out.detach():
+                return self.suspend(name)
+        except (OSError, ValueError):
+            return self.suspend(name)
+        self.soft = "hdmi"
+        return True
+
+    def hand_over(self):
+        """The guest has committed: stop painting the page and let it go."""
+        d, self.soft = self.soft, None
+        if not d:
+            return
+        s, self.big = self.big, None
+        if s is not None:
+            try:
+                s.out.drop_page()
+            except Exception:
+                pass
+        self.held.pop(d, None)
+        self.yielded = d
 
     def suspend(self, name):
         """Hands a screen to a guest even when it is the only one (video owns it).
@@ -1452,6 +1896,14 @@ class Screens:
                 self.yielded = None
             return True
         if name == "hdmi":
+            if self.soft == "hdmi":              # the guest never got a picture: take the page back
+                s, self.big = self.big, None
+                self.soft = None
+                if s is not None:
+                    try:
+                        s.out.drop_page()
+                    except Exception:
+                        pass
             if self.big is not None:
                 return True
             if self.yielded == "hdmi":
@@ -1514,6 +1966,11 @@ class Screens:
             self.panel = None
         for name in list(self.held):
             self._release(name)
+        if self.big_mirror:                  # the app stopped the HDMI mirror for a video
+            try:
+                display.unmirror(True)       # start it again on the way out
+            except Exception:
+                pass
 
 
 def show(app, screens, scr):
@@ -1634,9 +2091,9 @@ def run(screens, keys, shift, client=None):
                         pref()
                     setup(*active, reload=False)
                     app.resize(*active)
-                _prefetch_tick(app, now, screens)         # the post on top resolves ahead
-                if not getattr(app, "video", None):
-                    _warm_start()                        # the next video finds a player ready
+            if not getattr(app, "video", None):
+                _warm_start()                        # the next video finds a player ready
+                _prefetch_tick(app, now, screens)    # the post on top resolves ahead
             page = app.page() if app else None
             typing = bool(page and getattr(page, "typing", False))
             raw = bool(page and getattr(page, "rawkeys", False))
@@ -1725,6 +2182,7 @@ def run(screens, keys, shift, client=None):
                 app.dirty = True
                 for scr in screens.all():
                     scr.old = None           # one full frame over what the player left
+            drew = app.dirty
             if app.dirty:
                 app.dirty = False
                 for scr in screens.all():
@@ -1739,6 +2197,14 @@ def run(screens, keys, shift, client=None):
                 for scr in screens.all():
                     scr.step()
                 step = time.time() + 1 / rain.FPS
+            if drew and _hd_alive() and not getattr(app, "video", None):
+                RELAY["want"] = True             # the app changed: update the HDMI when it pauses
+            if _hd_alive() and not getattr(app, "video", None) \
+                    and (RELAY["want"] or not RELAY["shown"]) \
+                    and now - app.last > .5 and now - RELAY["at"] >= 1.0:
+                RELAY["at"] = now
+                RELAY["want"] = False
+                _hd_show(app, screens)
             setup(*active, reload=False)
             app.resize(*active)
             rest = .02 - (time.monotonic() - t0)     # never spin on non-key input events
@@ -1778,8 +2244,52 @@ def run(screens, keys, shift, client=None):
             time.sleep(.3)                       # lets "left the room" go out
 
 
+_GL_LIBS = [None]
+
+
+def _gl_libs():
+    """The libraries a `vo=gpu` start has to page in (62-90 MB of SD reads if cold)."""
+    if _GL_LIBS[0] is None:
+        import glob
+        out = []
+        out += glob.glob("/usr/lib/aarch64-linux-gnu/libgallium-*.so*")
+        out += glob.glob("/usr/lib/aarch64-linux-gnu/gbm/dri_gbm.so")
+        out += glob.glob("/usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0*")
+        out += glob.glob("/usr/lib/aarch64-linux-gnu/libLLVM.so.*")
+        out += glob.glob("/usr/lib/aarch64-linux-gnu/libz3.so.*")
+        out += glob.glob("/usr/lib/aarch64-linux-gnu/libdrm_*.so.*")
+        _GL_LIBS[0] = [p for p in out if os.path.exists(p)]
+    return _GL_LIBS[0]
+
+
+def _prewarm_gl():
+    """Start the kernel reading those files while the stream resolves.
+
+    The start of an HDMI video is dominated by demand-paging Mesa and LLVM: ~70 MB at
+    4 KB a fault, 8-12 s. Asking for them up front reads sequentially (~20 MB/s) and the
+    resolve hides it.
+    """
+    import threading
+
+    def work():
+        for p in _gl_libs():
+            try:
+                fd = os.open(p, os.O_RDONLY)
+                try:
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_WILLNEED)
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+        _vlog("gl prewarm asked")
+    threading.Thread(target=work, daemon=True).start()
+
+
 def main():
     def stop(*_):
+        if BUSY[0]:                      # the launcher's T reaches us as SIGTERM: a video
+            _vlog("stop signal ignored (a video is busy)")   # starting must survive it
+            return
         raise SystemExit(0)
     for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(s, stop)
@@ -1798,8 +2308,10 @@ def main():
     screens = None
     try:
         screens = Screens(display.panel())
+        _prewarm_gl()                    # the intro hides this: a cold GL init costs 8-12 s
         run(screens, keys, shift, client)
     finally:
         keys.close()
         if screens:
+            _hd_stop(screens)                # stop the persistent HDMI player, take HDMI back
             screens.close()

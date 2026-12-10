@@ -207,6 +207,8 @@ def best(modes):
 
 class Drm:
     bpp = 4
+    detachable = True                    # the page can outlive the card (see detach)
+    detached = False
     def __init__(self, path):
         self.mm, self.fb, self.handle, self.old, self.con = None, 0, 0, None, 0
         self.fd = os.open(path, os.O_RDWR | getattr(os, "O_CLOEXEC", 0))
@@ -256,6 +258,8 @@ class Drm:
             raise
 
     def put(self, x, y, im):
+        if self.mm is None:                      # detached: the page is not ours to write
+            return
         b, n = im.tobytes("raw", "BGRX"), im.width * 4
         if x == 0 and n == self.stride:
             self.mm[y * n:y * n + len(b)] = b
@@ -263,6 +267,39 @@ class Drm:
         for k in range(im.height):
             o = (y + k) * self.stride + x * 4
             self.mm[o:o + n] = b[k * n:k * n + n]
+
+    def detach(self):
+        """Close the card but keep the page in memory.
+
+        The pixels stay on the CRTC (the fb still references the GEM object) and we can keep
+        painting them, so the app's loading page stays up while a guest (mpv) builds its own
+        output. The guest takes DRM master and its first commit replaces the page.
+
+        Master must be dropped here: python's mmap dups the fd, so closing ours alone leaves
+        the DRM file alive and we would stay master (mpv then never gets the CRTC)."""
+        if self.mm is None:
+            return False
+        self.detached = True
+        if self.fd >= 0:
+            try:
+                import fcntl
+                fcntl.ioctl(self.fd, 0x641F)      # DRM_IOCTL_DROP_MASTER
+            except OSError:
+                pass
+        self.release()                           # close the fd only: not master any more
+        return True
+
+    def drop_page(self):
+        """Give the page up. The kernel keeps the pixels: the fb still holds its reference."""
+        self.detached = True
+        if self.mm is not None:
+            try:
+                self.mm.close()
+            except (OSError, ValueError, BufferError):
+                pass
+            self.mm = None
+        self.base = None                         # a cached pointer into the old mapping
+        self.fb = self.handle = 0                # ids died with the fd: never ioctl them
 
     def close(self, restore=True):
         def quiet(fn):
@@ -306,6 +343,7 @@ def to565(im):
 class Fb:
     """A 16-bit framebuffer: big = the HDMI one, else the panel (fb0 and fb1 can swap)."""
     bpp = 2
+    detachable = False                   # an fbdev page cannot survive a guest's modeset
     def __init__(self, big=True):
         for p in sorted(glob.glob("/dev/fb*")):
             try:
@@ -770,6 +808,8 @@ class Screen:
         mask: the rain mask built while drawing (None: work it out from the pixels). rain_ok=False
         sends the content as-is (a key burst: rain is paused, no mask work). Gives pixels sent."""
         import cs
+        if getattr(self.out, "mm", "keep") is None:    # the page was given away for good
+            return 0
         new_theme = self.back != (cs.BG, cs.FG)
         if self.rain and new_theme:
             import rain

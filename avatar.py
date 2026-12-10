@@ -347,16 +347,41 @@ class Avatars:
                 self.srcs.popitem(last=False)
         self._job(("src", url), work, done)
 
-    def prefetch(self, uid):
-        """Starts a row's lookups without drawing it: the url, then the 64 px picture.
+    def prefetch(self, uid, size=0):
+        """Starts a row's lookups without drawing it: the url, the 64 px picture and, when
+        the row's size is known, its dithered copy - so the draw only pastes it.
 
-        The dither waits for the draw, so a hundred rows ahead cost no pixels now; the
-        job caps in _job keep the visible rows (asked first) in front."""
+        The dither is a picture job (never the UI thread): a row scrolling into view then
+        costs one paste, not a redither.  The job caps in _job keep the visible rows
+        (asked first) in front, and a failed key waits RETRY before it is asked again."""
         if not cs.avatars_on():
             return
         u = self.url(uid)
-        if u:
-            self._src(u)
+        if not u:
+            return
+        if self._src(u) is None:
+            return                   # the download is on its way: the next prefetch dithers
+        if size:
+            self._want_img(u, size)
+
+    def _want_img(self, url, size):
+        """Dither a source already in memory off the UI thread (the draw would pay it)."""
+        k = self._img_key(url, size)
+        if k in self.imgs:
+            return
+        fg, bg = cs.FG, cs.BG        # the theme now: never a torn pair from a later switch
+
+        def work(api):
+            src = self.srcs.get(url)
+            return dither(src, size, fg, bg) if src is not None else None
+
+        def done(im):
+            if im is None:
+                self.fails[("dither",) + k] = time.time()      # do not ask again and again
+                self._prune_fails()
+            else:
+                self._put_img(k, im)
+        self._job(("dither",) + k, work, done)
 
     def clear(self):
         """Forget everything: urls, pictures, the index and any failure."""

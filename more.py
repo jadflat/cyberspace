@@ -255,6 +255,18 @@ def choice(app, title, key, items):
     app.push(Menu(app, title, [(lab + (" *" if cs.PREF[key] == v else ""), lambda v=v: pick(v)) for lab, v in items]))
 
 
+def audio_menu(app):
+    """Display > Audio Out: where video and song audio goes, independent of the video screen."""
+    def pick(v):
+        cs.set_audio(v)
+        ok = cs.audio_apply()
+        app.say("Audio: " + cs.audio_name() + ("" if ok or v == "auto" else " (not found)"))
+    cur = cs.PREF.get("audio", "auto")
+    items = [(cs.AUDIO_NAMES[v] + (" *" if cur == v else ""), lambda v=v: pick(v))
+             for v in ("auto", "bt-usb", "bt-int", "hdmi", "builtin")]
+    app.push(Menu(app, "Audio Out", items))
+
+
 # ---- entries, replies, users
 def new_entry(app, guild=None):
     path = f"/guilds/{Q(guild)}/posts" if guild else "/posts"
@@ -1408,6 +1420,7 @@ class DisplayMenu(Menu):
             ("Keep Video Playing", lambda: choice(app, "Keep Video Playing", "videoKeep",
                                                  [("On: Esc leaves it playing", "on"),
                                                   ("Off: Esc stops it", "off")])),
+            ("Audio Out: " + cs.audio_name(), lambda: audio_menu(app)),
             ("Edit My Profile", lambda: profile(app)),
             ("Log Out on This Device", lambda: sure(app, "Log Out on This Device?", app.logout)),
             (f"Cyberspace {cs.VERSION}", None)]

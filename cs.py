@@ -112,7 +112,8 @@ MENU_MAX = 8                              # the HDMI side panel fits eight entri
 KEYS_DEFAULT = {"up": "f", "down": "x", "left": "z", "right": "c"}   # the printed arrow keys
 PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on",
         "side": "on", "line": "normal", "view": 0, "pos": {}, "keys": dict(KEYS_DEFAULT),
-        "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on", "avatars": "on"}
+        "preview": 2, "menu": list(MENU_DEFAULT), "pics": "on", "avatars": "on",
+        "audio": "auto"}
 SIZE_KEY = "size"                                   # which preference the current screen uses
 RAIN_GAP = .2                                       # rain stays still while a key burst is active
 WARM_ITEMS = 120                                    # feed items cached while the intro plays
@@ -258,6 +259,123 @@ def avatars_on():
 def set_avatars(on):
     PREF["avatars"] = "on" if on else "off"
     save_ui()
+
+
+# ---- audio out: pin the player's output so an HDMI modeset cannot move it
+BT_MAC = "B8:D5:0B:D2:78:C4"            # the paired JBL speaker
+AUDIO_NAMES = {"auto": "Auto (system default)",
+               "bt-usb": "Bluetooth (USB radio)",
+               "bt-int": "Bluetooth (Internal radio)",
+               "hdmi": "HDMI",
+               "builtin": "Built-in speaker"}
+_AUDIO_T, _AUDIO_S = 0.0, None
+
+
+def audio_name():
+    return AUDIO_NAMES.get(PREF.get("audio", "auto"), AUDIO_NAMES["auto"])
+
+
+def set_audio(v):
+    PREF["audio"] = v if v in AUDIO_NAMES else "auto"
+    save_ui()
+
+
+def _sinks():
+    """The PipeWire sink names (cached 5 s: the Display line and each player read them)."""
+    global _AUDIO_T, _AUDIO_S
+    now = time.time()
+    if _AUDIO_S is not None and now - _AUDIO_T < 5:
+        return _AUDIO_S
+    out = []
+    try:
+        r = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True,
+                           text=True, timeout=3)
+        for line in (r.stdout or "").splitlines():
+            f = line.split("\t")
+            if len(f) > 1 and f[1]:
+                out.append(f[1])
+    except Exception:
+        pass
+    _AUDIO_T, _AUDIO_S = now, out
+    return out
+
+
+def _find_sink(v):
+    sinks = _sinks()
+    if v in ("bt-usb", "bt-int"):
+        return next((s for s in sinks if "bluez_output" in s), "")
+    if v == "hdmi":
+        return next((s for s in sinks if "hdmi" in s), "")
+    if v == "builtin":
+        return (next((s for s in sinks if "stereo-fallback" in s), "")
+                or next((s for s in sinks if "hdmi" not in s and "bluez" not in s), ""))
+    return ""
+
+
+def audio_device():
+    """The mpv --audio-device string for the chosen output, or '' (follow the default)."""
+    if PREF.get("audio", "auto") == "auto":
+        return ""
+    s = _find_sink(PREF["audio"])
+    return ("pipewire/" + s) if s else ""
+
+
+def _bt_connect(hci):
+    """Connect the JBL through one radio (hci0 internal, hci1 USB)."""
+    dev = "/org/bluez/%s/dev_%s" % (hci, BT_MAC.replace(":", "_"))
+    try:
+        subprocess.run(["busctl", "call", "org.bluez", dev, "org.bluez.Device1", "Connect"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
+    except Exception:
+        pass
+
+
+def audio_apply():
+    """Make the chosen output the system default (and connect the chosen BT radio)."""
+    v = PREF.get("audio", "auto")
+    if v == "auto":
+        return True
+    if v in ("bt-usb", "bt-int"):
+        _bt_connect("hci1" if v == "bt-usb" else "hci0")
+    global _AUDIO_T
+    _AUDIO_T = 0.0                      # the sink list may have just changed
+    s = _find_sink(v)
+    if not s:
+        return False
+    try:
+        subprocess.run(["pactl", "set-default-sink", s], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=3)
+    except Exception:
+        return False
+    return True
+
+
+VOL = None                              # the system sink volume percent (the header shows it)
+
+
+def vol_read():
+    """Read the default sink's volume into VOL (None when it cannot be read)."""
+    global VOL
+    try:
+        r = subprocess.run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
+                           capture_output=True, text=True, timeout=2)
+        m = re.search(r"(\d+)%", r.stdout or "")
+        VOL = int(m.group(1)) if m else None
+    except Exception:
+        VOL = None
+    return VOL
+
+
+def volume(delta):
+    """6/7: the system sink volume (whatever the Audio Out is: JBL, HDMI, built-in)."""
+    global VOL
+    try:
+        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@",
+                        ("+%d%%" if delta > 0 else "-%d%%") % abs(delta)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+    except Exception:
+        return None
+    return vol_read()
 
 
 def keys_now():
@@ -1084,6 +1202,10 @@ class List:
                 self.app.reads_fresh = False
             self.rcache.clear()
             self.tops.clear()
+            if not more:                             # a fresh list drops tiles.py's geometry memo
+                gc = getattr(self, "_gc", None)
+                if gc is not None:
+                    gc.clear()
             if not more:
                 self.fscroll = 0         # a fresh list starts at the top
             new = r.get("cursor")
@@ -1150,13 +1272,14 @@ class List:
     def hint_text(self):
         if self.err:
             return self.err
+        v = "J stop  " if getattr(self.app, "video", None) else ""
         if self.tip:
-            return self.tip
+            return v + self.tip
         if self.path == "/notifications":
-            return "Enter open  A all read  O only new  T feed  / filter"
+            return v + "Enter open  A all read  O only new  T feed  / filter"
         if self.path == "/bookmarks":
-            return "Enter open  Del remove  T feed  / filter  R refresh"
-        return "Enter open  N write  T feed  / filter  R refresh"
+            return v + "Enter open  Del remove  T feed  / filter  R refresh"
+        return v + "Enter open  N write  T feed  / filter  R refresh"
 
     def jump(self, k):
         self.sel = 0 if k == "home" else max(0, len(self.items) - 1)
@@ -1715,7 +1838,8 @@ class Entry:
         self.app.job(fetch, done)
 
     def hint(self):
-        return self.err or "R reply  S save  W watch  I viewer  V video  E hidden  N/P next  T feed  Enter menu"
+        v = "J stop  " if getattr(self.app, "video", None) else ""
+        return self.err or (v + "R reply  S save  W watch  I viewer  V video  E hidden  N/P next  T feed  Enter menu")
 
     def media_hint(self):
         """The header's short media legend: what plays here, so the footer keeps the page keys."""
@@ -2189,6 +2313,8 @@ class App:
             self.restyle()
         self.job(lambda a: a.call("GET", "/users/me"), me)
         self.job(lambda a: a.call("GET", "/settings"), opts)
+        import threading                     # enforce the Audio Out choice off the UI thread
+        threading.Thread(target=audio_apply, daemon=True).start()
 
     def warm(self):
         """While the intro plays: fill the feed pages and their pictures in the background."""
@@ -2200,16 +2326,16 @@ class App:
         import tiles
         rh = tiles.row_h()
         sz = tiles._avh(rh)
+        th = tiles._thumb_h(rh)
         for it in v.items:
             if not isinstance(it, dict):
                 continue
             uid = str(it.get("authorId") or "")
             if uid:
                 self.av.get(uid, sz)
-            u = tiles._pic_url(it)
-            tw = tiles._thumb_w(rh, it) if u else 0
+            u, tw, _ = tiles._geo(v, it, rh)          # the geometry the draw uses
             if tw:
-                self.thumbs.want(u, tw, tiles._thumb_h(rh))
+                self.thumbs.want(u, tw * 2, th * 2)   # the size _thumb fetches (dither halves it)
 
     def remember(self):
         """Save the five view positions for the next launch."""
@@ -2414,7 +2540,7 @@ class App:
         return "J stops the video  " + (v.get("title") or "Video") if v else ""
 
     def video_keys(self, k):
-        """J stops a video left playing; every other key stays with the page."""
+        """J stops a video left playing; every other key stays with the page (T = top)."""
         v = getattr(self, "video", None)
         if v and k == "j":
             self.video_stop()
@@ -2425,6 +2551,14 @@ class App:
         """J: stop the video left playing (its screen comes back when mpv has exited)."""
         v = getattr(self, "video", None)
         if not v:
+            return
+        if v.get("persistent"):             # the player stays: only the file stops
+            try:
+                v["ipc"].cmd("stop")
+            except Exception:
+                pass
+            self.video = None
+            self.say("Video stopped")
             return
         v["stopping"] = True
         p = v.get("proc")
@@ -2443,7 +2577,18 @@ class App:
     def video_tick(self, now):
         """The video left playing: take its screen back once mpv has exited."""
         v = getattr(self, "video", None)
-        if not v or v["proc"].poll() is None:
+        if not v:
+            return
+        if v.get("persistent"):             # the player lives on: stop only when the file ends
+            try:
+                if v["ipc"].get("eof-reached"):
+                    v["ipc"].cmd("stop")
+                    self.video = None
+                    self.dirty = True
+            except Exception:
+                pass
+            return
+        if v["proc"].poll() is None:
             return
         if now < v.get("retry_at", 0):
             return
@@ -2799,6 +2944,11 @@ class App:
             if k == "j":
                 self.audio_stop()
                 return True
+        if not self.side_focus and not getattr(p, "rawkeys", False) and k in ("6", "7"):
+            v = volume(-5 if k == "6" else 5)              # 6/7: system volume down/up
+            self.say(("Volume %d%%" % v) if v is not None else
+                     ("Volume down" if k == "6" else "Volume up"))
+            return True
         if k in ("home", "end") and hasattr(p, "jump"):
             p.jump(k)
             return True

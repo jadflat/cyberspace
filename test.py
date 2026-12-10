@@ -1081,6 +1081,8 @@ class _IPCX:
         if tick is not None:
             tick()
         return self.cmd(*args)
+    def send(self, *args):
+        self.cmds.append(args)
     def get(self, name, wait=None):
         return None
     def close(self):
@@ -1137,7 +1139,7 @@ class _IPC:
         return True
     def get(self, name, wait=None):
         return {"video-params/w": 640, "cache-buffering-state": 100,
-                "demuxer-cache-time": 2.0}.get(name)     # time-pos: still starting
+                "demuxer-cache-time": 2.0, "vo-configured": True}.get(name)     # time-pos: still starting
     def cmd(self, *args):
         self.cmds.append(args)
         return {"error": "success"}
@@ -1145,6 +1147,8 @@ class _IPC:
         if tick is not None:
             tick()
         return self.cmd(*args)
+    def send(self, *args):
+        self.cmds.append(args)
     def close(self):
         pass
 class _VP2:
@@ -1182,6 +1186,23 @@ try:
 finally:
     a.key, U.show, U._video_status = _old_key, _old_show, _old_st
     U.MpvIPC, C.subprocess.Popen = _old_ipc, _old_pop
+# a kept video: J stops it; S and T stay with the page (save/side panel, top)
+class _VProc:
+    def poll(self): return None
+    def terminate(self): pass
+    def kill(self): pass
+class _VIpc:
+    def get(self, name, wait=None): return 7.5 if name == "time-pos" else None
+    def close(self): pass
+_old_video = getattr(a, "video", None)
+a.video = {"proc": _VProc(), "ipc": _VIpc(), "name": "panel", "title": "Song",
+           "url": "https://youtu.be/x"}
+a.want_video = None
+assert a.video_keys("s") is False           # S stays with the page
+assert a.video_keys("t") is False           # T stays the page's top
+assert a.video_keys("j") is True
+assert a.want_video is None
+a.video, a.want_video = _old_video, None
 # a resolver hands the urls over: no yt-dlp process, and mpv gets the video and audio urls
 class _Res:
     def __init__(self, rep):
@@ -1243,6 +1264,8 @@ U.WARM.update(proc=type("P", (), {"poll": lambda s: None})(), ipc=_IPC("/x"), fi
 U._prefetch_tick(pa, t + 2.0, sc)                      # the reply is collected
 assert U._prefetch_rep(purl, pfmt) == {"v": "http://pv", "a": ""}
 assert U._prefetch_rep(purl, "other") is None and U._prefetch_rep("x", pfmt) is None
+if pfmt == U.FMT_HD:                                    # a 720p resolve serves the panel too
+    assert U._prefetch_rep(purl, U.FMT_PANEL) == {"v": "http://pv", "a": ""}
 assert ("loadfile", "http://pv", "replace") in U.WARM["ipc"].cmds, U.WARM["ipc"].cmds
 assert U.WARM["file"] == purl                          # the idle player buffers it too
 U.WARM.update(proc=None, ipc=None, file=None)

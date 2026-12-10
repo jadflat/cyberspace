@@ -255,6 +255,20 @@ def test_theme_key():
         cs.set_theme(old or "VT320")
 
 
+def test_prefetch():
+    """A row's size lets the dither run as a job ahead of the draw; the draw only pastes."""
+    avatar.fetch_json = fake_fetch
+    av = avatar.Avatars(FakeApp())
+    av.urls["u1"] = (time.time(), P1)
+    check(av._src(P1) is not None, "prefetch: the 64 px source is here")
+    n = len(av.imgs)
+    av.prefetch("u1", 16)
+    check(len(av.imgs) == n + 1 and av._img_key(P1, 16) in av.imgs,
+          "prefetch(uid, size) dithers ahead of the draw")
+    check(av.get("u1", 16) is not None, "and the draw then finds its picture")
+    check(len(av.imgs) == n + 1, "without dithering a second time")
+
+
 def test_caps():
     av = avatar.Avatars(FakeApp())
     av.URL_CAP, av.FAIL_CAP, av.IMG_MAX, av.IMG_CAP = 2, 2, 2, 1 << 20
@@ -362,6 +376,7 @@ def main():
     test_clear(av)
     test_dither()
     test_theme_key()
+    test_prefetch()
     test_caps()
     test_clear_inflight()
     test_picstore()

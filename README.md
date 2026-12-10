@@ -58,13 +58,16 @@ Manual install without the package manager: copy the folder to
 | `Tab` | the side menu takes up/down (the five views switch as it scrolls); `Tab` again goes back across |
 | `1`–`2` / `3`–`4` | panel / HDMI text size down-up |
 | `5` | hide / show the HDMI side panel; the view then uses the full width (also `S`) |
+| `6` / `7` | system volume down / up (JBL, HDMI or built-in, as Audio Out says) |
 | `1`–`8` while the side menu is focused | open that entry, in the order the side bar lists it |
 | `S` | show / hide the HDMI side panel in a list (also Display → Side Panel); in an entry it saves the thread |
 | `B` / `S` | save (bookmark) in an entry |
 | `W` | watch / stop watching the thread |
 | `H` / `E` | show / hide warned or NSFW text |
-| `J` / `M` | audio: play / pause (stop with `J` while playing) |
-| `K` / `L` | audio: rewind / forward 10 s |
+| `J` / `M` | play-stop / pause (audio; while a video player is up, `M` pauses it and `J` stops it) |
+| `K` / `L` | rewind / forward 10 s (audio; video while the player is up) |
+| `V` | play the entry's video (a song plays its audio first; `V` again opens the video) |
+| `Esc` while a video plays | leave it playing and keep reading; `J` stops it |
 | `Home` / `End` | jump to the top / bottom of the current list, entry, text or help page (the device has no Home key: `T` returns to the top of the Feed from anywhere, except while typing or in chat) |
 | `?` | Help: every shortcut and the current arrow-key remap (also Display → Help) |
 | `/` | filter the current list by any words in its rows (Esc clears, then closes) |
