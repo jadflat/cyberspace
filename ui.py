@@ -1477,18 +1477,9 @@ def _play_hd_run(screens, keys, app, url, title):
         app.say("The video did not start")
         return
     HD["at"] = time.time()
-    t0, last = time.time(), 0.0
-    while time.time() - t0 < 30:
-        for k in keys.poll(.02):
-            if k in ("j", "q"):
-                ipc.cmd("stop")
-                return
-            if k == "v":
-                continue
-            _load_key(app, screens, other, k)
-        if ipc.get("video-params/w", .3) and (ipc.get("demuxer-cache-time", .3) or 0) > READY:
-            _vlog("hd buffer ready")
-            break
+    # A paused vo=gpu player does not demux, so waiting for a buffer here waits forever
+    # (that was "hd never played"). Unpause at once: the window is already up, so the first
+    # frame lands as soon as it decodes.
     ipc.send("set_property", "pause", False)
     t0, last = time.time(), 0.0
     playing = shown = keep = False
@@ -1503,6 +1494,9 @@ def _play_hd_run(screens, keys, app, url, title):
                 HD["shown"] = True
                 _vlog("hd first time-pos %.1f" % pos)
                 _vphase("hd_first_time_pos", pos=round(pos, 2))
+            if playing and now - HD.get("pos_t", 0.0) >= 4.0:
+                HD["pos_t"] = now
+                _vlog("hd pos %.1f" % pos)
             if not playing and not shown and now - t0 > 30:
                 _vlog("hd never played (%.0fs)" % (now - t0,))
                 app.say("The video did not play")
@@ -1585,7 +1579,10 @@ def _play_video(screens, keys, app, url, title="", screen=None):
         except Exception:
             pass
     name = video_screen(screens, screen)
-    if name == "hdmi" and cs.PREF.get("videoHd") == "on":
+    if name == "hdmi":
+        _vlog("hdmi path: videoHd=%r ipc=%r" % (cs.PREF.get("videoHd"),
+                                               HD.get("ipc") is not None))
+    if name == "hdmi" and cs.PREF.get("videoHd") == "on" and HD.get("ipc") is not None:
         _vlog("hdmi -> persistent player")
         if _play_hd(screens, keys, app, url, title):
             return
@@ -1740,7 +1737,7 @@ def _play_video(screens, keys, app, url, title="", screen=None):
                 # it skips the ~10 s GL init; the HDMI needs the GPU vo to keep 720p up.
                 ipc.cmd("set_property", "drm-device", dev)    # a warm player has none yet
                 _vlog("drm-device %s" % (dev,))
-                vo = "drm" if name == "panel" else "gpu"
+                vo = cs.PREF.get("videoVo") or ("drm" if name == "panel" else "gpu")
                 if vo == "gpu":
                     _prewarm_gl()                            # kernel readahead, not a blocking read
                     ipc.send("set_property", "vo", "gpu")     # do not block the keys on the GL init
