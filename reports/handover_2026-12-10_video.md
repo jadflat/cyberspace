@@ -54,12 +54,12 @@ warnings) do not speed up yt-dlp.
 3. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
    stays as it is. If extraction must get faster, update yt-dlp itself (image ships 2026.11.23).
 4. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
-5. HDMI V→picture, measured again on 2026-12-10 (Watching post, prefetch hit): **13.3 s**,
-   split 5.6 s starting mpv and connecting its socket + 1.6 s buffering + 5.0 s vc4 GL init.
-   The resolve is 0. The persistent HDMI player (`_hd_start`/`_play_hd`) is complete but
-   **never called**, and it would remove the 5.6 s spawn and (once warm) the GL init: wiring it
-   back in is the next cut, with the old caveats (it must hold the TV between videos, the panel
-   keeps the app, `J` stops the file not the player).
+5. HDMI V→picture, measured on 2026-12-10 (Watching post, prefetch hit): **13.3 s**, split
+   5.6 s starting mpv and connecting its socket + 1.6 s buffering + 5.0 s vc4 GL init. The resolve
+   is 0. The persistent player is wired in behind `cs.PREF["videoHd"]` (default **off**): with it
+   on, `loadfile` is instant but playback dies because the idle player loses the TV when
+   `screens.sync` re-takes HDMI; with the player started at V instead, the first video is 12.3 s.
+   Next: hold HDMI for the player while it idles, then enable the preference.
 
 ## Done on 2026-12-10 (after the handover)
 

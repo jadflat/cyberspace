@@ -2600,7 +2600,7 @@ class App:
             return
         if v.get("persistent"):             # the player lives on: stop only when the file ends
             try:
-                if v["ipc"].get("eof-reached"):
+                if v["ipc"].get("eof-reached", .3):   # a busy GL init must not freeze the app
                     v["ipc"].cmd("stop")
                     self.video = None
                     self.dirty = True

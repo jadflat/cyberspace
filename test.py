@@ -15,7 +15,7 @@ OUT, HD = sys.argv[1], sys.argv[2:] != ["panel"]
 os.makedirs(OUT, exist_ok=True)
 SKEY = "size_hdmi" if HD else "size"
 TS = "Text Size (HDMI)" if HD else "Text Size (Panel)"
-C.PREF.update(theme="VT320", size="Normal", size_hdmi="Normal")   # whatever is set up on this PC
+C.PREF.update(theme="VT320", size="Normal", size_hdmi="Normal", videoHd="off")
 SIZE = (1280, 720) if HD else (320, 170)
 U.setup(*SIZE)
 log, state = [], {"exp": False, "down": False}
@@ -1266,6 +1266,50 @@ assert argv_seen and argv_seen[0][0] == "mpv", argv_seen       # no yt-dlp run
 assert not any("yt-dlp" in x for x in argv_seen), argv_seen
 assert ("loadfile", "http://v", "replace") in _IPC.last.cmds, _IPC.last.cmds
 assert ("set_property", "audio-files", ["http://a"]) in _IPC.last.cmds, _IPC.last.cmds
+# HDMI goes through the one persistent player: no spawn and no GL init per video
+class _HDIpc(_IPCX):
+    def get(self, name, wait=None):
+        return {"video-params/w": 854, "demuxer-cache-time": 5.0, "time-pos": 1.0,
+                "pause": False, "eof-reached": True}.get(name)
+_old_hd = (U._hd_start, U._hd_alive, U._hd_stop, dict(U.HD), U.show)
+hd_calls, hd_ipc, hd_stops = [], _HDIpc("/hd"), []
+_alive = [40]
+U._hd_start = lambda screens, keys=None, app=None, other=None: (hd_calls.append(1), hd_ipc)[1]
+U._hd_alive = lambda: (_alive.__setitem__(0, _alive[0] - 1) or _alive[0] > 0)
+U._hd_stop = lambda screens=None: hd_stops.append(1)
+U.show = lambda app, screens, scr: None
+C.PREF["videoHd"] = "on"
+a.video = None
+U.PF.update(url="https://youtu.be/hd", fmt=U.FMT_HD, rep={"v": "http://hv", "a": "http://ha"},
+            at=time.time(), live=False, dwell="https://youtu.be/hd", since=0.0, chk=0.0)
+old_ipc_hd = U.MpvIPC
+try:
+    hvs = _VS2(); hvs.big, hvs.panel = _Scr(), _Scr()
+    U.play_video(hvs, _KS(), a, "https://youtu.be/hd")
+finally:
+    U.MpvIPC = old_ipc_hd
+    U._hd_start, U._hd_alive, U._hd_stop, U.show = _old_hd[0], _old_hd[1], _old_hd[2], _old_hd[4]
+    U.HD.update(_old_hd[3])
+    C.PREF["videoHd"] = "off"
+    a.video = None
+assert hd_calls, "HDMI did not take the persistent player"
+assert ("loadfile", "http://hv", "replace") in hd_ipc.cmds, hd_ipc.cmds
+assert ("set_property", "audio-files", ["http://ha"]) in hd_ipc.cmds, hd_ipc.cmds
+# and it goes away after a quiet spell: the GL context holds CMA
+U.HD.update(proc=object(), ipc=object(), at=time.time() - U.HD_IDLE - 5)
+_old_stop2, _old_alive2 = U._hd_stop, U._hd_alive
+U._hd_alive = lambda: True
+U._hd_stop = lambda screens=None: hd_stops.append("idle")
+try:
+    assert U._hd_idle(object(), time.time()) is True, U.HD
+    U.HD["at"] = time.time()
+    assert U._hd_idle(object(), time.time()) is False
+finally:
+    U._hd_stop, U._hd_alive = _old_stop2, _old_alive2
+    U.HD.update(proc=None, ipc=None, at=0.0)
+assert "idle" in hd_stops, hd_stops
+U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
+
 # the video prefetch: the post on top resolves ahead, and V reuses the reply without asking
 U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
 class _PRes:

@@ -134,3 +134,21 @@ once and the CPU stays with mpv. Same run after the fix: V -> first frame **1.11
   (44 s once, on a bot-checked extract), which the highlight prefetch hides if you stay put.
 - HDMI is unchanged: its cost is the 6-12 s vc4 GL init, and the persistent HDMI player
   (`_hd_start`/`_play_hd`) is the answer there.
+
+## Wiring the persistent player in: first attempt, not shippable yet (2026-12-10)
+
+`_play_video` now branches to the existing `_play_hd` for HDMI, behind `cs.PREF["videoHd"]`
+(**default off**), and the player is started during the intro when HDMI is there. Board runs:
+
+- **Player started at boot:** `loadfile` was instant (0.28 s after V), then no `video-params`
+  and no cache for 30 s - the video never played. The player had been idle ~40 s and the app had
+  re-taken HDMI in between (`screens.sync`), so mpv's window was gone. The app must stay off
+  HDMI while the player waits, not only while it plays.
+- **Without the early start:** the first video took **12.3 s**, no better than the 13.3 s cold
+  path, because the GL/GBM bring-up blocks the player's own command socket (the `loadfile`
+  waited 9.4 s). It only helps if the player is already up before V.
+- **Stopping a kept persistent video took 94 s**: `cs.video_tick` polled `eof-reached` with no
+  timeout, so a busy player froze the app loop. Fixed (`.3` s); J clears at once now.
+
+The missing piece is HDMI ownership while the player idles (a "held" state `sync` respects);
+after that the early start should give the ~1-2 s the benchmark predicts.

@@ -632,6 +632,8 @@ def video_screen(screens, pref=None):
         return "panel"
     if want == "hdmi" and (screens.big is not None or _hd_alive()):
         return "hdmi"                 # an explicit choice: the persistent player may hold it
+    if screens.big is None and want is None and _hd_alive():
+        return "hdmi"                 # the player holds the TV, so HDMI is still the screen
     return "hdmi" if screens.big is not None else "panel"
 
 
@@ -1227,7 +1229,8 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 pass
 
 
-HD = {"proc": None, "ipc": None}
+HD = {"proc": None, "ipc": None, "at": 0.0}
+HD_IDLE = 300.0                    # seconds of quiet before the persistent player goes away
 RELAY = {"at": 0.0, "shown": False, "want": False}   # snapshot relay on the idle HDMI player
 
 
@@ -1291,7 +1294,23 @@ def _hd_start(screens, keys=None, app=None, other=None):
         _hd_stop(screens)
         return None
     HD["ipc"] = ipc
+    HD["at"] = time.time()
     return ipc
+
+
+def _hd_idle(screens, now, app=None):
+    """Stops the persistent HDMI player after a quiet spell: its GL context holds CMA."""
+    if HD.get("proc") is None or not _hd_alive():
+        return False
+    if now - HD.get("at", 0.0) < HD_IDLE:
+        return False
+    _vlog("hd idle stop %.0fs" % (now - HD.get("at", 0.0),))
+    _hd_stop(screens)
+    if app is not None:
+        app.dirty = True
+        for scr in screens.all():
+            scr.old = None
+    return True
 
 
 def _hd_stop(screens=None):
@@ -1430,6 +1449,7 @@ def _play_hd(screens, keys, app, url, title):
     if r is not None and r.get("error") not in (None, "success"):
         app.say("The video did not start")
         return
+    HD["at"] = time.time()
     t0, last = time.time(), 0.0
     while time.time() - t0 < 30:
         for k in keys.poll(.02):
@@ -1474,6 +1494,7 @@ def _play_hd(screens, keys, app, url, title):
         if keep:
             break
     if keep:
+        HD["at"] = time.time()
         app.video = {"proc": HD["proc"], "ipc": ipc, "name": "hdmi", "title": title,
                      "persistent": True}
         return
@@ -1531,6 +1552,8 @@ def _play_video(screens, keys, app, url, title="", screen=None):
         except Exception:
             pass
     name = video_screen(screens, screen)
+    if name == "hdmi" and cs.PREF.get("videoHd") == "on":
+        return _play_hd(screens, keys, app, url, title)   # the persistent player
     dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
     try:
         # Paint the loading page first: taking the warm player and resolving can both take
@@ -2140,6 +2163,11 @@ def run(screens, keys, shift, client=None):
                     _warm_start()                # and mpv's cold start too
                     app.draw()                   # starts loading behind the intro
                     opening(screens, keys, app=app)       # both screens at once, one span
+                    if screens.big is not None and cs.PREF.get("videoHd") == "on":
+                        # the GL/GBM bring-up blocks the player's own command socket, so it is
+                        # built now, while nothing needs it: the first HDMI video then costs
+                        # the buffer, not the startup
+                        _hd_start(screens, keys, app, screens.panel)
                     for scr in screens.all():
                         scr.old = None           # one full frame over any launcher leftovers
                     app.dirty = True
@@ -2186,6 +2214,7 @@ def run(screens, keys, shift, client=None):
             if not getattr(app, "video", None):
                 _warm_start()                        # the next video finds a player ready
                 _prefetch_tick(app, now, screens)    # the post on top resolves ahead
+                _hd_idle(screens, now, app)          # ...and the HDMI player goes after a quiet spell
             page = app.page() if app else None
             typing = bool(page and getattr(page, "typing", False))
             raw = bool(page and getattr(page, "rawkeys", False))
