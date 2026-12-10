@@ -63,6 +63,35 @@ object and a recorded `App` (subclass of `cs.App`, so `page()` and `video` are v
 0.11 s to take the warm player, 0.14 s to see 20 s of cache, 0.15 s to take the panel,
 ~0.5 s mpv `vo=drm` + the first frame. That is the panel floor.
 
+## HDMI: 13.3 s, and the player never starting was a real bug (fixed)
+
+Same Watching post, HDMI chosen in the "Play Video On" menu:
+
+```
+vphase enter           +0.000
+vphase resolve_start   +0.461
+prefetch hit / resolved in 0.0s
+gl prewarm asked
+ipc ready              +6.11      <- mpv spawn + socket: 5.6 s
+buffer ready cache=6.77
+vphase buffer_ready    +7.758
+taking screen hdmi / took screen hdmi ok=True
+vo gpu
+vo pending 0..4s
+vphase hand_over       +13.295  s=5.03
+vphase first_time_pos  +13.297  pos=0.03
+```
+
+Breakdown: resolve 0.0 s (prefetch), **5.6 s** to start mpv and connect its socket, 1.6 s
+to buffer, **5.0 s** of vc4 GL init, 13.3 s to the first frame.
+
+The first HDMI attempt of the day never played at all ("The video did not load" after the
+40 s cap). Cause: `_start_player` starts a cold mpv **without mpv's cache options**, and a
+paused `vo=null` player only demuxes when it is told to cache ahead - so `demuxer-cache-time`
+and `video-params/w` stayed unavailable. The warm player has those options, which is why the
+panel path worked and hid it. Also fixed: the readiness loop read properties with their long
+default timeout, so a busy player made the 40 s cap take 120 s.
+
 ## Still open
 
 - **Buffer, not resolve, is what a move-then-V press costs.** The rows below the highlighted one

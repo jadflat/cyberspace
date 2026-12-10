@@ -54,8 +54,12 @@ warnings) do not speed up yt-dlp.
 3. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
    stays as it is. If extraction must get faster, update yt-dlp itself (image ships 2026.11.23).
 4. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
-5. HDMI V→picture is still the 6–12 s vc4 GL init; only the persistent HDMI player
-   (`_hd_start`/`_play_hd`) removes it. Not re-measured here.
+5. HDMI V→picture, measured again on 2026-12-10 (Watching post, prefetch hit): **13.3 s**,
+   split 5.6 s starting mpv and connecting its socket + 1.6 s buffering + 5.0 s vc4 GL init.
+   The resolve is 0. The persistent HDMI player (`_hd_start`/`_play_hd`) is complete but
+   **never called**, and it would remove the 5.6 s spawn and (once warm) the GL init: wiring it
+   back in is the next cut, with the old caveats (it must hold the TV between videos, the panel
+   keeps the app, `J` stops the file not the player).
 
 ## Done on 2026-12-10 (after the handover)
 

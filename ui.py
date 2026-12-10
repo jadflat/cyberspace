@@ -1073,7 +1073,11 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                         "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
                         "--osd-level=0", "--osc=no", "--osd-bar=no",
-                        "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no"]
+                        "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
+                        # the same cache the idle player has: a paused vo=null player only
+                        # demuxes (and only has video-params) when it is told to cache ahead
+                        "--cache=auto", "--cache-secs=20",
+                        "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"]
                 if name == "hdmi":
                     # 720p, not the TV's preferred 1080p: no modeset mid-app and a quarter of
                     # the fill. The 854x480 draw surface keeps the GL buffers inside 64 MB CMA.
@@ -1629,15 +1633,15 @@ def _play_video(screens, keys, app, url, title="", screen=None):
                     _load_key(app, screens, other, k)
                 if time.time() - chk >= .15:      # readiness: one cheap property, no redraw
                     chk = time.time()
-                    cache = ipc.get("demuxer-cache-time") or 0
-                    if ipc.get("video-params/w") and cache > READY:
+                    cache = ipc.get("demuxer-cache-time", .3) or 0
+                    if ipc.get("video-params/w", .3) and cache > READY:
                         _vlog("buffer ready cache=%.2f" % cache)
                         _vphase("buffer_ready", cache=round(cache, 2))
                         break                    # a frame is decoded: take the screen now
                 if time.time() - last < 1.0:
                     continue
                 last = time.time()
-                b = ipc.get("cache-buffering-state")
+                b = ipc.get("cache-buffering-state", .3)
                 _video_status(other if early else (screens.big if name == "hdmi" else screens.panel),
                               title, "Loading",
                               _bar_frac(bar, .35, .6, (b / 100.0) if isinstance(b, (int, float))
@@ -1645,7 +1649,7 @@ def _play_video(screens, keys, app, url, title="", screen=None):
             if proc.poll() is not None:
                 _vlog("player died before the buffer (exit=%r)" % (proc.poll(),))
                 return
-            if not ipc.get("video-params/w"):     # the cap ran out with nothing loaded
+            if not ipc.get("video-params/w", .3):  # the cap ran out with nothing loaded
                 app.say("The video did not load")
                 app.dirty = True
                 return
