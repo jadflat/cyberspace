@@ -1326,6 +1326,17 @@ U._prefetch_tick(pl, t + 0.3, sc)
 assert pl.resolver.asked == [("https://youtu.be/row1", U._prefetch_fmt(sc))], pl.resolver.asked
 assert not U._prefetch_rep("https://youtu.be/row1", U._prefetch_fmt(sc))  # not answered yet
 U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
+# a bookmark row wraps the post; a Watching row is only a postId the page has fetched
+assert U._item_yt({"post": {"content": "watch https://youtu.be/w1"}}) == "https://youtu.be/w1"
+assert U._item_yt({"postId": "w1"}) is None
+watch = _PLA(_PL([{"postId": "w1", "createdAt": "2026-12-01T10:00:00Z"}]))
+watch.p.post_of = lambda w: dict(post(11), content="listen https://youtu.be/watchrow")
+t = time.time()
+U._prefetch_tick(watch, t, sc)
+U._prefetch_tick(watch, t + 0.3, sc)
+assert watch.resolver.asked == [("https://youtu.be/watchrow", U._prefetch_fmt(sc))], \
+    watch.resolver.asked
+U.PF.update(url=None, fmt=None, rep=None, at=0.0, live=False, dwell=None, since=0.0, chk=0.0)
 
 # a reply notification opens by metadata.replyId (targetId is the post)
 calls = []

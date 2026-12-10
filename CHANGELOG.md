@@ -21,7 +21,9 @@
   again for every video; it ends with the app (and by itself if the app crashes). Its last
   answers are also kept for 20 minutes, so the same video asked again (a post reopened, a row
   scrolled back to) starts at once instead of resolving again; a row abandoned by scrolling
-  is kept too, so scrolling back costs nothing.
+  is kept too, so scrolling back costs nothing. The highlighted row of a list (not only an
+  opened post) is resolved ahead, including a Watching/Saved row that is only a post id and
+  whose post the list has fetched.
 - **A warm player and a cheaper one on the panel:** one idle mpv is kept from app start (and
   again after each video), so its 12-20 s cold start happens while reading; the panel uses
   mpv's plain DRM output (its 320x170 screen makes software scaling cheap) and skips the

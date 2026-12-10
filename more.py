@@ -980,6 +980,9 @@ def watched(app):
                   lambda w: app.push(Entry(app, str(w.get("postId")))),
                   keys={"delete": lambda w: w and app.do("DELETE", f"/posts/{Q(w.get('postId'))}/watch", msg="Not watching")},
                   tip="Enter open  Del stop watching", fill=fill)
+    # A row here is only {postId}: the post itself is fetched for the row, so the video
+    # prefetch can resolve the highlighted thread's YouTube link (ui._prefetch_tick).
+    lst[0].post_of = lambda w: got.get(str(w.get("postId")))
     app.push(lst[0])
 
 

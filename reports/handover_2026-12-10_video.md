@@ -7,7 +7,8 @@ Repo: `C:\Users\user0\OneDrive\Documents\Arduino\CardputerZero\cyberspace`
 Board: `pi@192.168.2.200` (password `pi`), PuTTY at `C:\Program Files\PuTTY\` (`plink`, `pscp`).
 Board left: no app, no mpv, `cz-hdmi-mirror.service` active, CMA ~21 MB free, yt-dlp 2026.11.23,
 build `eb9cd094…` in **both** trees (`/usr/share/cyberspace`, `/home/pi/czapps/cyberspace`),
-with `resolver.py` `55f24107…` (the cache) deployed to both on 2026-12-10 17:29.
+with `resolver.py` `55f24107…` (the cache), `ui.py` `bd5a5eb6…` and `more.py` `c38fcdcf…`
+(prefetch for wrapper rows) deployed to both on 2026-12-10 17:44.
 
 ## What shipped (committed, deployed, suite green)
 
@@ -40,13 +41,17 @@ warnings) do not speed up yt-dlp.
 
 ## Open items, in priority order
 
-1. **Prefetch on highlight** (list selection), not only on an opened post — this is what turns an
-   8–20 s extraction into ~0.1 s. The list path exists (`_prefetch_tick` reads `items[sel]` after
-   0.2 s, `PF` rep cache 30 min) but the resolver cache now also answers a scrolled-back row in
-   0.000 s, so measure the list path on the board before assuming it misses.
+1. **Resolve the top rows as the list draws**, not just the highlighted one: the prefetch is
+   confirmed working (V → first frame **1.20 s** on the panel, see below), but it only covers the
+   row you sit on, and a row takes ~4 s to resolve. Opening the row you just scrolled to still
+   pays that. A small queue in `_prefetch_tick` (top 3 rows, one request at a time — the resolver
+   is single-threaded and the ui loop is the only caller) is the next cut. `Resolver.CACHE_MAX`
+   is 24, so a feed's worth fits.
 2. **Do not add node/deno to `packaging/control`** — measured worse; `Recommends: yt-dlp, ffmpeg`
    stays as it is. If extraction must get faster, update yt-dlp itself (image ships 2026.11.23).
 3. Optional, unmeasured: `--extractor-args youtube:player_skip=webpage` in the resolver ladder.
+4. HDMI V→picture is still the 6–12 s vc4 GL init; only the persistent HDMI player
+   (`_hd_start`/`_play_hd`) removes it. Not re-measured here.
 
 ## Done on 2026-12-10 (after the handover)
 
@@ -73,6 +78,19 @@ other-fmt misses match the handover's 3.5 s repeat / 4–8.5 s cold resolve):
 Tests: `test_resolver.py` 74 on the PC and 74 on the board (new: `test_cache`,
 `test_cache_scrollback`, `test_cache_expiry`); `test.py hd` 123, `test.py panel` 123,
 `test_media.py` 25, `test_avatar.py` 68. Deployed to both trees.
+
+**List-highlight prefetch measured end to end** (panel, real feed, scripted keys — no hands on
+the keyboard): the feed row is 1.20 s, and the user's own test post (More → Watching → first
+thread) is
+**0.64 s** to first frame, resolve 0.0 s (prefetch hit), 20.2 s already buffered by the idle
+player; the rest is the panel hand-off. That test post also found a real gap, now fixed: a
+Watching row is only `{postId}`, so `_item_yt` saw no link and the prefetch never fired there —
+`_item_yt` now unwraps `{"post": ...}` wrappers (Saved too) and `_prefetch_tick` asks the page's
+new `post_of(row)` hook, which `more.watched()` provides. Details and `/tmp/hl.py` (which sets
+the sink to 8 % for the run and restores it):
+`reports/video_prefetch_list_2026-12-10.md`. Note V is Entry-only, so the probe presses
+`enter` to open the resolved row; with HDMI up a "Play Video On" menu appears (`down` `enter` =
+Small Screen), and a song post needs a second V (the first plays its audio in place).
 
 ## Board workflow that works (and the traps)
 
@@ -106,4 +124,6 @@ cd "C:\Users\user0\OneDrive\Documents\Arduino\CardputerZero\cyberspace"
 http URL; needs `python3 -m http.server 8099` in `/tmp`), `/tmp/probe4.py` (mpv GL-init timing +
 read_bytes), `/tmp/handtest.sh`, `/tmp/clean.sh`, `/tmp/look3.sh`, `/tmp/deno` (2.9.9),
 `/tmp/cache_probe.py` (the resolver cache: two real videos, cold/repeat/scroll-back — 45 s),
-`/tmp/test_resolver.py` + `/tmp/bres/` (the suite, run `python3 -B` there).
+`/tmp/test_resolver.py` + `/tmp/bres/` (the suite, run `python3 -B` there), `/tmp/hl.py`
+(the list-highlight prefetch end to end, scripted keys through the real `ui.run` — 3 min;
+needs the board's real feed and network, leaves `/tmp/hl.log` + `/tmp/cz-vkeys.log`).

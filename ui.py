@@ -728,14 +728,17 @@ except ValueError:
 
 
 def _item_yt(item):
-    """The first YouTube link of a feed row (the shape an Entry's audio_tracks reads)."""
+    """The first YouTube link of a row: a post, or a wrapper (a bookmark) holding one."""
     if not isinstance(item, dict):
         return None
     try:
         import types
-        for kind, src, _ in cs.Entry.audio_tracks(types.SimpleNamespace(e=item)):
-            if kind == "yt" and src:
-                return src
+        for e in (item, item.get("post"), item.get("reply")):
+            if not isinstance(e, dict):
+                continue
+            for kind, src, _ in cs.Entry.audio_tracks(types.SimpleNamespace(e=e)):
+                if kind == "yt" and src:
+                    return src
     except Exception:
         pass
     return None
@@ -810,6 +813,13 @@ def _prefetch_tick(app, now, screens):
         items, sel = getattr(p, "items", None), getattr(p, "sel", 0)
         if isinstance(items, list) and 0 <= sel < len(items):
             url = _item_yt(items[sel])
+            if url is None:                    # a wrapper row (Watching): its post, if loaded
+                post_of = getattr(p, "post_of", None)
+                if post_of is not None:
+                    try:
+                        url = _item_yt(post_of(items[sel]))
+                    except Exception:
+                        url = None
     fmt = _prefetch_fmt(screens)
     if url != PF["dwell"]:
         PF["dwell"], PF["since"] = url, now
