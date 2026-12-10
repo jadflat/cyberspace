@@ -1451,6 +1451,12 @@ def _play_video(screens, keys, app, url, title="", screen=None):
             pass
     name = video_screen(screens, screen)
     dev = "/dev/dri/card0" if name == "hdmi" else "/dev/dri/card1"
+    try:
+        # Paint the loading page first: taking the warm player and resolving can both take
+        # seconds, and until this runs the screen still shows whatever was there before.
+        _video_status_load(screens, name, title, "Loading", .05)
+    except Exception:
+        pass
     sock = _video_sock()
     if getattr(app, "audio", None):
         app.audio_stop()
