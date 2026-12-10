@@ -92,7 +92,25 @@ and `video-params/w` stayed unavailable. The warm player has those options, whic
 panel path worked and hid it. Also fixed: the readiness loop read properties with their long
 default timeout, so a busy player made the 40 s cap take 120 s.
 
-## Still open
+## A persistent HDMI player does not slow the panel (measured)
+
+Same feed, the same ten rows scrolled down and back (pictures already cached), one key +
+redraw per step, 96 steps per phase (`/tmp/persist2.py`):
+
+| state | mean | median | worst | CMA free | mpv RSS |
+|---|---|---|---|---|---|
+| no player | 27.8 ms | 27.3 ms | 36 ms | 34 MB | - |
+| persistent player idle | 29.6 ms | 29.0 ms | 37 ms | 37 MB | 80 MB |
+| persistent player playing 480p | 31.6 ms | 28.9 ms | **162 ms** | **1 MB** | 84 MB |
+| idle again after the video | 28.1 ms | 27.8 ms | 32 ms | 2 MB | 60 MB |
+
+So: scrolling costs the same (~28-29 ms per key, 34 keys/s) with the player resident, and a
+video playing adds occasional hitches (one 162 ms stall in 96 steps) but no sustained
+slowdown. The cost is elsewhere: **while it plays, free CMA drops to ~1 MB** (from 34), and
+mpv holds 60-84 MB of RAM. Idle costs no CMA.
+
+That is the gate for wiring `_hd_start` in: fine while idle, very tight while playing, so a
+second player (or an app that needs a GL surface) cannot start during playback.
 
 - **Buffer, not resolve, is what a move-then-V press costs.** The rows below the highlighted one
   are resolved in the background (`ui.ROWS`, 1.5 s apart, after the list has been still for 1 s,
