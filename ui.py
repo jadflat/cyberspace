@@ -865,7 +865,7 @@ def _warm_start():
         argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                 "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
                 "--osd-level=0", "--osc=no", "--osd-bar=no",
-                "--input-default-bindings=no", "--input-terminal=no",
+                "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
                 "--audio-buffer=1",                            # a sleeping BT sink wakes in half the time
                 "--cache=auto", "--cache-secs=20",              # a paused preload stays bounded
                 "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"]
@@ -996,7 +996,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
                 argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                         "--idle=yes", "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
                         "--osd-level=0", "--osc=no", "--osd-bar=no",
-                        "--input-default-bindings=no", "--input-terminal=no"]
+                        "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no"]
                 if name == "hdmi":
                     # 720p, not the TV's preferred 1080p: no modeset mid-app and a quarter of
                     # the fill. The 854x480 draw surface keeps the GL buffers inside 64 MB CMA.
@@ -1185,7 +1185,7 @@ def _hd_start(screens, keys=None, app=None, other=None):
              "--drm-device=/dev/dri/card0", "--drm-draw-surface-size=854x480",
              "--pause=yes",
              "--osd-level=0", "--osc=no", "--osd-bar=no",
-             "--input-default-bindings=no", "--input-terminal=no",
+             "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
              "--audio-buffer=1", "--audio-stream-silence=yes",
              "--cache=auto", "--cache-secs=20",
              "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB"],
@@ -1504,7 +1504,7 @@ def _play_video(screens, keys, app, url, title="", screen=None):
                 argv = ["mpv", "--no-config", "--no-terminal", "--input-ipc-server=" + sock,
                         "--vo=null", "--pause=yes", "--gpu-context=drm", "--gpu-api=opengl",
                         "--osd-level=0", "--osc=no", "--osd-bar=no",
-                        "--input-default-bindings=no", "--input-terminal=no",
+                        "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
                         "--msg-level=all=warn",                # the log needs mpv's own reasons
                         "--audio-buffer=1",                    # a sleeping BT sink wakes in half the time
                         "--cache=auto", "--cache-secs=20",
