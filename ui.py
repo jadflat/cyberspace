@@ -1237,7 +1237,7 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
 
 
 HD = {"proc": None, "ipc": None, "at": 0.0}
-HD_IDLE = 300.0                    # seconds of quiet before the persistent player goes away
+HD_IDLE = 1800.0                   # seconds of quiet before the persistent player goes away
 RELAY = {"at": 0.0, "shown": False, "want": False}   # snapshot relay on the idle HDMI player
 
 
@@ -1408,6 +1408,8 @@ def _play_hd_run(screens, keys, app, url, title):
     rep = _prefetch_rep(url, fmt)
     wait = rep is None and _prefetch_waiting(url, fmt)
     _vlog("hd run rep=%r wait=%r res=%r" % (bool(rep), wait, res is not None))
+    if _direct_media(url):                    # a plain file or stream: the resolver is overhead
+        rep, wait = {"v": url, "a": ""}, False
     t0, last = time.time(), 0.0
     vurl = aurl = ""
     if rep is not None:
@@ -1472,11 +1474,13 @@ def _play_hd_run(screens, keys, app, url, title):
     ipc.cmd_wait(10.0, "set_property", "pause", True)
     ipc.cmd_wait(10.0, "set_property", "audio-files", [aurl] if aurl else [])
     r = ipc.cmd_wait(10.0, "loadfile", vurl, "replace")
-    _vlog("hd loadfile r=%r" % (r,))
+    _vlog("hd loadfile r=%r err=%r" % (r, r.get("error") if isinstance(r, dict) else r))
     if r is not None and r.get("error") not in (None, "success"):
         app.say("The video did not start")
+        _vlog("hd loadfile refused: %r" % (r,))
         return
     HD["at"] = time.time()
+    _vlog("hd after load: alive=%r ipc=%r" % (_hd_alive(), ipc is not None))
     # A paused vo=gpu player does not demux, so waiting for a buffer here waits forever
     # (that was "hd never played"). Unpause at once: the window is already up, so the first
     # frame lands as soon as it decodes.
@@ -1502,8 +1506,8 @@ def _play_hd_run(screens, keys, app, url, title):
                 app.say("The video did not play")
                 ipc.cmd("stop")
                 return
-            if ipc.get("eof-reached", .5):
-                break
+            if shown and ipc.get("eof-reached", .5):   # only after a frame: the relay image
+                break                                    # can leave eof set on entry
             if playing and other is not None \
                     and cs.PREF.get("videoKeep", "on") == "on":
                 keep = True
@@ -1513,8 +1517,7 @@ def _play_hd_run(screens, keys, app, url, title):
                 ipc.cmd("stop")
                 return
             if k == "esc" and other is not None:
-                keep = True
-                break
+                continue                             # Esc while starting is not a stop
             if k == "v" and other is not None:
                 continue
             _load_key(app, screens, other, k)
@@ -1522,9 +1525,13 @@ def _play_hd_run(screens, keys, app, url, title):
             break
     if keep:
         HD["at"] = time.time()
+        HD["shown"] = True                       # kept is playing: do not fall back
         app.video = {"proc": HD["proc"], "ipc": ipc, "name": "hdmi", "title": title,
                      "persistent": True}
         return
+    _p = HD.get("proc")
+    _vlog("hd loop ended alive=%r exit=%r" % (
+        _hd_alive(), getattr(_p, "poll", lambda: None)() if _p is not None else None))
     ipc.cmd("stop")
 
 
@@ -2253,6 +2260,10 @@ def run(screens, keys, shift, client=None):
                 _warm_start()                        # the next video finds a player ready
                 _prefetch_tick(app, now, screens)    # the post on top resolves ahead
                 _hd_idle(screens, now, app)          # ...and the HDMI player goes after a quiet spell
+                if screens.big is not None and cs.PREF.get("videoHd") == "on" \
+                        and not _hd_alive() and now >= HD.get("retry", 0.0):
+                    HD["retry"] = now + 60.0         # at most one start a minute
+                    _hd_start(screens, keys, app, screens.panel)
             page = app.page() if app else None
             typing = bool(page and getattr(page, "typing", False))
             raw = bool(page and getattr(page, "rawkeys", False))

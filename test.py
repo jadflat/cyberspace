@@ -1279,6 +1279,7 @@ U._hd_alive = lambda: (_alive.__setitem__(0, _alive[0] - 1) or _alive[0] > 0)
 U._hd_stop = lambda screens=None: hd_stops.append(1)
 U.show = lambda app, screens, scr: None
 C.PREF["videoHd"] = "on"
+U.HD.update(proc=object(), ipc=hd_ipc, at=time.time())   # the player is up before V
 a.video = None
 U.PF.update(url="https://youtu.be/hd", fmt=U.FMT_HD, rep={"v": "http://hv", "a": "http://ha"},
             at=time.time(), live=False, dwell="https://youtu.be/hd", since=0.0, chk=0.0)
