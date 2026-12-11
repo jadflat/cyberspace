@@ -2,6 +2,7 @@
 pictures, served in place of the API. install() switches the app over to it: no account,
 no network."""
 import colorsys
+import threading
 import time
 
 from PIL import Image, ImageDraw
@@ -121,6 +122,10 @@ def raw(self, m, p, body, auth):
          "/v1/search": [post(0)],
          "/v1/programs": [dict(id="pr", name="Moon phase", ownerUsername="orbit",
                                description="Tonight's moon in ASCII", publishedAt=NOW)]}
+    q = b.split("/")
+    if m == "POST" and len(q) == 4 and q[2] in ("circ", "cmail") and isinstance(body, dict):
+        echo(q[3], str(body.get("content") or ""))
+        return {"data": {}}
     if m == "GET" and b == "/v1/cmail/c1":
         return {"data": {"messages": [dict(id="d1", senderUsername="juniper", content="see you in the lobby later?",
                                            timestamp=NOW)]}}
@@ -171,12 +176,38 @@ def picture(s, u, pw=0, ph=0):
     return art(u, pw or 320, ph or 180)
 
 
+LIVE = {}                                   # stream path -> the open Quiet stream
+SAID = [0]
+
+
 class Quiet:
+    """The realtime stream: no network; it only carries what the demo user sends."""
     def __init__(self, app, path, ev):
-        pass
+        self.app, self.path, self.ev = app, path, ev
+        LIVE[path] = self
 
     def stop(self):
-        pass
+        if LIVE.get(self.path) is self:
+            del LIVE[self.path]
+
+    def post(self, ev, data):
+        def fn(r, err):
+            if LIVE.get(self.path) is self:
+                self.ev(ev, data)
+        self.app.done.put((fn, None, None, 0))
+
+
+def echo(rid, text):
+    """A message sent to a room shows up in it, and someone answers."""
+    s = LIVE.get("chat_messages/" + rid) or LIVE.get("dm_messages/" + rid)
+    if not s:
+        return
+    t = max(NOW + 60000, int(time.time() * 1000))
+    SAID[0] += 1
+    k = SAID[0]
+    s.post("put", {"path": f"/me{k}", "data": dict(username="me", content=text, timestamp=t)})
+    threading.Timer(2.2, s.post, ("put", {"path": f"/re{k}", "data": dict(
+        username="vela", content="hi! welcome to the lobby", timestamp=t + 2200)})).start()
 
 
 def install(C, M):
