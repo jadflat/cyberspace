@@ -30,7 +30,10 @@ import demo_site as DS
 
 DS.install(C, M)
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/cz-demo")
-C.PREF.update(theme="VT320", videoHd="off", menuPick="", avatars="on", pics="on")
+# cs read the real ~/.config/cyberspace/ui.json at import: the script needs the defaults
+C.PREF.update(theme="VT320", size="Normal+", size_hdmi="Normal", hdmi="on", side="on",
+              line="normal", view=0, pos={}, keys=dict(C.KEYS_DEFAULT), preview=2,
+              menu=list(C.MENU_DEFAULT), videoHd="off", menuPick="", avatars="on", pics="on")
 C.set_theme("VT320")
 
 # ---- frames: every picture a screen shows, saved by a writer thread --------------------
@@ -46,10 +49,11 @@ def show(self, im, *a, **k):
     LAST[0] = time.monotonic()
     if n and T0[0] is not None:
         kind = "panel" if self.w <= 480 else "hdmi"
-        try:
-            Q.put_nowait((time.monotonic() - T0[0], kind, im.copy()))
-        except queue.Full:
-            pass
+        if not Q.full():                                  # no 1080p copy for a dropped frame
+            try:
+                Q.put_nowait((time.monotonic() - T0[0], kind, im.copy()))
+            except queue.Full:
+                pass
     return n
 
 
@@ -65,14 +69,18 @@ def writer():
             break
         t, kind, im = item
         i = count[kind] = count[kind] + 1
-        if kind == "panel":
-            name = "%06d.png" % i
-            im.save(os.path.join(OUT, kind, name))
-        else:
-            name = "%06d.jpg" % i
-            if im.size != (1280, 720):
-                im = im.resize((1280, 720))
-            im.convert("RGB").save(os.path.join(OUT, kind, name), quality=90)
+        try:
+            if kind == "panel":
+                name = "%06d.png" % i
+                im.save(os.path.join(OUT, kind, name))
+            else:
+                name = "%06d.jpg" % i
+                if im.size != (1280, 720):
+                    im = im.resize((1280, 720))
+                im.convert("RGB").save(os.path.join(OUT, kind, name), quality=90)
+        except (OSError, ValueError) as e:                # a lost frame, not a hung exit
+            print("frame", kind, i, "not saved:", e, flush=True)
+            continue
         logs[kind].write("%.3f %s\n" % (t, name))
         logs[kind].flush()
     for f in logs.values():
@@ -140,10 +148,6 @@ def theme(name):
     return f
 
 
-def menu(key):
-    return lambda: M.menu_open(APP[0], key)
-
-
 SCRIPT = (
     keys(["space"], gap=9.0)                                   # most of the dial-up opening
     + typed("me@example.com", .12) + keys(["enter"], .5)
@@ -157,10 +161,10 @@ SCRIPT = (
     + keys(["down"] * 3, .7) + keys(["enter"], .8)             # Chat
     + keys(["enter"], 2.2)                                     # a cIRC room
     + typed("hello from the cardputer", .11) + keys(["enter"], .7)
-    + keys(["esc"], 2.5) + keys(["esc"], 1.2)
+    + keys(["esc"], 3.5) + keys(["esc"], 1.2)                  # the answer comes ~2.2 s after
     + keys(["tab"], 1.4) + keys(["up"], .8) + keys(["enter"], .8)          # writing an entry
     + typed("Restored a radio today. It hums, it glows, it works.", .08)
-    + keys(["esc"], 2.0)
+    + keys(["esc"], 2.0) + keys(["esc"], 1.0)                  # the first Esc only asks
     + call(1.5, theme("VT220 Green")) + call(1.5, theme("C64")) + call(1.5, theme("Light"))
     + call(1.5, theme("Bubblegum")) + call(1.5, theme("VT320"))
     + call(2.5, lambda: None)
@@ -189,6 +193,8 @@ class ScriptKeys:
             return
         _, k, sh = SCRIPT[self.i]
         self.i += 1
+        if self.i == 2 and APP[0] is not None and not (APP[0].big_screen() and C.side_on()):
+            print("demo: no HDMI side menu; the script's Tab/menu steps will go astray", flush=True)
         self.at = time.monotonic() + (SCRIPT[self.i][0] if self.i < len(SCRIPT) else 0)
         if callable(k):
             k()

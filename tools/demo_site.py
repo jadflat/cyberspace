@@ -206,8 +206,11 @@ def echo(rid, text):
     SAID[0] += 1
     k = SAID[0]
     s.post("put", {"path": f"/me{k}", "data": dict(username="me", content=text, timestamp=t)})
-    threading.Timer(2.2, s.post, ("put", {"path": f"/re{k}", "data": dict(
-        username="vela", content="hi! welcome to the lobby", timestamp=t + 2200)})).start()
+    said = "hi! welcome to the lobby" if s.path == "chat_messages/lobby" else "hi! good to hear from you"
+    tm = threading.Timer(2.2, s.post, ("put", {"path": f"/re{k}", "data": dict(
+        username="vela", content=said, timestamp=t + 2200)}))
+    tm.daemon = True                        # a pending answer does not hold the exit
+    tm.start()
 
 
 def install(C, M):
