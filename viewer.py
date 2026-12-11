@@ -30,6 +30,8 @@ class Viewer:
 
     def pic(self):
         """The picture now shown, if it is loaded (kept even after the entry's LRU drops it)."""
+        if not self.srcs:
+            return None
         im = self.get(self.srcs[self.i])
         if im is not None:
             self._keep = (self.i, im)

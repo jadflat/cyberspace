@@ -117,6 +117,8 @@ PREF = {"theme": "VT320", "size": "Normal+", "size_hdmi": "Normal", "hdmi": "on"
         "videoHd": "on",                     # the persistent HDMI player
         "videoHdPick": "",                   # "1" once chosen in Settings: before 0.8.4 "off" was only the default
         "videoSkipBlack": "on",              # start a video after its all-black opening (up to 3 s)
+        "videoScreen": "",                   # "" = HDMI when connected, else "hdmi"/"panel" (Display)
+        "videoKeep": "on",                   # Esc leaves a playing video playing
         "audio": "auto",
         "menuPick": ""}                      # "1" once the side menu was picked after the first log in
 SIZE_KEY = "size"                                   # which preference the current screen uses
@@ -3010,7 +3012,7 @@ class App:
             if not fn and self.side_focus:        # in the side menu 1-8 pick an entry (Tab leaves)
                 if self.menu_number(int(k)):
                     return True
-            elif i < 2 or i < 4:                  # 1-2 (Fn+1-2) panel size, 3-4 HDMI size
+            elif 0 <= i < 4:                      # 1-2 (Fn+1-2) panel size, 3-4 HDMI size
                 key = "size" if i < 2 else "size_hdmi"
                 z = list(SIZES)
                 cur = PREF[key] if PREF.get(key) in z else "Normal"

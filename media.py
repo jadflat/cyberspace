@@ -122,15 +122,24 @@ def _run(argv, stdout=None):
 
 def _dl(url, progress=None):
     """A plain https file: one GET, the body as bytes. progress(got, total) while it arrives."""
+    if urlsplit(str(url)).scheme.lower() not in ("http", "https"):
+        raise ValueError("not a web link")         # a post's link must not read local files
     req = urllib.request.Request(str(url), headers={"User-Agent": "cardputer-cyberspace/0.8.1"})
     with urllib.request.urlopen(req, timeout=60) as r:
-        total_len = int(r.headers.get("Content-Length") or 0)
+        try:
+            total_len = int(r.headers.get("Content-Length") or 0)
+        except ValueError:
+            total_len = 0
+        if total_len > FILE_CAP:
+            raise ValueError("media is full")
         got, buf = 0, []
         while True:
             chunk = r.read(65536)
             if not chunk:
                 break
             got += len(chunk)
+            if got > FILE_CAP:                     # never hold more than one file's cap in memory
+                raise ValueError("media is full")
             if progress:
                 progress(got, total_len)
             buf.append(chunk)

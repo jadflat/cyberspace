@@ -18,6 +18,7 @@ WAV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modem.wav")
 # negotiation (11.6-19.4 s), then quiet: connected.  WARP maps the sound's seconds onto the
 # 26 s timeline that PHASES and the letter locks use.
 SCALE = 0.5        # no sound: the short intro runs the timeline twice as fast, as before
+SHORT = 4.5        # the short intro's length (ui.opening's fallback): the name must be whole by then
 WARP = ((0.0, 0.0), (1.0, 1.5), (5.9, 6.0), (7.5, 10.0), (11.6, 18.0), (19.4, 26.0))
 LENGTH = 20.2      # "Connected 56k" at 19.4 s; the players hold 0.8 s more, so ~21 s in all
 
@@ -94,8 +95,8 @@ LOCK = _compute_locks()
 # ---------------------------------------------------------------------------
 def timeline(t):
     """The opening's seconds -> the timeline's: WARP with the sound, else twice as fast."""
-    if not _proc:                       # the short intro (no sound)
-        return t / SCALE
+    if not _proc:                       # the short intro (no sound): every letter locks by 4.5 s
+        return t * max(1 / SCALE, (LOCK[-1] + .4) / SHORT)
     for (a, ta), (b, tb) in zip(WARP, WARP[1:]):
         if t < b:
             return ta + (t - a) * (tb - ta) / (b - a)

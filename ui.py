@@ -805,7 +805,7 @@ def _video_status_load(screens, name, title, line, frac):
 
 def video_screen(screens, pref=None):
     """Which screen a video takes: the Display choice, else HDMI when it is there."""
-    want = cs.PREF.get("videoScreen") if pref is None else pref
+    want = (cs.PREF.get("videoScreen") or None) if pref is None else pref
     if want == "panel" and screens.panel is not None:
         return "panel"
     if want == "hdmi" and (screens.big is not None or _hd_alive()):
@@ -1261,7 +1261,6 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
             proc, ipc, loaded, lrep = got
         elif stop:                            # cancelled while connecting: do not restart
             return None
-            _vlog("warm player loaded=%r" % (loaded,))
         else:
             w = WARM["proc"]
             if w is not None and w.poll() is None:
@@ -1310,11 +1309,11 @@ def _start_player(app, screens, keys, other, url, fmt, name, title, sock, dev, b
         vurl = aurl = ""
         t0, last = time.time(), 0.0
         _vphase("resolve_start")
-        if _direct_media(url):
-            have, lrep = True, (url, "")           # a plain file or stream: yt-dlp adds nothing
-            _vlog("direct media")
         have = loaded == url and bool(lrep)       # the idle player may already hold it
         skip = have and bool(ipc.get("path"))     # ...and confirmed loaded
+        if not have and _direct_media(url):
+            have, lrep = True, (url, "")           # a plain file or stream: yt-dlp adds nothing
+            _vlog("direct media")
         if have:
             _vlog("preloaded" if skip else "preloaded, reload")
             vurl, aurl = lrep
@@ -1888,6 +1887,10 @@ def _play_hd_run(screens, keys, app, url, title):
             for k in keys.poll(.02):
                 if k in ("j", "q"):
                     ytdl.kill()
+                    try:
+                        ytdl.wait(2)                 # no zombie left behind
+                    except Exception:
+                        pass
                     return
                 if k == "v":
                     continue

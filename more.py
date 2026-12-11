@@ -254,7 +254,7 @@ def choice(app, title, key, items, after=None):
         if after:
             after(v)
         cs.save_ui()
-    app.push(Menu(app, title, [(lab + (" *" if cs.PREF[key] == v else ""), lambda v=v: pick(v)) for lab, v in items]))
+    app.push(Menu(app, title, [(lab + (" *" if cs.PREF.get(key) == v else ""), lambda v=v: pick(v)) for lab, v in items]))
 
 
 # ---- entries, replies, users

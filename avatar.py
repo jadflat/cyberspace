@@ -170,6 +170,8 @@ class Avatars:
                 d = json.load(f)
         except (OSError, ValueError):
             return
+        if not isinstance(d, dict):                 # a damaged file: start empty
+            return
         now = time.time()
         for k, v in (d.get("urls") or {}).items() if isinstance(d.get("urls"), dict) else ():
             try:
