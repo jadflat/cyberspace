@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.9
+
+Fixes from a full code review:
+
+- Display > Video Screen and Keep Video Playing open again, and their choices are kept.
+- Without sound, the short intro shows the whole name.
+- Plain video files and streams play directly, without a yt-dlp lookup.
+- Saving a linked file stops at the size limit instead of reading it all into memory, and
+  only web links are fetched.
+- Key 0 no longer changes the HDMI text size; an empty picture viewer and a damaged avatar
+  cache no longer crash; a cancelled HDMI video leaves no stray process behind.
+
 ## 0.8.8
 
 - **Pick your side menu at the first login:** tick up to eight sections; Esc keeps the
