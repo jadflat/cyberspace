@@ -1476,10 +1476,12 @@ def _die_with_app():
         _PRCTL(1, 15)                           # PR_SET_PDEATHSIG, SIGTERM
 
 
-def _hd_argv(sock, dev="/dev/dri/card0"):
+def _hd_argv(sock, dev="/dev/dri/card0", first=None):
+    """first: a picture of the app's HDMI page. The player opens with it, so its first
+    commit shows the page the TV already has; with no file it would show its empty window."""
     return ["mpv", "--no-config", "--quiet", "--msg-level=all=error", "--term-osd=no",
             "--input-ipc-server=" + sock,
-            "--idle=yes", "--keep-open=yes", "--force-window=immediate",
+            "--idle=yes", "--keep-open=yes", "--force-window=" + ("yes" if first else "immediate"),
             "--image-display-duration=inf",
             "--vo=gpu", "--gpu-context=drm", "--gpu-api=opengl",
             "--drm-device=" + dev,
@@ -1493,10 +1495,10 @@ def _hd_argv(sock, dev="/dev/dri/card0"):
             "--input-default-bindings=no", "--input-terminal=no", "--ytdl=no",
             "--audio-buffer=1", "--audio-stream-silence=yes",
             "--cache=auto", "--cache-secs=20",
-            "--demuxer-max-bytes=24MiB", "--demuxer-max-back-bytes=2MiB"]
+            "--demuxer-max-bytes=24MiB", "--demuxer-max-back-bytes=2MiB"] + ([first] if first else [])
 
 
-def _hd_popen(dev="/dev/dri/card0"):
+def _hd_popen(dev="/dev/dri/card0", first=None):
     """Starts the persistent player. UI thread only: PR_SET_PDEATHSIG fires when the
     *thread* that forked the child ends, so a worker thread's player died with it."""
     import subprocess
@@ -1507,7 +1509,7 @@ def _hd_popen(dev="/dev/dri/card0"):
         pass
     log = open("/tmp/cz-hd.log", "wb")
     try:
-        return subprocess.Popen(_hd_argv(sock, dev), stdin=subprocess.DEVNULL,
+        return subprocess.Popen(_hd_argv(sock, dev, first), stdin=subprocess.DEVNULL,
                                 stdout=log, stderr=log,     # mpv's messages go to stdout
                                 start_new_session=True, preexec_fn=_die_with_app)
     finally:
@@ -1570,6 +1572,23 @@ def _hd_is_page(scr):
     return scr is not None and getattr(getattr(scr, "out", None), "mpv", False)
 
 
+def _hd_first(im):
+    """The HDMI page as a picture file for the player's first frame (None: none drawn yet)."""
+    path = "/dev/shm/cz-hd-first-%d.png" % os.getpid()
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    if im is None:
+        return None
+    try:
+        im.save(path, compress_level=1)
+        return path
+    except Exception as e:
+        _vlog("hd first page: %r" % (e,))
+        return None
+
+
 def _hd_start_async(screens, keys=None, app=None, other=None):
     """Builds the persistent player without freezing the keys.
 
@@ -1629,6 +1648,7 @@ def _hd_adopt(screens, app=None):
             app.dirty = True
         return False
     p, ipc = r
+    page = getattr(screens.big, "old", None)    # what the TV shows now: the overlay starts with it
     screens.hand_over()                   # the old page is given up: mpv owns the CRTC now
     try:
         def closed():
@@ -1644,6 +1664,13 @@ def _hd_adopt(screens, app=None):
         return False
     screens.big = display.Screen(out)
     screens.yielded = None
+    if page is not None:                  # on before the warm-up clip replaces the first picture
+        try:
+            out.put(0, 0, page.resize((out.w, out.h), Image.BILINEAR) if page.size != (out.w, out.h) else page)
+            out.present()
+        except Exception as e:
+            _vlog("hd first overlay: %r" % (e,))
+    _hd_first(None)                       # the player has read its first picture
     HD.update(proc=p, ipc=ipc, at=time.time(), pre=None)
     _vlog("hd adopted %.2fs after the start" % (time.time() - HD.get("t", time.time()),))
     # the first file a player opens costs ~0.9 s more than the next (decoder and demuxer

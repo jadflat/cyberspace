@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.11
+
+- Shortly after the app starts, when the video player takes over the HDMI screen, the app's
+  page goes back on before the player's warm-up clip, so the black gap is shorter.
+
 ## 0.8.9
 
 Fixes from a full code review:
